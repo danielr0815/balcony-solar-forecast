@@ -140,7 +140,13 @@ class _FakeStore:
     def get_config_fingerprint(self):
         return getattr(self, "config_fingerprint", None)
 
+    def has_changed_config_fingerprint(self) -> bool:
+        return getattr(self, "config_fingerprint_changed", False)
+
     def set_config_fingerprint(self, fp) -> None:
+        previous = self.get_config_fingerprint()
+        if previous is not None and isinstance(fp, str) and previous != fp:
+            self.config_fingerprint_changed = True
         self.config_fingerprint = fp
 
     # rollback ring (real ForecastStore API)
@@ -188,9 +194,12 @@ class _FakeStore:
     def first_actuals_edge_production(self, iso):
         return getattr(self, "actuals_edge_production", {}).get(iso)
 
+    def actuals_shademap_clip_hours(self, iso):
+        return getattr(self, "shademap_clip_hours", {}).get(iso, {})
+
     def record_verified_actuals(
         self, iso, daily, hourly, *, local_day_edges_complete=False, bindings=None,
-        first_edge_production=None, replace_binding=False,
+        first_edge_production=None, replace_binding=False, shademap_clip_hours=None,
     ):
         self.record_actuals(iso, daily)
         self.record_hourly_actuals(iso, hourly)
@@ -206,6 +215,10 @@ class _FakeStore:
             if not hasattr(self, "actuals_edge_production"):
                 self.actuals_edge_production = {}
             self.actuals_edge_production[iso] = first_edge_production
+        if shademap_clip_hours:
+            if not hasattr(self, "shademap_clip_hours"):
+                self.shademap_clip_hours = {}
+            self.shademap_clip_hours[iso] = shademap_clip_hours
         return True
 
     def record_actuals(self, iso, per_module):

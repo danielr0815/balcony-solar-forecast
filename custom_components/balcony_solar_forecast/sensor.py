@@ -985,11 +985,13 @@ class EngineDailyKwhMaeSensor(_ScoreboardSensor):
     The engine forecast AS ISSUED for each scored day, mean absolute daily-kWh
     error vs. the measured site energy. kWh unit; no device_class (an MAE is not
     a cumulative energy quantity). ``None`` until the window has a scored day.
-    The window length + scored-day count ride along as attributes.
+    Attributes describe the scored window and the last checked target day.
     """
 
     _attr_native_unit_of_measurement = UnitOfEnergy.KILO_WATT_HOUR
     _attr_state_class = SensorStateClass.MEASUREMENT
+
+    _unrecorded_attributes = frozenset({"last_checked_day"})
 
     def __init__(self, coordinator: Any) -> None:
         super().__init__(coordinator, SENSOR_FORECAST_DAILY_KWH_MAE)
@@ -1005,6 +1007,8 @@ class EngineDailyKwhMaeSensor(_ScoreboardSensor):
         return {
             "window_days": sb.get("window_days"),
             "scored_days": sb.get("scored_days"),
+            "newest_scored_date": sb.get("newest_scored_date"),
+            "last_checked_day": sb.get("last_checked_day"),
         }
 
 

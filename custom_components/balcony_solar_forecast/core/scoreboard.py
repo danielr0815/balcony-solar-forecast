@@ -48,6 +48,7 @@ yields ``None`` rather than a fabricated zero.
 from __future__ import annotations
 
 import math
+from dataclasses import replace
 
 from ..const import (
     CLOUD_CLASSES,
@@ -229,14 +230,11 @@ def trim_window(
     raises; a non-positive ``window_days`` keeps a single day (the newest).
     """
     if not state.days:
-        return ScoreboardState(days={}, version=state.version)
+        return replace(state, days={})
     keep = window_days if window_days > 0 else 1
     ordered = sorted(state.days)
     kept_keys = ordered[-keep:]
-    return ScoreboardState(
-        days={k: state.days[k] for k in kept_keys},
-        version=state.version,
-    )
+    return replace(state, days={k: state.days[k] for k in kept_keys})
 
 
 def engine_daily_kwh_mae(
@@ -346,9 +344,18 @@ def scoreboard_summary(
       * ``"window_days"``: the configured window;
       * ``"scored_days"``: number of scored days currently in the ring;
       * ``"newest_scored_date"``: newest scored ISO date (staleness visibility);
+      * ``"last_checked_day"``: newest checked ISO day and its verdict, or None;
       * ``"strata"``: :func:`stratified_breakdown` output.
     Pure assembly over the other functions in this module; never raises.
     """
+    check = state.last_check
+    last_checked_day = None
+    if check is not None:
+        last_checked_day = check.to_dict()
+        if check.date in state.days:
+            last_checked_day["outcome"] = "scored" if check.reason is None else "retained"
+        else:
+            last_checked_day["outcome"] = "excluded"
     return {
         "engine_daily_kwh_mae": engine_daily_kwh_mae(
             state, window_days=window_days
@@ -357,5 +364,6 @@ def scoreboard_summary(
         "window_days": window_days,
         "scored_days": len(state.days),
         "newest_scored_date": _newest_scored_date(state),
+        "last_checked_day": last_checked_day,
         "strata": stratified_breakdown(state, window_days=window_days),
     }

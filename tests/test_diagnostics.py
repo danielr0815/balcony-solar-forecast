@@ -83,6 +83,11 @@ def _coordinator_data() -> dict:
             "engine_daily_kwh_mae": 0.31,
             "window_days": 14,
             "scored_days": 9,
+            "newest_scored_date": "2026-07-28",
+            "last_checked_day": {
+                "date": "2026-07-29", "outcome": "excluded",
+                "reason": "incomplete_hourly_evidence", "missing_hours": ["2026-07-29T11:00:00+00:00"],
+            },
             "strata": {"clear": {"days": 4}},
         },
     }
@@ -172,6 +177,11 @@ async def test_diagnostics_state_forecast_and_scoreboard_blocks():
 
     scoreboard = out["scoreboard"]
     assert scoreboard["engine_daily_kwh_mae"] == pytest.approx(0.31)
+    assert scoreboard["newest_scored_date"] == "2026-07-28"
+    assert scoreboard["last_checked_day"] == {
+        "date": "2026-07-29", "outcome": "excluded",
+        "reason": "incomplete_hourly_evidence", "missing_hours": ["2026-07-29T11:00:00+00:00"],
+    }
     assert scoreboard["strata"] == {"clear": {"days": 4}}
 
     assert out["store"] == {"issued_snapshots": 12, "learning_health": {"streak": 0}}
@@ -223,3 +233,17 @@ async def test_diagnostics_optional_accessors_degrade_safely():
     assert "error" in out["store"]
     assert "error" in out["quantiles"]
     assert out["ensemble"] == {"available": False}
+
+
+async def test_failed_forecast_refresh_only_hides_forecast_data():
+    coordinator = _FullCoordinator(_coordinator_data())
+    coordinator.last_update_success = False
+
+    out = await diag_mod.async_get_config_entry_diagnostics(
+        _FakeHass(coordinator), _FakeEntry(data={}, options={}),
+    )
+
+    assert out["scoreboard"].get("newest_scored_date") == "2026-07-28"
+    assert out["scoreboard"]["last_checked_day"]["date"] == "2026-07-29"
+    assert out["forecast"] is None
+    assert out["learners"]["status"] is None

@@ -502,8 +502,10 @@ class BalconySolarForecastConfigFlow(ConfigFlow, domain=DOMAIN):
             group = next((g for g in proposed["groups"] if g["name"] == group_name), None)
             if not group_name:
                 errors["group_name"] = "name_required"
-            elif group is not None and (group["ac_limit_w"] != user_input["ac_limit_w"]
-                                       or group["inverter_efficiency"] != user_input["inverter_efficiency"]):
+            elif group is not None and (
+                group["ac_limit_w"] != user_input["ac_limit_w"]
+                or group.get("inverter_efficiency", DEFAULT_INVERTER_EFFICIENCY) != user_input["inverter_efficiency"]
+            ):
                 errors["group_name"] = "guided_group_conflict"
             else:
                 if group is None:

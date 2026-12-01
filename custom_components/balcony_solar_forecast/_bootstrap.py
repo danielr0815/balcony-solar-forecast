@@ -52,7 +52,7 @@ from .const import (
 from .core import horizon
 from .core.bootstrap_build import (
     accumulate_days,
-    add_recorder_mean,
+    add_recorder_hour,
     build_bootstrap_json,
 )
 from .core.openmeteo_backfill import fetch_weather_range
@@ -123,7 +123,8 @@ async def _run_locked(
     _LOGGER.info(
         "run_bootstrap: reading measured history from the recorder %s..%s", start, end
     )
-    hourly_actuals = await _read_hourly_actuals(hass, site, start, end)
+    hourly_max_w: dict[str, dict[str, float]] = {}
+    hourly_actuals = await _read_hourly_actuals(hass, site, start, end, max_w_out=hourly_max_w)
     if not hourly_actuals:
         raise ServiceValidationError(
             f"No measured module energy in the recorder for {start}..{end}; check "
@@ -133,7 +134,7 @@ async def _run_locked(
     svf_by_plane = {p.name: horizon.sky_view_factor(p) for p in site.planes}
 
     acc = await hass.async_add_executor_job(
-        _build_accumulator, site, weather, hourly_actuals, svf_by_plane, tz
+        _build_accumulator, site, weather, hourly_actuals, svf_by_plane, tz, hourly_max_w
     )
     if acc.days_used == 0:
         raise ServiceValidationError(
@@ -277,7 +278,8 @@ def _date_windows(
 
 
 async def _read_hourly_actuals(
-    hass: HomeAssistant, site, start: date, end: date
+    hass: HomeAssistant, site, start: date, end: date,
+    *, max_w_out: dict[str, dict[str, float]] | None = None,
 ) -> dict[str, dict[str, float]]:
     """Per-module hourly measured DC energy over [start, end] (recorder, executor).
 
@@ -286,7 +288,8 @@ async def _read_hourly_actuals(
     exact shape ``accumulate_days`` consumes. The reduce keys hours via
     ``_stat_row_hour_key`` (epoch SECONDS from the in-process API; the magnitude
     test survives the seconds-vs-ms bug). Raises ServiceValidationError when the
-    recorder is not set up.
+    recorder is not set up. When requested, ``max_w_out`` receives an independent
+    module/hour map of plausible recorder peaks for geometric training.
     """
     entity_by_module = {
         p.name: p.actual_entity for p in site.planes if p.actual_entity
@@ -319,9 +322,9 @@ async def _read_hourly_actuals(
         )
 
         stats = statistics_during_period(
-            hass, start_dt, end_dt, stat_ids, "hour", {"power": "W"}, {"mean"}
+            hass, start_dt, end_dt, stat_ids, "hour", {"power": "W"}, {"mean", "max"}
         )
-        return _reduce_stats(stats, entity_by_module)
+        return _reduce_stats(stats, entity_by_module, max_w_out=max_w_out)
 
     return await instance.async_add_executor_job(_read)
 
@@ -329,6 +332,7 @@ async def _read_hourly_actuals(
 def _reduce_stats(
     stats: dict[str, list[dict]],
     entity_by_module: dict[str, str],
+    *, max_w_out: dict[str, dict[str, float]] | None = None,
 ) -> dict[str, dict[str, float]]:
     """Fold recorder hourly ``mean`` rows into ``{module: {iso_hour: wh}}`` (pure).
 
@@ -343,16 +347,19 @@ def _reduce_stats(
         if not rows:
             continue
         bucket: dict[str, float] = {}
+        peaks: dict[str, float] | None = {} if max_w_out is not None else None
         for row in rows:
             if not isinstance(row, dict):
                 continue
-            add_recorder_mean(bucket, _stat_row_hour_key(row.get("start")), row.get("mean"))
+            add_recorder_hour(bucket, peaks, _stat_row_hour_key(row.get("start")), row)
+        if max_w_out is not None and peaks:
+            max_w_out[module] = peaks
         if bucket:
             out[module] = bucket
     return out
 
 
-def _build_accumulator(site, weather, hourly_actuals, svf_by_plane, tz):
+def _build_accumulator(site, weather, hourly_actuals, svf_by_plane, tz, hourly_max_w=None):
     """Run the pure reconstruction in the executor with periodic progress logs."""
 
     def _progress(done: int, total: int) -> None:
@@ -367,6 +374,7 @@ def _build_accumulator(site, weather, hourly_actuals, svf_by_plane, tz):
         tz=tz,
         progress_cb=_progress,
         require_complete_day=True,
+        hourly_max_w=hourly_max_w,
     )
 
 

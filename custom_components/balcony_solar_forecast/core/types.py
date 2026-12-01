@@ -19,7 +19,8 @@ from __future__ import annotations
 
 import logging
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import UTC, date, datetime
+from enum import StrEnum
 from math import isfinite
 
 from ..const import (
@@ -63,6 +64,10 @@ from ..const import (
     DEFAULT_FAST_LEARNER_ENABLED,
     DEFAULT_INVERTER_EFFICIENCY,
     DEFAULT_SLOW_LEARNER_ENABLED,
+    DROPOUT_REASON_DEAD_CHANNEL,
+    DROPOUT_REASON_FROZEN_CHANNEL,
+    DROPOUT_REASON_IMPLAUSIBLE_CHANNEL,
+    DROPOUT_REASON_LOW_COVERAGE,
     INVERTER_EFFICIENCY_MAX,
     INVERTER_EFFICIENCY_MIN,
     RLS_INIT_COVARIANCE,
@@ -1392,6 +1397,89 @@ class DayScore:
         }
 
 
+class ScoreboardExclusion(StrEnum):
+    """Stable diagnostic reasons emitted by the nightly scoring gates."""
+
+    DISABLED = "disabled"
+    MISSING_ISSUE = "missing_issue"
+    MISSING_WEATHER_EVIDENCE = "missing_weather_evidence"
+    LATE_ISSUE = "late_issue"
+    UNVERIFIED_ISSUE_TIMING = "unverified_issue_timing"
+    MISSING_ACTUALS = "missing_actuals"
+    ACTUALS_READ_FAILED = "actuals_read_failed"
+    DEAD_CHANNEL = DROPOUT_REASON_DEAD_CHANNEL
+    FROZEN_CHANNEL = DROPOUT_REASON_FROZEN_CHANNEL
+    IMPLAUSIBLE_CHANNEL = DROPOUT_REASON_IMPLAUSIBLE_CHANNEL
+    LOW_COVERAGE = DROPOUT_REASON_LOW_COVERAGE
+    METER_BINDING_CHANGED = "meter_binding_changed"
+    UNKNOWN_METER_BINDING = "unknown_meter_binding"
+    INVALID_FORECAST_CURVE = "invalid_forecast_curve"
+    MISSING_FORECAST_CURVE = "missing_forecast_curve"
+    PRODUCTION_COLLAPSE = "production_collapse"
+    DAYLIGHT_WEATHER_GAP = "daylight_weather_gap"
+    INCOMPLETE_HOURLY_EVIDENCE = "incomplete_hourly_evidence"
+    MISSING_ACTUAL_LOCAL_DAY_EDGES = "missing_actual_local_day_edges"
+    MISSING_FORECAST_LOCAL_DAY_ENERGY = "missing_forecast_local_day_energy"
+    INVALID_DAY_ENERGY = "invalid_day_energy"
+    OUTSIDE_WINDOW = "outside_window"
+    SCORING_ERROR = "scoring_error"
+
+
+@dataclass(frozen=True, slots=True)
+class ScoreboardCheck:
+    """Gate result for the most recent target day checked by the scorer."""
+
+    date: str
+    reason: ScoreboardExclusion | None = None
+    missing_hours: tuple[str, ...] | None = None
+
+    @classmethod
+    def from_dict(cls, data: object) -> ScoreboardCheck | None:
+        if not isinstance(data, dict):
+            return None
+        iso = data.get("date")
+        reason = data.get("reason")
+        hours = data.get("missing_hours")
+        if not isinstance(iso, str) or "reason" not in data:
+            return None
+        try:
+            if date.fromisoformat(iso).isoformat() != iso:
+                return None
+            exclusion = ScoreboardExclusion(reason) if reason is not None else None
+        except (TypeError, ValueError):
+            return None
+        if hours is None:
+            return cls(iso, exclusion)
+        if exclusion is None or not isinstance(hours, list):
+            return None
+        return cls(iso, exclusion, _scoreboard_hour_keys(hours) or None)
+
+    def to_dict(self) -> dict:
+        return {
+            "date": self.date,
+            "reason": self.reason.value if self.reason is not None else None,
+            "missing_hours": list(self.missing_hours) if self.missing_hours is not None else None,
+        }
+
+
+def _scoreboard_hour_keys(hours: list) -> tuple[str, ...]:
+    valid = set()
+    for value in hours:
+        try:
+            stamp = datetime.fromisoformat(value)
+        except (TypeError, ValueError):
+            continue
+        if stamp.tzinfo is None:
+            continue
+        try:
+            stamp = stamp.astimezone(UTC)
+        except (OverflowError, ValueError):
+            continue
+        if not (stamp.minute or stamp.second or stamp.microsecond):
+            valid.add(stamp.isoformat())
+    return tuple(sorted(valid))
+
+
 @dataclass(frozen=True, slots=True)
 class ScoreboardState:
     """Rolling window of scored days (SPEC §15.2).
@@ -1407,6 +1495,7 @@ class ScoreboardState:
 
     days: dict[str, DayScore] = field(default_factory=dict)
     version: int = 1
+    last_check: ScoreboardCheck | None = None
 
     @classmethod
     def from_dict(cls, d: dict) -> ScoreboardState:
@@ -1420,13 +1509,20 @@ class ScoreboardState:
             for k, v in days_raw.items():
                 if isinstance(k, str):
                     days[k] = DayScore.from_dict(v)
-        return cls(days=days, version=_safe_int(d.get("version", 1), 1))
+        last_check = ScoreboardCheck.from_dict(d.get("last_check"))
+        if last_check is not None and last_check.reason is None and last_check.date not in days:
+            # A successful check must be backed by a scored day in the ring.
+            last_check = None
+        return cls(days=days, version=_safe_int(d.get("version", 1), 1), last_check=last_check)
 
     def to_dict(self) -> dict:
-        return {
+        data = {
             "version": self.version,
             "days": {k: v.to_dict() for k, v in self.days.items()},
         }
+        if self.last_check is not None:
+            data["last_check"] = self.last_check.to_dict()
+        return data
 
 
 @dataclass(frozen=True, slots=True)

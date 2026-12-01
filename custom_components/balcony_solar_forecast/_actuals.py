@@ -31,6 +31,7 @@ from .const import (
     DROPOUT_REASON_LOW_COVERAGE,
 )
 from .core import SiteConfig, solpos
+from .core import shademap as shademap_mod
 from .core.measurement_quality import dc_power, frozen_nonzero, power_watts
 
 _LOGGER = logging.getLogger(__name__)
@@ -61,6 +62,7 @@ async def async_read_actuals(
     coord._last_actuals_dropout = None
     coord._last_actuals_local_edges_complete = False
     coord._last_actuals_first_edge_production = None
+    coord._last_actuals_shademap_clip_hours = {}
     entity_by_module = {
         p.name: p.actual_entity
         for p in coord._site.planes
@@ -81,7 +83,8 @@ async def async_read_actuals(
     from homeassistant.components.recorder import get_instance
 
     def _read() -> tuple[
-        dict[str, float], dict[str, dict[str, float]], dict[str, object] | None, bool, str | None
+        dict[str, float], dict[str, dict[str, float]], dict[str, object] | None,
+        bool, str | None, dict[str, list[str]],
     ]:
         from homeassistant.components.recorder.statistics import (
             statistics_during_period,
@@ -117,6 +120,7 @@ async def async_read_actuals(
         dropout: dict[str, object] = {}
         edge_proof: dict[str, bool] = {}
         edge_production: list[datetime] = []
+        clip_hours: dict[str, list[str]] = {}
         daily, hourly = _actuals_from_stats(
             stats,
             entity_by_module,
@@ -129,16 +133,19 @@ async def async_read_actuals(
             local_edge_site=coord._site,
             edge_proof_out=edge_proof,
             edge_production_out=edge_production,
+            shademap_clip_hours_out=clip_hours,
         )
         first = min(edge_production).isoformat() if edge_production and daily else None
-        return daily, hourly, (dropout or None), bool(daily) and all(edge_proof.values()), first
+        edges_complete = bool(daily) and all(edge_proof.values())
+        return daily, hourly, (dropout or None), edges_complete, first, clip_hours
 
-    daily, hourly, dropout, local_edges_complete, first = await get_instance(coord.hass).async_add_executor_job(
+    daily, hourly, dropout, local_edges_complete, first, clip_hours = await get_instance(coord.hass).async_add_executor_job(
         _read
     )
     coord._last_actuals_dropout = dropout
     coord._last_actuals_local_edges_complete = local_edges_complete
     coord._last_actuals_first_edge_production = first
+    coord._last_actuals_shademap_clip_hours = clip_hours
     return daily, hourly
 
 
@@ -344,6 +351,33 @@ def _daylight_hour_keys_in_local_day(
         return set()
 
 
+def _shademap_peak_clip_hours(
+    site: SiteConfig, hours_by_plane: dict[str, dict[str, float]],
+    buckets_by_plane: dict[str, _FiveMinuteBuckets],
+) -> dict[str, list[str]]:
+    """Withhold hours that may clip even while their mean has headroom."""
+    clipped: dict[str, list[str]] = {}
+    for group in site.groups:
+        members = group.plane_names
+        if not members or not all(name in hours_by_plane for name in members):
+            continue
+        common = set.intersection(*(set(hours_by_plane[name]) for name in members))
+        for key in sorted(common):
+            hour = datetime.fromisoformat(key)
+            buckets = [buckets_by_plane[name][hour] for name in members]
+            # Each maximum bounds its port's instantaneous power in that
+            # five-minute window. Sum aligned bounds because peak timestamps
+            # within the window are unavailable and may differ by port.
+            for minute in range(0, 60, 5):
+                peak = math.fsum(sample[1] for samples in buckets
+                                 if (sample := samples[minute]) is not None)
+                if shademap_mod.group_near_dc_clip(group, peak):
+                    for name in members:
+                        clipped.setdefault(name, []).append(key)
+                    break
+    return clipped
+
+
 def _actuals_from_stats(
     stats: dict[str, list[dict]],
     entity_by_module: dict[str, str],
@@ -357,6 +391,7 @@ def _actuals_from_stats(
     local_edge_site: SiteConfig | None = None,
     edge_proof_out: dict[str, bool] | None = None,
     edge_production_out: list[datetime] | None = None,
+    shademap_clip_hours_out: dict[str, list[str]] | None = None,
 ) -> tuple[dict[str, float], dict[str, dict[str, float]]]:
     """Pure post-processing of LTS rows into per-module (daily, hourly) actuals.
 
@@ -392,7 +427,9 @@ def _actuals_from_stats(
     (wrong/removed entity id), a frozen channel (stuck DTU sensor) and a
     coverage break (recorder gap) each need a different remedy.
     """
-    def _dropout(reason: str, module: str) -> tuple[dict, dict]:
+    def _dropout(
+        reason: str, module: str, missing_hours: set[str] | None = None,
+    ) -> tuple[dict, dict]:
         if dropout_out is not None:
             dropout_out.clear()
             dropout_out.update(
@@ -400,11 +437,14 @@ def _actuals_from_stats(
                 modules=[module],
                 entities=[entity_by_module.get(module, "")],
             )
+            if missing_hours:
+                dropout_out["missing_hours"] = missing_hours
         return {}, {}
 
     daily: dict[str, float] = {}
     hourly: dict[str, dict[str, float]] = {}
     covered_hours: dict[str, int] = {}
+    buckets_by_plane: dict[str, _FiveMinuteBuckets] = {}
     edges = _local_edge_buckets(*local_day_bounds, local_edge_site) if local_day_bounds else []
     for module, entity_id in entity_by_module.items():
         rows = stats.get(entity_id)
@@ -414,6 +454,7 @@ def _actuals_from_stats(
         if local_day_bounds is not None:
             start, end = local_day_bounds
             buckets = _five_minute_buckets(rows)
+            buckets_by_plane[module] = buckets
             edge_wh, edge_complete, first_production = _local_edge_energy(buckets, edges, max_w)
             if edge_proof_out is not None:
                 edge_proof_out[module] = edge_complete
@@ -452,7 +493,7 @@ def _actuals_from_stats(
                 "(channel dropout, SPEC §9.8)",
                 module, entity_id, day,
             )
-            return _dropout(DROPOUT_REASON_DEAD_CHANNEL, module)
+            return _dropout(DROPOUT_REASON_DEAD_CHANNEL, module, expected_daylight_hour_keys)
         if _is_frozen_channel(local_hour_means):
             _LOGGER.warning(
                 "Channel %s (%s) looks frozen on %s (byte-identical "
@@ -513,7 +554,13 @@ def _actuals_from_stats(
                 covered_hours[worst], expected_daylight_hours,
                 DAY_ACTUALS_MIN_DAYLIGHT_COVERAGE * 100.0,
             )
-            return _dropout(DROPOUT_REASON_LOW_COVERAGE, worst)
+            missing = (expected_daylight_hour_keys - hourly[worst].keys()
+                       if expected_daylight_hour_keys is not None else None)
+            return _dropout(DROPOUT_REASON_LOW_COVERAGE, worst, missing)
+    if shademap_clip_hours_out is not None and local_day_bounds and local_edge_site:
+        shademap_clip_hours_out.update(
+            _shademap_peak_clip_hours(local_edge_site, hourly, buckets_by_plane)
+        )
     return daily, hourly
 
 

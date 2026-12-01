@@ -1,6 +1,6 @@
 # Spezifikation: Balcony Solar Forecast — Mehrebenen-PV-Prognose mit Selbstlernen
 
-> **Gilt für Version: 0.30.1** · Zuletzt aktualisiert: 2026-11-19
+> **Gilt für Version: 0.31.0** · Zuletzt aktualisiert: 2026-12-01
 >
 > Diese Spezifikation beschreibt **ausschließlich den Ist-Stand dieser Version**:
 > was die Integration `balcony_solar_forecast` heute tut und tun muss. Sie
@@ -473,7 +473,9 @@ Die Ersteinrichtung bietet **geführt** und **erweiterter Standorteditor** an.
 Der geführte Weg sammelt zuerst Anlagenname und HA-vorbelegten Standort,
 danach beliebig wiederholt Panelname, Azimut, Neigung, Wp, optionale DC-Quelle,
 Wechselrichtergruppe, deren AC-Grenze und Wirkungsgrad. Panels derselben Gruppe
-müssen dieselben elektrischen Werte angeben (`guided_group_conflict`).
+müssen dieselben elektrischen Werte angeben (`guided_group_conflict`). Für
+alle Panels derselben Gruppe gilt der voreingestellte Wirkungsgrad von 0,965
+auch dann, wenn das optionale Feld im gespeicherten Gruppenentwurf fehlt.
 Eingaben werden gegen dieselbe Site-/Messquellenvalidierung wie der erweiterte
 Editor geprüft. Ein Fehler verändert den bisherigen Entwurf nicht. Die
 abschließende Übersicht zeigt Panels und Gruppen; erst ihr Absenden erzeugt
@@ -642,9 +644,10 @@ jeder Zelle wird auf `RLS_INIT_COVARIANCE` **wieder geöffnet** (der eigentliche
 Lernraten-Hebel hängt an P, nicht an n) und ihr effektives n auf
 `DAY_AHEAD_BIAS_RESEED_N` gedeckelt; das aktuelle θ bleibt als **Startwert**
 erhalten. Das ist bewusst sanfter als `reset_day_ahead_bias`, das θ auf neutral
-löscht. Verlust-Streaks aus der alten Modellbasis werden dabei auf null gesetzt;
-sie dürfen die neue Konfiguration nicht nach einem einzigen Folgetag
-auto-deaktivieren. Der gegen die alte korrigierte Kurve gelernte Quantilring
+löscht. Der Driftmonitor beginnt mit einem leeren Fehlerfenster und neuen
+Verluststrähnen. Eine vom alten Profil ausgelöste temporäre Trainingssperre
+endet. Bereits abgeschaltete Lernschichten bleiben abgeschaltet. Der gegen
+die alte korrigierte Kurve gelernte Quantilring
 wird geleert und startet auf der neuen Basis neutral. Zusätzlich INFO-Log und
 das persistente Repair-Issue
 `config_changed_bias_reseed` (`ISSUE_CONFIG_CHANGED_BIAS_RESEED`) mit der
@@ -791,6 +794,23 @@ Tiefstand grob), Stabilität gegenüber dem Nachbarslot, und ein modellierter
 Beam-Anteil > 5 % der Wp der Ebene. Zusätzlich ein **messseitiges** Klarheits-
 Gate (`SHADEMAP_MEASURED_CLEAR_MIN_FRAC`), damit ein Tag, den die Prognose
 fälschlich klar nannte, keinen geometrischen Bin verdunkelt.
+
+Für die Shademap braucht jede Stunde einer Wechselrichtergruppe einen
+Messwert von jedem Gruppenmitglied. Ab 95 % der konfigurierten DC-Grenze
+(`ac_limit_w / inverter_efficiency`) ist der Schattenverlust aus der
+Gruppenleistung nicht mehr zuverlässig bestimmbar. Die betroffene
+Gruppenstunde entfällt auch beim Stabilitätsvergleich mit Nachbarstunden.
+Der Nachtjob prüft zusätzlich die Summe der Port-Maxima in jedem der zwölf
+gemeinsamen Fünfminutenintervalle. Die Maxima können innerhalb des Intervalls
+zu verschiedenen Zeitpunkten auftreten. Die Prüfung verwirft in diesem Fall
+vorsorglich die Stunde. Andere Gruppen und freie Module können weiterlernen.
+Beim Bootstrap aus dem Recorder fordern sowohl die HA-Aktion als auch der
+CLI-Backfill Stundenmittel und Stundenmaximum an. Die Shademap prüft neben
+der mittleren Gruppenleistung die Summe der plausiblen Port-Maxima derselben
+Stunde. Fehlt bei einem Port das Maximum, geht sein Mittelwert als bekannte
+Untergrenze dieses Maximums ein. Bei fehlenden Maxima können kurze
+Abregelungen unerkannt bleiben. Das
+betrifft auch physische Replays, die nur Stundenmittel enthalten.
 
 **Teilmengen-Regel (gemessene = modellierte Seite).** Gemessen wird nur an
 Ebenen **mit Messkanal** (`actual_entity`); jede modellierte Vergleichsseite —
@@ -1039,6 +1059,19 @@ Rollback-Ring (selbst-gatend).
 
 - **Quelle** sind die Fünfminutenstatistiken des Recorders je Messkanal. Eine DC-Stunde braucht zwölf verschiedene Fünfminutenwerte auf dem erwarteten UTC-Raster je Port. In jedem Bucket müssen Minimum, Mittelwert und Maximum endlich und geordnet sein, bei DC innerhalb von 0 bis 1,25 × Modul-Wp. AC-Paare für die η-Kalibrierung benötigen denselben Nachweis am AC-Zähler. Die Stundenenergie in Wh ist die Summe der zwölf mittleren Leistungen in Watt geteilt durch zwölf. Bei gebrochenen UTC-Offsets zählen die Fünfminutenintervalle an beiden Ortsmitternachten anteilig zum tatsächlichen lokalen Messtag. Bei möglicher oder beobachteter Produktion am Ortsmitternachtsrand braucht die Tagesbewertung einen gesonderten Fünfminuten-Abdeckungsnachweis (`verified_local_day_edges`). Stundenvergleiche verwenden weiterhin vollständige UTC-Stunden.
 - Im Archiv belegt `complete_weather_hours` die Stunden mit vier bekannten Viertelstunden. Der Nachtjob unterscheidet fehlende Belege älterer Archive von einer ausdrücklich leeren Menge. Er bewahrt deren Verlauf. Neue Lerndaten benötigen die Positivnachweise der Ausgabe und der Messung (`verified_five_minute_actuals`).
+- Für Bias, Shademap, Quantile und die zugehörigen Schutzmechanismen müssen
+  der archivierte Konfigurationshash und die Modellkennung zur aktuellen
+  Berechnungsgrundlage passen, sofern sie vorliegen. Erkennt der Store einen
+  Wechsel zwischen zwei bekannten Konfigurationsfingerprints, merkt er sich
+  dies auch über einen Neustart. Ab dann brauchen ältere Ausgaben für diese
+  Lernschritte einen passenden Konfigurationshash. Eine vorhandene ungültige
+  Identität sperrt das Training. Beim Start und im Nachtjob werden bestehende
+  Drifteinträge und die Ursache einer temporären Trainingssperre gegen die
+  zugehörigen archivierten Ausgaben geprüft. Nachweislich unpassende Beiträge
+  werden aus dem aktuellen Driftzustand entfernt. Ein übersprungener Tag
+  bleibt für das Training offen. Das Scoreboard kann die damals ausgegebene
+  Kurve bei passender Messbasis weiterhin bewerten. Die η-Kalibrierung
+  verwendet ihre eigenen gepaarten AC-/DC-Messwerte.
 - **Stunden-Schnittmenge:** Eine Site-Stunde entsteht nur aus der Schnittmenge,
   in der **jeder konfigurierte Messkanal** einen Wert trägt. Einzelne fehlende
   Ports werden weder als partieller Site-Wert summiert noch als 0-Wh-Label
@@ -1900,6 +1933,33 @@ Tagen tragen `low_n: true` — auf einer so dünnen Basis sind die Werte nicht
 aussagekräftig (ein einzelner Tag erzeugte absurde Werte). Dazu eine
 **Diagnose-Aufschlüsselung je Wetterstratum** im Diagnose-Dump.
 
+Das Attribut `newest_scored_date` am Tages-kWh-MAE-Sensor und im
+Diagnoseblock `scoreboard` zeigt den jüngsten lokalen Zieltag im Wertungsring
+(ISO-Datum), bei leerem Ring `null`. Beide Ausgaben zeigen unter
+`last_checked_day` außerdem den jüngsten vom Nachtjob bearbeiteten Zieltag
+(`date`) samt `outcome`, `reason` und `missing_hours`:
+
+- `scored`: Der Tag wurde gewertet oder seine Wertung beim erneuten Prüfen
+  bestätigt. `reason` ist `null`.
+- `retained`: Eine vorhandene Wertung bleibt im Ring. `reason` benennt die
+  Bedingung, die eine erneute Wertung verhindert hat (z. B. geänderte
+  Messentitätsbindung).
+- `excluded`: Für den Tag ist keine Wertung im Ring. `reason` benennt die
+  ausschlaggebende Bedingung (z. B. fehlende Wetterbelege, fehlende Ist-Stunden
+  oder bestätigte zu späte Ausgabe).
+
+`missing_hours` listet die am jeweiligen Abbruch festgestellten UTC-Stunden
+in ISO-Schreibweise, etwa beim Wetterlückentest, bei unvollständigen
+Stundenpaaren oder für den Messkanal, an dessen Recorder-Abdeckung die Prüfung
+scheitert. Ist am Abbruch keine konkrete Stundenliste belegt, ist der Wert
+`null`. Der Nachtjob ersetzt das Ergebnis beim erneuten Prüfen desselben
+Zieltags. Das Nachholen älterer Tage lässt den Status des jüngeren Zieltags
+stehen. Der Status bleibt beim Neustart erhalten. Ein Alt-Store ohne diese
+Angabe meldet `last_checked_day: null`, bis ein Zieltag geprüft wurde.
+Der Status wird direkt nach dem Nachtlauf im bestehenden Coordinator-Payload
+veröffentlicht und als Sensorattribut vom HA-Recorder ausgenommen.
+
+
 ## §16 Persistenz: Store-Schema, Ringe und Schreibsemantik
 
 ### §16.1 Schema und Migrationsinvariante
@@ -1967,7 +2027,8 @@ heutigen Informationen vervollständigt. Der äußere Store bleibt Version 1.
   nächtliche RLS-Trainer die richtige Zelle trifft (§8).
 - **Actuals-Ring** (Tagesenergie je Modul) und **Hourly-Actuals-Ring**
   (`HOURLY_ACTUALS_RING_DAYS`, kürzer gehalten, weil er je Stunde und Kanal
-  deutlich schwerer ist).
+  deutlich schwerer ist). Zu verifizierten Messungen können je Modul die vom
+  Fünfminutentest ausgeschlossenen Shademap-Stunden (§9.1) vorliegen.
 - **Fehler-/Quantilring** (90 Tage, §11.1).
 - **Lerner-Snapshot-Ring** `LEARNER_SNAPSHOT_RING` — jeder Eintrag ein
   `LearnerSnapshot` mit Bias, Shademap **und** Quantilzustand, damit

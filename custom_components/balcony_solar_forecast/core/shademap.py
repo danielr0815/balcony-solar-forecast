@@ -69,7 +69,10 @@ from ..const import (
     SHADEMAP_TAU_MIN,
     SUMMER_SOLSTICE_DOY,
 )
-from .types import ShademapBin, ShademapState
+from .electrical import _clamp_eta
+from .intraday import CLIP_HEADROOM_FRACTION
+from .measurement_quality import dc_power
+from .types import InverterGroup, ShademapBin, ShademapState
 
 __all__ = [
     "shademap_bin_key",
@@ -86,6 +89,47 @@ __all__ = [
     "channel_similarity",
     "suggest_shade_groups",
 ]
+
+
+def group_near_dc_clip(group: InverterGroup, total_w: float) -> bool:
+    """Apply the same configured DC ceiling and margin as live intraday learning."""
+    ceiling = group.ac_limit_w / _clamp_eta(group.inverter_efficiency)
+    return total_w >= ceiling * CLIP_HEADROOM_FRACTION
+
+
+def censored_actual_hours(
+    groups: tuple[InverterGroup, ...], hourly: dict[str, dict[str, float]],
+    *,
+    hourly_max_w: dict[str, dict[str, float]] | None = None,
+) -> dict[str, set[str]]:
+    """Withhold possible or unidentifiable group clipping from optical learning.
+
+    A complete group's one-hour energy sum is its mean DC power. An absent
+    sibling contributes unknown power, so the remaining ports cannot establish
+    headroom. Hourly means can hide shorter clipping. Optional validated
+    recorder maxima flag possible clipping when their sum reaches the margin.
+    Where a port has no valid maximum, its hourly mean is a lower bound for
+    that port's maximum. Port peaks need not occur at the same instant.
+    """
+    censored: dict[str, set[str]] = {}
+    peaks = hourly_max_w or {}
+    for group in groups:
+        members = {name: hourly.get(name, {}) for name in group.plane_names}
+        hours = set().union(*(curve.keys() for curve in members.values()))
+        blocked = set()
+        for hour in hours:
+            means = {
+                name: dc_power(curve.get(hour)) for name, curve in members.items()
+            }
+            if any(mean is None for mean in means.values()) or group_near_dc_clip(
+                group, sum(peaks.get(name, {}).get(hour, mean)
+                           for name, mean in means.items() if mean is not None)
+            ):
+                blocked.add(hour)
+        if blocked:
+            for name in members:
+                censored.setdefault(name, set()).update(blocked)
+    return censored
 
 
 # ---------------------------------------------------------------------------

@@ -20,6 +20,8 @@ re-imports ``_NIGHTLY_HOUR`` / ``_NIGHTLY_MINUTE`` for ``async_start_nightly_job
 from __future__ import annotations
 
 import logging
+from collections.abc import Iterator
+from contextlib import suppress
 from datetime import UTC, date, datetime, timedelta
 
 from homeassistant.util import dt as dt_util
@@ -76,9 +78,12 @@ from .core import (
 from .core import (
     quantiles as quantiles_mod,
 )
+from .core import shademap as shademap_mod
 from .core.learning_inputs import DayAheadSample as _DayAheadSample
 from .core.measurement_quality import dc_power, production_collapsed
+from .core.provenance import MODEL_CONTRACT, bounded_provenance, digest
 from .core.time_axis import complete_utc_hours
+from .core.types import ScoreboardExclusion as Exclusion
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -107,10 +112,17 @@ async def async_nightly_job(coord, now: datetime | None = None) -> None:
     Every step is wrapped so a single failure never aborts the rest or
     crashes HA (SPEC §9.7). Recorder reads run in the recorder executor.
     """
+    from ._scoreboard_glue import (
+        discard_scoreboard_day,
+        record_scoreboard_check,
+        remember_confirmed_late_issue,
+    )
+
     local_now = dt_util.as_local(now or dt_util.utcnow())
     today = local_now.date()
 
     coord._load_learner_states()
+    reconcile_drift_learning_basis(coord)
 
     # 1) Snapshot the forecast we are issuing today (v2 dual-curve).
     await coord._snapshot_issued(today)
@@ -125,17 +137,14 @@ async def async_nightly_job(coord, now: datetime | None = None) -> None:
         iso = day.isoformat()
         verified = coord._store.has_verified_actuals(iso)
         trained = coord._store.is_day_trained(iso)
+        confirmed_late = False
         if verified:
             # Preserve the chronology established by the stored readings
             # before a reread can replace them. Old verified labels can prove
             # production even when their original entity IDs are unavailable.
-            from ._scoreboard_glue import (
-                discard_scoreboard_day,
-                remember_confirmed_late_issue,
-            )
-
             previous_issue = coord._store.get_issued(iso)
             if previous_issue and remember_confirmed_late_issue(coord, IssuedSnapshot.from_dict(previous_issue), day):
+                confirmed_late = True
                 discard_scoreboard_day(coord, iso)
                 _discard_drift_day(coord, iso)
         changed_binding = verified and not actuals_match_metering(coord, iso)
@@ -143,13 +152,20 @@ async def async_nightly_job(coord, now: datetime | None = None) -> None:
             changed_binding or coord._store.actuals_bindings(iso) is None
         ):
             # Preserve a scored day's original common forecast/measurement basis.
+            reason = Exclusion.METER_BINDING_CHANGED if changed_binding else Exclusion.UNKNOWN_METER_BINDING
+            record_scoreboard_check(coord, iso, reason)
             continue
         refreshed = False
+        actuals_reason = Exclusion.MISSING_ACTUALS
+        missing_hours = None
         if changed_binding or (verified and _actuals_need_refresh(coord, day)) or (not verified and not trained):
             coord._last_actuals_local_edges_complete = False
             coord._last_actuals_first_edge_production = None
+            coord._last_actuals_shademap_clip_hours = {}
             read = await coord._read_actuals_safe(day)
-            if read is not None:
+            if read is None:
+                actuals_reason = Exclusion.ACTUALS_READ_FAILED
+            else:
                 daily, hourly = read
                 # A day that failed the frozen-channel gate returns empty;
                 # do NOT record it, so a later manual re-run can fill it.
@@ -158,9 +174,13 @@ async def async_nightly_job(coord, now: datetime | None = None) -> None:
                         iso, daily, hourly,
                         local_day_edges_complete=coord._last_actuals_local_edges_complete,
                         first_edge_production=coord._last_actuals_first_edge_production,
+                        shademap_clip_hours=coord._last_actuals_shademap_clip_hours,
                         bindings=actual_meter_bindings(coord),
                         replace_binding=changed_binding,
                     )
+                elif (dropout := getattr(coord, "_last_actuals_dropout", None)):
+                    actuals_reason = Exclusion(dropout["reason"])
+                    missing_hours = dropout.get("missing_hours")
                 # Learning visibility (0.23.1): fold the outcome into the
                 # persisted discard streak so "we ran all week and learned
                 # NOTHING" becomes a repair issue naming the responsible gate,
@@ -170,14 +190,23 @@ async def async_nightly_job(coord, now: datetime | None = None) -> None:
                 # not a label-gate verdict.
                 if not verified:
                     coord._record_actuals_outcome(day, accepted=bool(daily and hourly))
-        if not coord._store.has_verified_actuals(iso) or not actuals_match_metering(coord, iso):
+        if not coord._store.has_verified_actuals(iso):
+            if not confirmed_late:
+                record_scoreboard_check(coord, iso, actuals_reason, missing_hours)
+            continue
+        if not actuals_match_metering(coord, iso):
+            if not confirmed_late:
+                record_scoreboard_check(coord, iso, Exclusion.METER_BINDING_CHANGED)
             continue
         issued = coord._store.get_issued(iso)
         # Older snapshots stay readable, but only an archive with affirmative
         # slot evidence can authorize new training and quality scores.
-        if issued is not None and IssuedSnapshot.from_dict(issued).complete_weather_hours is None:
-            issued = None
-        if issued is not None:
+        if issued is None:
+            record_scoreboard_check(coord, iso, Exclusion.MISSING_ISSUE)
+        elif IssuedSnapshot.from_dict(issued).complete_weather_hours is None:
+            if not confirmed_late:
+                record_scoreboard_check(coord, iso, Exclusion.MISSING_WEATHER_EVIDENCE)
+        else:
             await _train_and_score_day(coord, day, reevaluate_drift=trained and refreshed)
         # Calibration compares the two meters directly, independent of the
         # issued weather. Both sides need complete five-minute evidence.
@@ -202,6 +231,21 @@ def _actuals_need_refresh(coord, day: date) -> bool:
     )
 
 
+def _issued_matches_learning_basis(coord, issued: dict) -> bool:
+    """Check whether an archived curve can update the current learners."""
+    # Check the stored evidence before the display parser drops malformed
+    # values. Only genuinely absent identities get legacy treatment.
+    provenance = issued.get("provenance", {})
+    if not isinstance(provenance, dict) or provenance.get("model_contract", MODEL_CONTRACT) != MODEL_CONTRACT:
+        return False
+    if "config_sha256" not in provenance:
+        # After an observed change legacy curves cannot be attributed to the
+        # new configuration. New archives carry the configuration hash.
+        return not coord._store.has_changed_config_fingerprint()
+    # Learner-state and weather hashes normally evolve after issuance.
+    return provenance["config_sha256"] == digest(coord._config_fingerprint())
+
+
 async def _train_and_score_day(coord, day: date, *, reevaluate_drift: bool = False) -> None:
     """Apply independent learner and scoring steps to verified nightly inputs."""
     try:
@@ -211,19 +255,23 @@ async def _train_and_score_day(coord, day: date, *, reevaluate_drift: bool = Fal
         if snap and coord._issued_after_cutoff(snap, day):
             _withdraw_if_confirmed_late(coord, iso, snap, day)
         elif reevaluate_drift:
-            # Model updates consume a date once. Scoring and drift are
-            # replaceable, date-keyed measurements of the issued generation.
-            actuals = coord._store.get_actuals(iso)
-            if not coord._is_collapse_day(iso, issued, actuals):
-                coord._update_drift(iso, issued, actuals)
+            # Refreshed measurements can replace a verdict only if the
+            # archived curve still describes the current learning basis.
+            if snap is not None and _issued_matches_learning_basis(coord, issued):
+                actuals = coord._store.get_actuals(iso)
+                if not coord._is_collapse_day(iso, issued, actuals):
+                    coord._update_drift(iso, issued, actuals)
         else:
             await coord._train_and_guard(day)
     except Exception:  # pragma: no cover - never crash the scheduler
         _LOGGER.warning("Nightly training/guard failed for %s", day, exc_info=True)
     try:
         await coord._score_scoreboard_day(day)
-    except Exception:  # pragma: no cover - never crash the scheduler
+    except Exception:  # never crash the scheduler on scorer or store failure
         _LOGGER.warning("Nightly scoreboard scoring failed for %s", day, exc_info=True)
+        from ._scoreboard_glue import record_scoreboard_check
+
+        record_scoreboard_check(coord, day.isoformat(), Exclusion.SCORING_ERROR)
 
 
 def catchup_days(coord, latest: date) -> list[date]:
@@ -288,8 +336,6 @@ async def snapshot_issued(coord, today: date) -> None:
                 for plane in generation.plane_results
             }
     per_plane = coord._per_plane_modeled(iso, covered_hours=hours)
-    from .core.provenance import bounded_provenance
-
     provenance = bounded_provenance(data.get("provenance"))
     bands = {}
     quantile_curves = data.get("quantile_curves") or {}
@@ -441,8 +487,15 @@ async def train_and_guard(coord, day: date) -> None:
 
     # A late startup can archive today's nowcast. Preserve it for inspection,
     # but keep retrospective targets out of all whole-day learner decisions.
-    if issued and coord._issued_after_cutoff(IssuedSnapshot.from_dict(issued), day):
-        return
+    if issued:
+        snap = IssuedSnapshot.from_dict(issued)
+        if coord._issued_after_cutoff(snap, day):
+            return
+        if not _issued_matches_learning_basis(coord, issued):
+            # Leave the date unconsumed. Historical scoring still uses the
+            # archived curve, and calibration can use the independent meters.
+            _LOGGER.debug("Skipping training for %s: issued learning basis changed", iso)
+            return
 
     from .core.training_plan import TrainingContext, plan_training
 
@@ -780,8 +833,13 @@ def expected_production_hours(
 
 def has_daylight_weather_gap(coord, snap: IssuedSnapshot, day: date) -> bool:
     """An unknown production hour invalidates a whole-day comparison."""
+    return next(daylight_weather_gaps(coord, snap, day), None) is not None
+
+
+def daylight_weather_gaps(coord, snap: IssuedSnapshot, day: date) -> Iterator[str]:
+    """Missing usable weather hours that can carry local production."""
     if snap.weather_day_complete is True:
-        return False
+        return
     candidates = snap.invalid_weather_hours
     if snap.complete_weather_hours is not None:
         candidates = tuple(key for key in _local_day_hour_keys(day) if not snap.weather_hour_usable(key))
@@ -793,8 +851,8 @@ def has_daylight_weather_gap(coord, snap: IssuedSnapshot, day: date) -> bool:
             midpoint = hour + timedelta(minutes=minute + SLOT_MINUTES / 2)
             _, elevation = solpos.sun_position(midpoint, coord._site.latitude, coord._site.longitude)
             if elevation > -6:  # include civil twilight, when diffuse yield is possible
-                return True
-    return False
+                yield key
+                break
 
 
 def train_day_ahead(
@@ -988,6 +1046,9 @@ def train_shademap(
     # (the forecast the engine issued) vs the measured site total.
     if not coord._day_is_measured_clear(iso, snap, hourly_actuals):
         return
+    censored = shademap_mod.censored_actual_hours(coord._site.groups, hourly_actuals)
+    for channel, hours in coord._store.actuals_shademap_clip_hours(iso).items():
+        censored.setdefault(channel, set()).update(hours)
     state = coord._shademap_state
     trained = False
     for channel, modeled in snap.per_plane.items():
@@ -995,7 +1056,8 @@ def train_shademap(
         if not measured_by_hour:
             continue
         state, changed = coord._train_channel(
-            state, channel, modeled, measured_by_hour
+            state, channel, modeled, measured_by_hour,
+            censored_hours=censored.get(channel, set()),
         )
         trained = trained or changed
     if trained:
@@ -1045,9 +1107,12 @@ def day_is_measured_clear(
 
 
 def train_channel(coord, state: ShademapState, channel: str, modeled: PlaneHourlyModeled,
-                  measured_by_hour: dict[str, float]) -> tuple[ShademapState, bool]:
+                  measured_by_hour: dict[str, float], *,
+                  censored_hours: set[str] | None = None) -> tuple[ShademapState, bool]:
     """Production and replay share the identical issued beam-reference trainer."""
-    return learning_inputs.train_channel(coord._site, state, channel, modeled, measured_by_hour)
+    return learning_inputs.train_channel(
+        coord._site, state, channel, modeled, measured_by_hour, censored_hours=censored_hours,
+    )
 
 
 def store_hourly_actuals(coord, iso: str) -> dict[str, dict[str, float]] | None:
@@ -1131,13 +1196,35 @@ def without_loss_evidence(evidence: dict[str, dict[str, bool]], layer: str) -> d
     }
 
 
+def reconcile_drift_learning_basis(coord) -> None:
+    """Withdraw persisted verdicts from archives with an incompatible basis."""
+    state = coord._drift_state
+    days = state.daily_mae.keys() | state.loss_evidence.keys()
+    freeze_source = None
+    if state.collapse_frozen_date is not None:
+        with suppress(ValueError, OverflowError):
+            freeze_source = (date.fromisoformat(state.collapse_frozen_date) - timedelta(days=1)).isoformat()
+        if freeze_source is not None:
+            days.add(freeze_source)
+    stale = {
+        day for day in days
+        if (issued := coord._store.get_issued(day)) is not None
+        and not _issued_matches_learning_basis(coord, issued)
+    }
+    _discard_drift_days(coord, stale, clear_freeze=freeze_source in stale)
+
+
 def _discard_drift_day(coord, iso: str) -> None:
     """Withdraw a date later shown to have an ineligible issued forecast."""
+    _discard_drift_days(coord, {iso})
+
+
+def _discard_drift_days(coord, skipped: set[str], *, clear_freeze: bool = False) -> None:
     state = coord._drift_state
-    if iso not in state.daily_mae and iso not in state.loss_evidence:
+    if not clear_freeze and not (skipped & (state.daily_mae.keys() | state.loss_evidence.keys())):
         return
-    daily = {day: entry for day, entry in state.daily_mae.items() if day != iso}
-    evidence = {day: legs for day, legs in state.loss_evidence.items() if day != iso}
+    daily = {day: entry for day, entry in state.daily_mae.items() if day not in skipped}
+    evidence = {day: legs for day, legs in state.loss_evidence.items() if day not in skipped}
     day_ahead, _ = _loss_streak(evidence, LEARNER_LAYER_DAY_AHEAD)
     slow, _ = _loss_streak(evidence, LEARNER_LAYER_SLOW)
     if state.day_ahead_disabled or state.fast_disabled:
@@ -1147,6 +1234,7 @@ def _discard_drift_day(coord, iso: str) -> None:
     coord._drift_state = _replace_drift(
         state, daily_mae=daily, loss_evidence=evidence, day_ahead_loss_streak=day_ahead,
         fast_loss_streak=day_ahead, slow_loss_streak=slow,
+        collapse_frozen_date=None if clear_freeze else state.collapse_frozen_date,
     )
     coord._persist_drift_state()
 

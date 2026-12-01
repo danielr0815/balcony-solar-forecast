@@ -101,6 +101,27 @@ def add_recorder_mean(bucket: dict[str, float], hour: str | None, mean: object) 
     bucket[hour] = math.nan if value is None else bucket.get(hour, 0.0) + value
 
 
+def add_recorder_hour(
+    mean_wh: dict[str, float], max_w: dict[str, float] | None,
+    hour: str | None, row: dict,
+) -> None:
+    """Retain the original energy-label semantics and an independent peak."""
+    mean = row.get("mean")
+    if hour is None or mean is None:
+        return
+    duplicate = hour in mean_wh
+    add_recorder_mean(mean_wh, hour, mean)
+    if max_w is None:
+        return
+    if duplicate:
+        # A sum of duplicate hourly mean rows has no corresponding maximum.
+        max_w.pop(hour, None)
+        return
+    peak = dc_power(row.get("max"))
+    if peak is not None and peak >= mean_wh[hour]:
+        max_w[hour] = peak
+
+
 @dataclass(frozen=True)
 class PlaneHourReconstruction:
     """Per-plane modeled split for one hour (mirrors PlaneHourlyModeled cells).
@@ -403,6 +424,7 @@ def process_day_hourly(
     *,
     svf_by_plane: dict[str, float],
     tz: tzinfo | None = None,
+    hourly_max_w: dict[str, dict[str, float]] | None = None,
 ) -> bool:
     """Like :func:`process_day` but with TRUE hourly measured module energy.
 
@@ -410,7 +432,8 @@ def process_day_hourly(
     shape the WebSocket LTS reader produces). Preferred over the daily
     disaggregation whenever the recorder returns hourly buckets. ``tz`` (when
     given) converts hour starts to local before the day-part / cloud-class
-    classification so the RLS cells match the live layer.
+    classification so the RLS cells match the live layer. Optional recorder
+    maxima can censor geometric hours without altering their energy labels.
     """
     return _process_day_impl(
         acc, site, day_weather,
@@ -418,6 +441,7 @@ def process_day_hourly(
         actuals_hourly=hourly_actuals,
         svf_by_plane=svf_by_plane,
         tz=tz,
+        hourly_max_w=hourly_max_w,
     )
 
 
@@ -430,6 +454,7 @@ def _process_day_impl(
     actuals_hourly: dict[str, dict[str, float]] | None,
     svf_by_plane: dict[str, float],
     tz: tzinfo | None = None,
+    hourly_max_w: dict[str, dict[str, float]] | None = None,
 ) -> bool:
     if not day_weather:
         return False
@@ -638,10 +663,28 @@ def _process_day_impl(
     shademap_day_ok = actuals_hourly is not None and all(
         bool(actuals_hourly.get(name)) for name in metered
     )
+    peaks_by_plane: dict[str, dict[str, float]] = {}
+    if site.groups and actuals_hourly and hourly_max_w:
+        for plane in planes:
+            limits = hourly_max_w.get(plane.name, {})
+            plausible_max = const.CHANNEL_PLAUSIBILITY_MAX_WP_FRAC * plane.wp
+            peaks_by_plane[plane.name] = {
+                hour: peak for hour, mean in actuals_hourly.get(plane.name, {}).items()
+                if (peak := dc_power(limits.get(hour))) is not None and mean <= peak <= plausible_max
+            }
+    censored_hours = shademap_mod.censored_actual_hours(
+        site.groups, actuals_hourly or {}, hourly_max_w=peaks_by_plane,
+    )
     if shademap_day_ok:
+        # Match the live measured-clear gate against served RAW energy. Only
+        # this comparison uses the clamp; beam/diffuse references stay unbounded.
         site_modeled_gated = sum(
-            sum(modeled_total_by_plane[p.name].values())
-            for p in planes if p.name in metered
+            value for hkey in hours_sorted
+            for name, value in electrical.clamp_groups(
+                {p.name: modeled_total_by_plane[p.name][hkey] for p in planes},
+                site.groups,
+            ).items()
+            if name in metered
         )
         site_measured_true = sum(
             sum(actuals_hourly[name].values()) for name in metered
@@ -675,19 +718,20 @@ def _process_day_impl(
         # usable ratio exists. Gating on the measured ratio — not the smooth
         # forecast k_c — is what rejects a real cloud fluctuation.
         ratio_seq: list[float | None] = []
+        blocked = censored_hours.get(chan, set())
         for hkey in hours_sorted:
             rr = recon[chan].get(hkey)
             pm = measured_hourly.get(hkey)
             denom = (rr.beam_wh + rr.diffuse_wh) if rr is not None else 0.0
             ratio_seq.append(
-                pm / denom if (pm is not None and denom > 0.0) else None
+                pm / denom if (pm is not None and denom > 0.0 and hkey not in blocked) else None
             )
         for idx, hkey in enumerate(hours_sorted):
             r = recon[chan].get(hkey)
             if r is None:
                 continue
             p_meas = measured_hourly.get(hkey)
-            if p_meas is None:
+            if p_meas is None or hkey in blocked:
                 continue
             if r.beam_wh <= 0.0:
                 continue  # no modeled beam -> transmittance undefined
@@ -1041,6 +1085,7 @@ def accumulate_days(
     tz: tzinfo | None = None,
     progress_cb=None,
     require_complete_day: bool = False,
+    hourly_max_w: dict[str, dict[str, float]] | None = None,
 ) -> BootstrapAccumulator:
     """Fold every processable local day into a fresh accumulator.
 
@@ -1086,7 +1131,7 @@ def accumulate_days(
         else:
             used = process_day_hourly(
                 acc, site, day_weather, day_actuals,
-                svf_by_plane=svf_by_plane, tz=tz,
+                svf_by_plane=svf_by_plane, tz=tz, hourly_max_w=hourly_max_w,
             )
             if used:
                 used_weather.extend(day_weather)

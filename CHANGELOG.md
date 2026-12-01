@@ -13,6 +13,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.31.0] - 2026-12-01
+
+### Added
+
+- Show the newest scored date and the latest nightly scoring outcome in the daily MAE sensor and diagnostics, including the reason and UTC hours when a coverage gate rejects a day.
+
+### Fixed
+
+- Keep inverter clipping out of shade learning. Check each group independently using five-minute peaks at night, available hourly maxima during recorder backfill and group DC means in hourly replays.
+- Keep archived forecasts from an incompatible configuration or model out of nightly learning and drift checks. Historical scores and inverter calibration retain their own measurement criteria.
+- Allow two panels to share the same inverter with the default efficiency in guided setup. Conflicting inverter settings still return a form error.
+
 ## [0.30.1] - 2026-11-19
 
 ### Fixed

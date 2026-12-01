@@ -306,6 +306,8 @@ def train_channel(
     channel: str,
     modeled: PlaneHourlyModeled,
     measured_by_hour: dict[str, float],
+    *,
+    censored_hours: set[str] | None = None,
 ) -> tuple[ShademapState, bool]:
     """EMA-update one channel's bins from its quasi-clear hourly samples.
 
@@ -317,6 +319,10 @@ def train_channel(
     plane = site.plane_by_name(channel)
     if plane is None:
         return state, False
+    if censored_hours is None:
+        censored_hours = shademap_mod.censored_actual_hours(
+            site.groups, {channel: measured_by_hour}
+        ).get(channel, set())
     # Storage is ALWAYS per plane (SPEC §9.2): each plane's learning is stored under
     # its OWN measurement channel (the plane name) forever. Grouping is applied
     # only at READ time (coordinator._build_shade_pool_map + effective_tau_pooled),
@@ -331,6 +337,8 @@ def train_channel(
     for hkey in hkeys:
         beam = modeled.beam_wh.get(hkey, 0.0)
         diff = modeled.diffuse_wh.get(hkey, 0.0)
+        if hkey in censored_hours:
+            continue
         meas = measured_by_hour.get(hkey)
         denom = beam + diff
         if meas is not None and denom > 0.0:
@@ -339,7 +347,7 @@ def train_channel(
         beam_wh = modeled.beam_wh.get(hkey, 0.0)
         diffuse_wh = modeled.diffuse_wh.get(hkey, 0.0)
         measured_wh = measured_by_hour.get(hkey)
-        if measured_wh is None or beam_wh <= 0.0:
+        if measured_wh is None or beam_wh <= 0.0 or hkey in censored_hours:
             continue
         beam_share = beam_wh / (plane.wp) if plane.wp else 0.0
         dt = _parse_hour(hkey)
