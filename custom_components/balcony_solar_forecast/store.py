@@ -144,6 +144,7 @@ _VERIFIED_ACTUALS = "verified_five_minute_actuals"
 _VERIFIED_LOCAL_EDGES = "verified_local_day_edges"
 _ACTUALS_CONTEXT = "verified_actuals_context"
 _LATE_ISSUED = "confirmed_late_issued"
+_CONFIG_FINGERPRINT_CHANGED = "config_fingerprint_changed"
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -414,6 +415,29 @@ def _coerce_hourly_actuals(raw: Any) -> dict[str, Any]:
     return _trim_ring(out, HOURLY_ACTUALS_RING_DAYS)
 
 
+def _retain_shademap_clip_hours(
+    raw: object, hourly: dict[str, dict[str, float]],
+) -> dict[str, list[str]]:
+    if not isinstance(raw, dict):
+        return {}
+    out = {}
+    for channel, hours in raw.items():
+        if isinstance(channel, str) and channel in hourly and isinstance(hours, list):
+            retained = sorted({h for h in hours if isinstance(h, str) and h in hourly[channel]})
+            if retained:
+                out[channel] = retained
+    return out
+
+
+def _merge_shademap_clip_hours(
+    previous: dict[str, list[str]], new: dict[str, list[str]],
+) -> dict[str, list[str]]:
+    return {
+        channel: sorted(set(previous.get(channel, ())) | set(new.get(channel, ())))
+        for channel in previous.keys() | new.keys()
+    }
+
+
 def _coerce_snapshots(raw: Any) -> list[dict[str, Any]]:
     """Validate the rollback ring: a list of well-formed LearnerSnapshot dicts.
 
@@ -560,6 +584,11 @@ def _validate_learner_sections(
                         entry["bindings"] = dict(bindings)
                     if isinstance(first, str):
                         entry["first_edge_production"] = first
+                    clipped = _retain_shademap_clip_hours(
+                        evidence.get("shademap_clip_hours"), state[STORE_KEY_HOURLY_ACTUALS][day],
+                    )
+                    if clipped:
+                        entry["shademap_clip_hours"] = clipped
                     if entry:
                         retained[day] = entry
                 if retained:
@@ -602,6 +631,8 @@ def _validate_learner_sections(
     # the coordinator treats as "first start, just record").
     raw_fp = raw.get(STORE_KEY_CONFIG_FINGERPRINT)
     state[STORE_KEY_CONFIG_FINGERPRINT] = raw_fp if isinstance(raw_fp, str) else None
+    if raw.get(_CONFIG_FINGERPRINT_CHANGED) is True:
+        state[_CONFIG_FINGERPRINT_CHANGED] = True
     # Learning health (0.23.1): same additive contract — a store predating the
     # key reads back the neutral section, a populated one round-trips unchanged.
     state[STORE_KEY_LEARNING_HEALTH] = _coerce_learning_health(
@@ -994,10 +1025,14 @@ class ForecastStore:
     def first_actuals_edge_production(self, iso_date: str) -> str | None:
         return self._data.get(_ACTUALS_CONTEXT, {}).get(iso_date, {}).get("first_edge_production")
 
+    def actuals_shademap_clip_hours(self, iso_date: str) -> dict[str, list[str]]:
+        return self._data.get(_ACTUALS_CONTEXT, {}).get(iso_date, {}).get("shademap_clip_hours", {})
+
     def record_verified_actuals(
         self, iso_date: str, daily: dict[str, float], hourly: dict[str, dict[str, float]],
         *, local_day_edges_complete: bool = False, bindings: dict[str, str] | None = None,
         first_edge_production: str | None = None, replace_binding: bool = False,
+        shademap_clip_hours: dict[str, list[str]] | None = None,
     ) -> bool:
         """Store fresh recorder evidence when it retains all verified targets."""
         if bindings is not None and (bindings.keys() != daily.keys() or bindings.keys() != hourly.keys()):
@@ -1006,9 +1041,13 @@ class ForecastStore:
         previous_edges = self.has_verified_local_day_edges(iso_date)
         previous_bindings = self.actuals_bindings(iso_date)
         old_first = self.first_actuals_edge_production(iso_date)
+        old_clipped = self.actuals_shademap_clip_hours(iso_date)
+        clipped = _retain_shademap_clip_hours(shademap_clip_hours, hourly)
         if previous is not None and not replace_binding:
             if previous_bindings is not None and bindings is not None and previous_bindings != bindings:
                 return False
+            same_bindings = bindings == previous_bindings
+            unbound_retry = bindings is None
             bindings = bindings if bindings is not None else previous_bindings
             first_edge_production = min(
                 (slot for slot in (first_edge_production, old_first) if slot is not None), default=None,
@@ -1019,15 +1058,25 @@ class ForecastStore:
                 # A temporary recorder outage or expiry cannot erase evidence
                 # that earlier runs already proved. An independently valid
                 # positive edge interval can still establish issue leakage.
+                extra_clipped = _retain_shademap_clip_hours(clipped, previous) if same_bindings else {}
+                combined_clipped = _merge_shademap_clip_hours(old_clipped, extra_clipped)
+                updated_context: dict[str, object] = {}
                 if first_edge_production != old_first:
-                    self._data.setdefault(_ACTUALS_CONTEXT, {}).setdefault(iso_date, {})[
-                        "first_edge_production"
-                    ] = first_edge_production
+                    updated_context["first_edge_production"] = first_edge_production
+                if combined_clipped != old_clipped:
+                    updated_context["shademap_clip_hours"] = combined_clipped
+                if updated_context:
+                    self._data.setdefault(_ACTUALS_CONTEXT, {}).setdefault(iso_date, {}).update(updated_context)
                     self._schedule_save()
                 return False
+            # An absent peak in a later read does not erase existing evidence.
+            if same_bindings:
+                clipped = _merge_shademap_clip_hours(old_clipped, clipped)
+            elif unbound_retry:
+                clipped = old_clipped
             if (previous == hourly and daily == self.get_actuals(iso_date)
                     and previous_edges == local_day_edges_complete and previous_bindings == bindings
-                    and first_edge_production == old_first):
+                    and first_edge_production == old_first and clipped == old_clipped):
                 return False
         self.record_actuals(iso_date, daily)
         self.record_hourly_actuals(iso_date, hourly)
@@ -1047,6 +1096,8 @@ class ForecastStore:
             evidence["bindings"] = dict(bindings)
         if first_edge_production is not None:
             evidence["first_edge_production"] = first_edge_production
+        if clipped:
+            evidence["shademap_clip_hours"] = clipped
         if evidence:
             context[iso_date] = evidence
         if context:
@@ -1170,8 +1221,15 @@ class ForecastStore:
         fp = self._data.get(STORE_KEY_CONFIG_FINGERPRINT)
         return fp if isinstance(fp, str) else None
 
+    def has_changed_config_fingerprint(self) -> bool:
+        """Whether reconciliation has observed a forecast configuration change."""
+        return self._data.get(_CONFIG_FINGERPRINT_CHANGED) is True
+
     def set_config_fingerprint(self, fingerprint: str | None) -> None:
-        """Persist the config fingerprint (schedules a bundled write)."""
+        """Persist the fingerprint and remember a change between known values."""
+        previous = self.get_config_fingerprint()
+        if previous is not None and isinstance(fingerprint, str) and previous != fingerprint:
+            self._data[_CONFIG_FINGERPRINT_CHANGED] = True
         self._data[STORE_KEY_CONFIG_FINGERPRINT] = (
             fingerprint if isinstance(fingerprint, str) else None
         )

@@ -385,6 +385,7 @@ class BalconySolarCoordinator(DataUpdateCoordinator[dict[str, Any] | None]):
         self._drift_state: DriftState = DriftState()
         # Skill-scoreboard rolling window (validate-and-clamp on load).
         self._scoreboard_state: ScoreboardState = ScoreboardState()
+        self._scoreboard_state_needs_save = False
         # Quantile relative-error ring (validate-and-clamp on load).
         self._quantile_state: QuantileState = QuantileState()
         # Inverter DC->AC efficiency site calibration (AC-side Phase 3): a single
@@ -522,6 +523,7 @@ class BalconySolarCoordinator(DataUpdateCoordinator[dict[str, Any] | None]):
         # for fast re-adaptation (A4/FOR-4). Runs on every setup AND options reload
         # (both re-enter this method); a first start just records the fingerprint.
         self._reconcile_config_fingerprint()
+        _nightly.reconcile_drift_learning_basis(self)
 
         self._weather.restore(
             self._store.get_last_payload(), request_key=self._weather_request_key(),
@@ -966,15 +968,17 @@ class BalconySolarCoordinator(DataUpdateCoordinator[dict[str, Any] | None]):
         # distribution precisely while theta is adapting to remove it.
         self._quantile_state = QuantileState()
         self._persist_quantile_state()
-        # Both drift legs were measured against the old physical/correction
-        # basis. Preserve disable flags, but discard loss evidence that no
-        # longer describes the reconfigured model.
+        # Drift diagnostics, loss verdicts and the collapse freeze all depend
+        # on comparisons against the old forecast basis. Keep disable flags
+        # because re-enabling a layer requires an explicit option transition.
         self._drift_state = _replace_drift(
             self._drift_state,
+            daily_mae={},
             slow_loss_streak=0,
             day_ahead_loss_streak=0,
             fast_loss_streak=0,
             loss_evidence={},
+            collapse_frozen_date=None,
             version=2,
         )
         self._persist_drift_state()
@@ -2760,7 +2764,14 @@ class BalconySolarCoordinator(DataUpdateCoordinator[dict[str, Any] | None]):
         skipping, so no night's training is lost (SPEC §12.2). Tests call
         ``_nightly.async_nightly_job`` directly and so bypass the lock.
         """
-        return await _nightly.async_nightly_job(self, now)
+        await _nightly.async_nightly_job(self, now)
+        data = getattr(self, "data", None)
+        if data is not None:
+            summary = self._scoreboard_summary()
+            if data.get(DATA_KEY_SCOREBOARD) != summary:
+                # Publish the new verdict even if the next weather refresh fails.
+                self.data = {**data, DATA_KEY_SCOREBOARD: summary}
+                self.async_update_listeners()
 
     def _catchup_days(self, latest: date) -> list[date]:
         """Closed local days to (re)process, oldest first, bounded/idempotent."""
@@ -3124,10 +3135,12 @@ class BalconySolarCoordinator(DataUpdateCoordinator[dict[str, Any] | None]):
         channel: str,
         modeled: PlaneHourlyModeled,
         measured_by_hour: dict[str, float],
+        *,
+        censored_hours: set[str] | None = None,
     ) -> tuple[ShademapState, bool]:
         """EMA-update one channel's bins from its quasi-clear hourly samples."""
         return _nightly.train_channel(
-            self, state, channel, modeled, measured_by_hour
+            self, state, channel, modeled, measured_by_hour, censored_hours=censored_hours,
         )
 
     def _store_hourly_actuals(self, iso: str) -> dict[str, dict[str, float]] | None:

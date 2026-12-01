@@ -271,6 +271,7 @@ def test_scoreboard_summary_exact_engine_key_set():
         "window_days",
         "scored_days",
         "newest_scored_date",
+        "last_checked_day",
         "strata",
     }
 
@@ -339,3 +340,32 @@ def test_day_score_from_dict_ignores_legacy_comparison_fields():
     out = d.to_dict()
     assert "comparison_kwh" not in out
     assert "comparison_daily_abs_err" not in out
+
+
+def test_legacy_scoreboard_keeps_its_latest_score_without_inventing_a_check():
+    # Earlier stores persisted the ring alone. Their existing score survives
+    # the upgrade, but provides no evidence for the most recent check.
+    archived = _state([_day("2026-07-01", measured=10.0, engine=9.0, hourly_mae=50.0)]).to_dict()
+    assert "last_check" not in archived
+    restored = ScoreboardState.from_dict(archived)
+    assert restored.to_dict() == archived
+
+    summary = sb.scoreboard_summary(restored, window_days=14)
+    assert summary["engine_daily_kwh_mae"] == 1.0
+    assert summary["newest_scored_date"] == "2026-07-01"
+    assert summary.get("last_checked_day") is None
+
+
+@pytest.mark.parametrize("damaged_check", [
+    {"date": "2099-01-01"},
+    {"date": "2099-01-01", "reason": None, "missing_hours": None},
+    {"date": "2026-07-01", "reason": None, "missing_hours": ["2026-07-01T11:00:00+00:00"]},
+])
+def test_scoreboard_load_ignores_a_malformed_success(damaged_check):
+    archived = _state([_day("2026-07-01", measured=10.0, engine=9.0, hourly_mae=50.0)]).to_dict()
+    restored = ScoreboardState.from_dict({**archived, "last_check": damaged_check})
+
+    assert restored.to_dict() == archived
+    summary = sb.scoreboard_summary(restored, window_days=14)
+    assert summary["newest_scored_date"] == "2026-07-01"
+    assert summary.get("last_checked_day") is None

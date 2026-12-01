@@ -104,7 +104,12 @@ def test_engine_daily_kwh_mae_value_and_attrs():
     coord = _FakeCoordinator(
         {
             DATA_KEY_SCOREBOARD: _sb(
-                engine_daily_kwh_mae=0.4567, scored_days=14, window_days=14
+                engine_daily_kwh_mae=0.4567, scored_days=14, window_days=14,
+                newest_scored_date="2026-07-04",
+                last_checked_day={
+                    "date": "2026-07-06", "outcome": "excluded",
+                    "reason": "missing_issue", "missing_hours": None,
+                },
             )
         }
     )
@@ -112,7 +117,13 @@ def test_engine_daily_kwh_mae_value_and_attrs():
     assert sensor.native_value == pytest.approx(0.457)
     assert sensor.available is True
     attrs = sensor.extra_state_attributes
-    assert attrs == {"window_days": 14, "scored_days": 14}
+    assert attrs == {
+        "window_days": 14, "scored_days": 14, "newest_scored_date": "2026-07-04",
+        "last_checked_day": {
+            "date": "2026-07-06", "outcome": "excluded",
+            "reason": "missing_issue", "missing_hours": None,
+        },
+    }
 
 
 def test_engine_daily_kwh_mae_none_when_absent():

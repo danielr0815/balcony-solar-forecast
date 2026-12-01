@@ -185,9 +185,13 @@ def _train(core, site, snapshot, actuals, state, flags, iso):
     if slow:
         modeled = core.learning_inputs.metered_modeled_hourly(site, snapshot, snapshot.raw_hourly_wh)
         if modeled and sum(measured.values()) >= core.const.SHADEMAP_MEASURED_CLEAR_MIN_FRAC*sum(modeled.values()):
+            censored = core.shademap.censored_actual_hours(site.groups, actuals)
             for name, hours in actuals.items():
                 if name in snapshot.per_plane:
-                    state['shade'], _changed = core.learning_inputs.train_channel(site, state['shade'], name, snapshot.per_plane[name], hours)
+                    state['shade'], _changed = core.learning_inputs.train_channel(
+                        site, state['shade'], name, snapshot.per_plane[name], hours,
+                        censored_hours=censored.get(name, set()),
+                    )
     if quantile:
         modeled = core.learning_inputs.metered_modeled_hourly(site, snapshot, snapshot.corrected_hourly_wh, layer='corrected')
         samples = [core.quantiles.QuantileSample(cloud_class=snapshot.cloud_class_by_hour.get(h, 'clear'),

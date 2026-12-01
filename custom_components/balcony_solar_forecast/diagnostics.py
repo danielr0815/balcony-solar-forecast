@@ -96,8 +96,11 @@ async def async_get_config_entry_diagnostics(
     # v0.4 skill scoreboard (per-weather-stratum breakdown + gate verdict) and
     # quantile bin counts — coordinate-free by construction, still routed
     # through the redactor as defence in depth (SPEC §15/§11).
+    # A failed weather fetch makes forecast data unavailable, but the
+    # coordinator can still publish an independent nightly scoreboard verdict.
+    scoreboard_data = getattr(coordinator, "data", None) or {}
     diagnostics["scoreboard"] = async_redact_data(
-        _scoreboard_summary(coordinator, data), TO_REDACT
+        _scoreboard_summary(coordinator, scoreboard_data), TO_REDACT
     )
     diagnostics["quantiles"] = async_redact_data(
         _quantile_summary(coordinator), TO_REDACT
@@ -183,6 +186,8 @@ def _scoreboard_summary(coordinator: Any, data: dict[str, Any]) -> dict[str, Any
         "engine_hourly_mae": sb.get("engine_hourly_mae"),
         "window_days": sb.get("window_days"),
         "scored_days": sb.get("scored_days"),
+        "newest_scored_date": sb.get("newest_scored_date"),
+        "last_checked_day": sb.get("last_checked_day"),
         # The per-weather-stratum breakdown (clear / mixed / overcast / fog).
         "strata": sb.get("strata"),
     }

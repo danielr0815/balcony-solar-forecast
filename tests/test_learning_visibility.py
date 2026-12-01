@@ -58,6 +58,7 @@ from custom_components.balcony_solar_forecast.const import (  # noqa: E402
     STORE_KEY_LEARNING_HEALTH,
 )
 from custom_components.balcony_solar_forecast.core.types import (  # noqa: E402
+    DriftState,
     PlaneConfig,
     SiteConfig,
 )
@@ -933,15 +934,22 @@ def test_every_dropout_reason_has_a_repair_issue():
 
 def test_nightly_records_the_outcome_of_every_actuals_read(monkeypatch):
     """Wiring guard: the detector is worthless if the nightly never feeds it."""
+    from custom_components.balcony_solar_forecast.core.types import ScoreboardState
+
     calls: list[tuple[date, bool]] = []
 
     class _Coordinator:
         def __init__(self) -> None:
             self._store = _NightlyStore()
+            self._scoreboard_state = ScoreboardState()
+            self._drift_state = DriftState()
             self._site = _site(entities=("sensor.m1", None))
             self.data = None
 
         def _load_learner_states(self):
+            pass
+
+        def _persist_scoreboard_state(self):
             pass
 
         async def _snapshot_issued(self, today):
@@ -1263,11 +1271,11 @@ def test_async_read_actuals_publishes_the_dropout_to_the_coordinator(monkeypatch
     daily, hourly = asyncio.run(async_read_actuals(coord, _DAY))
 
     assert (daily, hourly) == ({}, {})
-    assert coord._last_actuals_dropout == {
-        "reason": DROPOUT_REASON_DEAD_CHANNEL,
-        "modules": ["M2"],
-        "entities": ["sensor.m2"],
-    }
+    dropout = coord._last_actuals_dropout
+    assert dropout["reason"] == DROPOUT_REASON_DEAD_CHANNEL
+    assert dropout["modules"] == ["M2"]
+    assert dropout["entities"] == ["sensor.m2"]
+    assert "2026-07-20T12:00:00+00:00" in dropout["missing_hours"]
 
 
 def test_async_read_actuals_clears_the_slot_on_an_accepted_day(monkeypatch):

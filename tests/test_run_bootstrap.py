@@ -102,10 +102,10 @@ def _patch_pipeline(monkeypatch, *, weather=("wx",), actuals=None, acc=None):
     async def _fake_weather(hass, site, start, end):
         return list(weather), True
 
-    async def _fake_actuals(hass, site, start, end):
+    async def _fake_actuals(hass, site, start, end, *, max_w_out=None):
         return dict(actuals)
 
-    def _fake_build(site, w, ha, svf, tz):
+    def _fake_build(site, w, ha, svf, tz, hourly_max_w):
         return acc
 
     monkeypatch.setattr(bs, "_fetch_weather", _fake_weather)

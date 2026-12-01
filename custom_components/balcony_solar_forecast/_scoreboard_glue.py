@@ -17,6 +17,7 @@ directly).
 from __future__ import annotations
 
 import logging
+from dataclasses import replace
 from datetime import date, datetime, timedelta
 from math import isclose
 from typing import Any
@@ -27,8 +28,8 @@ from ._actuals import _daylight_hour_keys_in_local_day, _next_utc_hour_boundary
 from ._glue_util import _filter_hourly_to_local_day
 from ._nightly import (
     actuals_match_metering,
+    daylight_weather_gaps,
     expected_production_hours,
-    has_daylight_weather_gap,
     has_fractional_utc_day_boundary,
     metered_local_day_wh,
     metered_modeled_hourly,
@@ -37,6 +38,8 @@ from .const import CLOUD_CLASS_CLEAR, SLOT_MINUTES
 from .core import IssuedSnapshot, ScoreboardState
 from .core import scoreboard as scoreboard_mod
 from .core.measurement_quality import dc_power
+from .core.types import ScoreboardCheck
+from .core.types import ScoreboardExclusion as Exclusion
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -64,16 +67,29 @@ async def score_scoreboard_day(coord, day: date) -> None:
     """
     iso = day.isoformat()
     if not coord._scoreboard_enabled and iso not in coord._scoreboard_state.days:
-        return
+        # A confirmed late issue may already have been withdrawn by the
+        # nightly preflight. Keep that verdict for this exact issued version.
+        stamp = coord._store.confirmed_late_issued(iso)
+        issued = coord._store.get_issued(iso) if stamp is not None else None
+        if issued:
+            effective = _effective_issue_time(IssuedSnapshot.from_dict(issued))
+            if effective is not None and effective.isoformat() == stamp:
+                return record_scoreboard_check(coord, iso, Exclusion.LATE_ISSUE)
+        return record_scoreboard_check(coord, iso, Exclusion.DISABLED)
     issued = coord._store.get_issued(iso)
     actuals = coord._store.get_actuals(iso)
     # Need both the issued snapshot and the measured actuals to score a day;
     # a day missing either is retried by a later catch-up (like training).
-    if not issued or not actuals or not actuals_match_metering(coord, iso):
-        return
+    if not issued:
+        return record_scoreboard_check(coord, iso, Exclusion.MISSING_ISSUE)
+    if not actuals:
+        return record_scoreboard_check(coord, iso, Exclusion.MISSING_ACTUALS)
+    if not actuals_match_metering(coord, iso):
+        return record_scoreboard_check(coord, iso, Exclusion.METER_BINDING_CHANGED)
     if (iso in coord._scoreboard_state.days and coord._store.has_verified_actuals(iso)
             and coord._store.actuals_bindings(iso) is None):
-        return  # Preserve a historical score whose original entity binding is unknown.
+        # Preserve a historical score whose original entity binding is unknown.
+        return record_scoreboard_check(coord, iso, Exclusion.UNKNOWN_METER_BINDING)
 
     snap = IssuedSnapshot.from_dict(issued)
     # LEAKAGE GUARD (SPEC §15.2): only score a day whose snapshot was issued
@@ -84,16 +100,18 @@ async def score_scoreboard_day(coord, day: date) -> None:
     # it never flatters the engine.
     if coord._issued_after_cutoff(snap, day):
         _LOGGER.debug(
-            "Skipping scoreboard for %s: snapshot issued after the "
-            "day-ahead cutoff (issued_at=%s)", iso, snap.issued_at,
+            "Skipping scoreboard for %s: snapshot timing is ineligible "
+            "(issued_at=%s)", iso, snap.issued_at,
         )
         if remember_confirmed_late_issue(coord, snap, day):
-            discard_scoreboard_day(coord, iso)
-        return
+            return discard_scoreboard_day(coord, iso)
+        return record_scoreboard_check(coord, iso, Exclusion.UNVERIFIED_ISSUE_TIMING)
     if not coord._scoreboard_enabled:
-        return
+        return record_scoreboard_check(coord, iso, Exclusion.DISABLED)
 
     original_curve = issued.get("corrected_hourly_wh") or issued.get("raw_hourly_wh")
+    if original_curve is None:
+        return record_scoreboard_check(coord, iso, Exclusion.MISSING_FORECAST_CURVE)
     if not isinstance(original_curve, dict) or any(
         not isinstance(stamp, str) or isinstance(value, bool)
         or not isinstance(value, (int, float)) or dc_power(value) is None
@@ -102,15 +120,15 @@ async def score_scoreboard_day(coord, day: date) -> None:
         # The loader may sanitize individual entries for display. Scoring the
         # surviving subtotal as a whole-day forecast would fabricate a miss;
         # falling back to RAW would silently change the evaluated model.
-        return
+        return record_scoreboard_check(coord, iso, Exclusion.INVALID_FORECAST_CURVE)
     # Snow / total dropout is not a forecast label. Keep it out of the skill
     # window for the same reason the nightly learner quarantine does.
     if coord._is_collapse_day(iso, issued, actuals):
-        return
+        return record_scoreboard_check(coord, iso, Exclusion.PRODUCTION_COLLAPSE)
 
     fractional_day = has_fractional_utc_day_boundary(day)
-    if not fractional_day and has_daylight_weather_gap(coord, snap, day):
-        return
+    if not fractional_day and (gaps := set(daylight_weather_gaps(coord, snap, day))):
+        return record_scoreboard_check(coord, iso, Exclusion.DAYLIGHT_WEATHER_GAP, gaps)
 
     # Engine AS ISSUED: the CORRECTED served hourly curve, sliced to the day.
     corrected_hourly = _filter_hourly_to_local_day(
@@ -126,24 +144,26 @@ async def score_scoreboard_day(coord, day: date) -> None:
     if not corrected_hourly:
         # Missing/corrupt curves are unknown, whereas an explicit zero-valued
         # hour is valid energy. An empty sum must never become a zero forecast.
-        return
+        return record_scoreboard_check(coord, iso, Exclusion.MISSING_FORECAST_CURVE)
 
     hourly_actuals = coord._store_hourly_actuals(iso)
     measured_hourly = coord._site_measured_hourly(iso, hourly_actuals)
     if snap.complete_weather_hours is not None:
         expected = expected_production_hours(coord, day, corrected_hourly, hourly_actuals or {})
-        if not expected.issubset((measured_hourly or {}).keys() & corrected_hourly.keys()):
-            return
+        missing = expected - ((measured_hourly or {}).keys() & corrected_hourly.keys())
+        if missing:
+            return record_scoreboard_check(coord, iso, Exclusion.INCOMPLETE_HOURLY_EVIDENCE, missing)
     elif hourly_actuals:
-        if any(wh > 0.0 and not snap.weather_hour_usable(hour)
-               for hour, wh in (measured_hourly or {}).items()):
-            return
+        missing_weather = {
+            hour for hour, wh in (measured_hourly or {}).items()
+            if wh > 0.0 and not snap.weather_hour_usable(hour)
+        }
+        if missing_weather:
+            return record_scoreboard_check(coord, iso, Exclusion.DAYLIGHT_WEATHER_GAP, missing_weather)
         # The primary scoreboard number is DAILY kWh MAE, not an error over an
         # arbitrary covered subset. A current store with recorder gaps must
         # therefore leave the day unscored. The daily-only fallback below is
         # reserved for a genuine legacy store with no hourly ring at all.
-        if not measured_hourly:
-            return
         start = dt_util.start_of_local_day(
             datetime(day.year, day.month, day.day)
         )
@@ -154,16 +174,17 @@ async def score_scoreboard_day(coord, day: date) -> None:
             _daylight_hour_keys_in_local_day(coord._site, start, end)
             & set(corrected_hourly)
         )
-        if expected and not expected.issubset(measured_hourly):
-            return
+        missing = expected - (measured_hourly or {}).keys()
+        if not measured_hourly or missing:
+            return record_scoreboard_check(coord, iso, Exclusion.INCOMPLETE_HOURLY_EVIDENCE, missing or None)
     if fractional_day:
         if not coord._store.has_verified_local_day_edges(iso):
-            return
+            return record_scoreboard_check(coord, iso, Exclusion.MISSING_ACTUAL_LOCAL_DAY_EDGES)
         engine_wh = metered_local_day_wh(coord, issued, snap, iso, layer="corrected")
         if engine_wh is None:
             # UTC hour pairs may span local midnight. A day score needs the
             # separately archived local-day energy on the DC metering basis.
-            return
+            return record_scoreboard_check(coord, iso, Exclusion.MISSING_FORECAST_LOCAL_DAY_ENERGY)
     else:
         engine_wh = sum(corrected_hourly.values())
     engine_kwh = engine_wh / 1000.0
@@ -204,28 +225,50 @@ async def score_scoreboard_day(coord, day: date) -> None:
             "Scoreboard: %s unscorable (measured=%r, engine=%r); day skipped",
             iso, measured_kwh, engine_kwh,
         )
-        return
-    # eMMC-wear guard (minor): a deterministic re-score with an identical
-    # DayScore (restart-heavy day, same rings) is a no-op — skip the write.
-    if coord._scoreboard_state.days.get(iso) == day_score:
-        return
-    days = dict(coord._scoreboard_state.days)
-    days[iso] = day_score
-    state = ScoreboardState(days=days, version=coord._scoreboard_state.version)
-    # Trim to the configured window so the ring never grows unbounded.
-    state = scoreboard_mod.trim_window(
-        state, window_days=coord._scoreboard_window_days
-    )
-    coord._scoreboard_state = state
-    coord._persist_scoreboard_state()
+        return record_scoreboard_check(coord, iso, Exclusion.INVALID_DAY_ENERGY)
+
+    state = coord._scoreboard_state
+    if state.days.get(iso) != day_score:
+        state = scoreboard_mod.trim_window(
+            replace(state, days={**state.days, iso: day_score}),
+            window_days=coord._scoreboard_window_days,
+        )
+    reason = None if iso in state.days else Exclusion.OUTSIDE_WINDOW
+    record_scoreboard_check(coord, iso, reason, state=state)
+
+
+def record_scoreboard_check(
+    coord, iso: str, reason: Exclusion | None, missing_hours: set[str] | None = None,
+    *, state: ScoreboardState | None = None,
+) -> None:
+    """Persist the latest target's verdict together with any ring changes."""
+    previous = coord._scoreboard_state
+    state = previous if state is None else state
+    last = previous.last_check
+    if last is None or iso >= last.date:
+        check = ScoreboardCheck(iso, reason, tuple(sorted(missing_hours)) if missing_hours else None)
+        state = replace(state, last_check=check)
+    # Identical nightly reruns or older backfills without ring changes need no save.
+    if state != previous or getattr(coord, "_scoreboard_state_needs_save", False):
+        coord._scoreboard_state = state
+        # Keep the live ring usable after a synchronous save failure and retry
+        # even when the next run computes exactly the same score and verdict.
+        coord._scoreboard_state_needs_save = True
+        try:
+            coord._persist_scoreboard_state()
+        except Exception:  # noqa: BLE001 -- diagnostic writes must not abort the sweep
+            _LOGGER.warning("Could not persist scoreboard for %s", iso, exc_info=True)
+        else:
+            coord._scoreboard_state_needs_save = False
 
 
 def discard_scoreboard_day(coord, iso: str) -> None:
-    if iso in coord._scoreboard_state.days:
-        days = dict(coord._scoreboard_state.days)
+    state = coord._scoreboard_state
+    if iso in state.days:
+        days = dict(state.days)
         del days[iso]
-        coord._scoreboard_state = ScoreboardState(days=days, version=coord._scoreboard_state.version)
-        coord._persist_scoreboard_state()
+        state = replace(state, days=days)
+    record_scoreboard_check(coord, iso, Exclusion.LATE_ISSUE, state=state)
 
 
 def _effective_issue_time(snap: IssuedSnapshot) -> datetime | None:

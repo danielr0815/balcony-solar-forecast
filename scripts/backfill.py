@@ -121,7 +121,7 @@ from balcony_solar_forecast.core.bootstrap_build import (  # noqa: E402,F401
     _rls_step,
     _shade_update,
     accumulate_days,
-    add_recorder_mean,
+    add_recorder_hour,
     build_bootstrap_json,
     half_year_index,
     is_quasi_clear,
@@ -281,6 +281,7 @@ async def fetch_lts_hourly(
     start: date,
     end: date,
     tz=UTC,
+    max_w_out: dict[str, dict[str, float]] | None = None,
 ) -> dict[str, dict[str, float]]:
     """Pull hourly per-statistic mean power from HA LTS via the WebSocket API.
 
@@ -289,7 +290,8 @@ async def fetch_lts_hourly(
     period — chunked into ``_LTS_WINDOW_DAYS`` windows so no single response
     trips HA's 4 MiB WS frame limit. Returns ``{statistic_id: {iso_hour:
     mean_wh}}`` where mean_wh = mean power (W) over the hour == Wh (matches
-    coordinator._async_read_daily_actuals).
+    coordinator._async_read_daily_actuals). An optional ``max_w_out`` receives a
+    separate map of usable recorder maxima indexed by statistic ID and hour.
 
     Raises on connection/auth failure — the caller aborts (no measured energy
     means nothing to train against).
@@ -329,12 +331,12 @@ async def fetch_lts_hourly(
                     "end_time": win_end.isoformat(),
                     "statistic_ids": statistic_ids,
                     "period": "hour",
-                    "types": ["mean"],
+                    "types": ["mean", "max"],
                     "units": {"power": "W"},
                 }
             )
             result = await _await_ws_result(ws, msg_id)
-            _parse_lts_result(result, out)
+            _parse_lts_result(result, out, max_w_out=max_w_out)
 
     return out
 
@@ -350,7 +352,8 @@ async def _await_ws_result(ws, msg_id: int) -> dict:
 
 
 def _parse_lts_result(
-    result: dict, out: dict[str, dict[str, float]]
+    result: dict, out: dict[str, dict[str, float]],
+    *, max_w_out: dict[str, dict[str, float]] | None = None,
 ) -> None:
     """Fold a statistics_during_period result into {sid: {iso_hour: wh}} (pure).
 
@@ -364,10 +367,11 @@ def _parse_lts_result(
         if sid not in out or not isinstance(rows, list):
             continue
         bucket = out[sid]
+        peaks = max_w_out.setdefault(sid, {}) if max_w_out is not None else None
         for row in rows:
             if not isinstance(row, dict):
                 continue
-            add_recorder_mean(bucket, _stat_row_hour(row.get("start")), row.get("mean"))
+            add_recorder_hour(bucket, peaks, _stat_row_hour(row.get("start")), row)
 
 
 def _stat_row_hour(start: object) -> str | None:
@@ -447,6 +451,7 @@ async def run_backfill(args: argparse.Namespace) -> int:
         )
 
         _LOGGER.info("Pulling per-module LTS from %s", args.ha_url)
+        max_w_by_entity: dict[str, dict[str, float]] = {}
         lts_by_entity = await fetch_lts_hourly(
             session,
             ha_url=args.ha_url,
@@ -455,14 +460,17 @@ async def run_backfill(args: argparse.Namespace) -> int:
             start=start,
             end=end,
             tz=site_tz,
+            max_w_out=max_w_by_entity,
         )
 
     # Re-key LTS from entity_id -> channel(plane) name for accumulate_days.
     hourly_actuals = _entity_to_channel_actuals(site, lts_by_entity)
+    hourly_max_w = _entity_to_channel_actuals(site, max_w_by_entity)
 
     acc = accumulate_days(
         site, weather, hourly_actuals, svf_by_plane=svf_by_plane, tz=site_tz,
         require_complete_day=True,
+        hourly_max_w=hourly_max_w,
     )
 
     _summarise(acc, acc.weather_provenance["weather_source"])
