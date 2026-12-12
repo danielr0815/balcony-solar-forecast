@@ -1079,7 +1079,12 @@ def _handle_get_issued_forecast(
     }
     include_planes = call.data.get(ATTR_INCLUDE_PLANES, False)
     planes = {}
+    trial = None
     if include_planes and not legacy:
+        if "shadow_trial" in stored:
+            from ._shadow_trial import public_day
+
+            trial = public_day(stored, day)
         for name, plane in snap.per_plane.items():
             curves = {}
             for key in ("raw_wh", "slow_wh", "corrected_wh"):
@@ -1114,6 +1119,7 @@ def _handle_get_issued_forecast(
             },
             "applied_factor_by_hour": applied_factor,
             **({"per_plane": planes} if include_planes else {}),
+            **({"shadow_trial": trial} if trial is not None else {}),
         }
     }
 

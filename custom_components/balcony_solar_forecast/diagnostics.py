@@ -102,6 +102,10 @@ async def async_get_config_entry_diagnostics(
     diagnostics["scoreboard"] = async_redact_data(
         _scoreboard_summary(coordinator, scoreboard_data), TO_REDACT
     )
+    from ._shadow_trial import summary
+
+    if trial := summary(coordinator):
+        diagnostics["shadow_trial"] = trial
     diagnostics["quantiles"] = async_redact_data(
         _quantile_summary(coordinator), TO_REDACT
     )

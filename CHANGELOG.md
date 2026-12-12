@@ -13,6 +13,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.33.0] - 2026-12-12
+
+### Added
+
+- Archive a passive M4/M8 shadow forecast for matching installations using
+  the same weather and frozen learner inputs. Compare paired DC errors in
+  diagnostics without changing the production forecast or controls.
+
+- Compare one, three or five beam samples per quarter-hour in offline shadow studies.
+
 ## [0.32.0] - 2026-12-12
 
 ### Added

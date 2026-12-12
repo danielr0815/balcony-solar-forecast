@@ -1192,7 +1192,7 @@ class BalconySolarCoordinator(DataUpdateCoordinator[dict[str, Any] | None]):
             name: getattr(self, name, None)
             for name in ("_result_provenance", "_result_inverter_eta",
                          "_result_reference_context", "_result_capture_context",
-                         "_result_correction_context")
+                         "_result_correction_context", "_result_trial_context")
         }
         try:
             result = await self._compute(weather, now, physics_only=physics_only)
@@ -1263,6 +1263,9 @@ class BalconySolarCoordinator(DataUpdateCoordinator[dict[str, Any] | None]):
         # change must not relabel this result with a different training history.
         self._result_provenance = (result, provenance)
         self._result_inverter_eta = (result, inverter_eta)
+        # Keep the exact immutable input generation for the optional nightly
+        # comparison. Never rebuild learner hooks from later state.
+        self._result_trial_context = (result, site, weather, now, tz, hooks)
         self._result_reference_context = (result, day_factor, weather)
         self._result_capture_context = (result, dc_bindings, band_evidence)
         self._result_correction_context = (result, shademap, correction_diagnostics)

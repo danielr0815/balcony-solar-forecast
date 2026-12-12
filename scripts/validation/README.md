@@ -493,3 +493,30 @@ orientation cohorts use surface normals with a 30-degree separation criterion;
 invalid or incomplete geometry is excluded. Legacy frames without geometry use
 their declared `orientation` labels. Any change in usable sources restarts the
 five-minute ramp reference, including after leave-target-group-out filtering.
+
+### Schattenübergänge innerhalb einer Viertelstunde
+
+`shadow_sampling.sampled_forecast` ist ein reines Offline-Experiment.
+`engine`, `site` und `weather` stammen aus demselben Validierungskern
+(`model_contract_impact.kernel`). Die Eingabe besteht aus eindeutigen,
+aufsteigenden UTC-Viertelstunden. Lücken bleiben erhalten.
+
+```python
+from scripts.validation.shadow_sampling import sampled_forecast
+
+trial = sampled_forecast(engine, site, weather, tz=timezone, samples=5)
+for plane in trial.plane_results:
+    print(plane.name, plane.raw_watts, plane.watts)
+```
+
+`raw_watts` bleibt die bisherige DC-Referenz. Für `watts` mittelt der Versuch
+den statischen Durchlass für direkte und zirkumsolare Strahlung an den
+Mittelpunkten von einem, drei oder fünf gleich langen Teilintervallen.
+Eine optionale Funktion `rule(name, azimuth, elevation, prior)` kann pro
+Stützstelle einen alternativen Durchlass zwischen 0 und 1 liefern.
+Wetter, Einfallswinkel, diffuser Himmelsanteil und Bodenreflexion bleiben
+auf dem Stand der Viertelstunde. Temperaturmodell und Wechselrichtergrenzen
+folgen der Mittelung. Der Vergleich isoliert die Strahlungsgeometrie ohne
+Lernzustand. Er ersetzt keine vollständige Simulation geänderter Horizontprofile
+mit verändertem Himmelsanteil. Dieselben vollständigen Messintervalle je
+Variante verwenden und rekonstruierte Wetterdaten getrennt ausweisen.
