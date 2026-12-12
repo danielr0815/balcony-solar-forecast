@@ -115,7 +115,7 @@ async def test_snapshot_issued_keeps_the_existing_snapshot():
 
 
 # ---------------------------------------------------------------------------
-# cloud_class_by_hour: real weather -> per-hour classes, first writer wins
+# cloud_class_by_hour: real weather -> homogeneous per-hour classes
 # ---------------------------------------------------------------------------
 
 
@@ -133,8 +133,7 @@ def test_cloud_class_by_hour_maps_every_slot_hour_once():
     c._result_reference_context = (c._last_result, {}, _weather_series())
     out = c._cloud_class_by_hour(_ISO)
     # 20 slots across the hours 08..12 (UTC == local in the test harness),
-    # four slots per hour -> five hour keys, one class each (setdefault:
-    # the first slot of an hour wins, later slots of that hour are dropped).
+    # four identically classified slots per hour yield five hourly labels.
     assert sorted(out) == [_h(8), _h(9), _h(10), _h(11), _h(12)]
     # The fixture's cloud rows (low 80 / mid 10 / high 0, good visibility)
     # classify deterministically — not a blanket "clear" default.

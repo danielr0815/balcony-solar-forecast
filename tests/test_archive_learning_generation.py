@@ -12,6 +12,8 @@ from custom_components.balcony_solar_forecast import (
 )
 from custom_components.balcony_solar_forecast.const import (  # noqa: E402
     CORRECTION_SOURCE_SHADEMAP_DAY_AHEAD,
+    DATA_KEY_CORRECTED_HOURLY_WH,
+    DATA_KEY_RAW_HOURLY_WH,
     DAY_PART_MIDDAY,
 )
 from custom_components.balcony_solar_forecast.core import quantiles  # noqa: E402
@@ -26,6 +28,30 @@ from custom_components.balcony_solar_forecast.core.types import (  # noqa: E402
     WeatherSlot,
 )
 from tests.helpers.coordinator import _make_coordinator  # noqa: E402
+
+
+@pytest.mark.parametrize("publication_fields", [{}, {"issued_at": 123}])
+async def test_archive_never_substitutes_computation_or_write_time(monkeypatch, publication_fields):
+    coord = _make_coordinator()
+    day = date(2026, 7, 1)
+    iso = day.isoformat()
+    curve = {f"{iso}T11:00:00+00:00": 100.0}
+    coord.data = {
+        "computed_at": f"{iso}T00:00:00+00:00",
+        DATA_KEY_RAW_HOURLY_WH: curve,
+        DATA_KEY_CORRECTED_HOURLY_WH: curve,
+        **publication_fields,
+    }
+    archive_time = datetime(2026, 7, 1, 1, tzinfo=UTC)
+    monkeypatch.setattr(coordinator_mod.dt_util, "utcnow", lambda: archive_time)
+
+    await coord._snapshot_issued(day)
+
+    snap = IssuedSnapshot.from_dict(coord._store.get_issued(iso))
+    assert snap.issued_at == ""
+    assert snap.computed_at == coord.data["computed_at"]
+    assert snap.archived_at == archive_time.isoformat()
+    assert coord._issued_after_cutoff(snap, day)
 
 
 async def test_archive_uses_published_generation_when_cache_and_eta_advance(monkeypatch):

@@ -105,13 +105,21 @@ async def score_scoreboard_day(coord, day: date) -> None:
         )
         if remember_confirmed_late_issue(coord, snap, day):
             return discard_scoreboard_day(coord, iso)
+        if _effective_issue_time(snap) is None:
+            stamp = issued.get("issued_at")
+            return record_scoreboard_check(
+                coord, iso, Exclusion.MISSING_ISSUE_TIME if stamp in (None, "")
+                else Exclusion.INVALID_ISSUE_TIME,
+            )
         return record_scoreboard_check(coord, iso, Exclusion.UNVERIFIED_ISSUE_TIMING)
     if not coord._scoreboard_enabled:
         return record_scoreboard_check(coord, iso, Exclusion.DISABLED)
 
-    original_curve = issued.get("corrected_hourly_wh") or issued.get("raw_hourly_wh")
-    if original_curve is None:
+    has_corrected = "corrected_hourly_wh" in issued
+    curve_key = "corrected_hourly_wh" if has_corrected else "raw_hourly_wh"
+    if curve_key not in issued:
         return record_scoreboard_check(coord, iso, Exclusion.MISSING_FORECAST_CURVE)
+    original_curve = issued[curve_key]
     if not isinstance(original_curve, dict) or any(
         not isinstance(stamp, str) or isinstance(value, bool)
         or not isinstance(value, (int, float)) or dc_power(value) is None
@@ -121,6 +129,8 @@ async def score_scoreboard_day(coord, day: date) -> None:
         # surviving subtotal as a whole-day forecast would fabricate a miss;
         # falling back to RAW would silently change the evaluated model.
         return record_scoreboard_check(coord, iso, Exclusion.INVALID_FORECAST_CURVE)
+    if not original_curve:
+        return record_scoreboard_check(coord, iso, Exclusion.MISSING_FORECAST_CURVE)
     # Snow / total dropout is not a forecast label. Keep it out of the skill
     # window for the same reason the nightly learner quarantine does.
     if coord._is_collapse_day(iso, issued, actuals):
@@ -132,7 +142,7 @@ async def score_scoreboard_day(coord, day: date) -> None:
 
     # Engine AS ISSUED: the CORRECTED served hourly curve, sliced to the day.
     corrected_hourly = _filter_hourly_to_local_day(
-        snap.corrected_hourly_wh or snap.raw_hourly_wh, iso
+        snap.corrected_hourly_wh if has_corrected else snap.raw_hourly_wh, iso
     )
     corrected_hourly = metered_modeled_hourly(
         coord, snap, corrected_hourly, layer="corrected"
@@ -248,6 +258,12 @@ def record_scoreboard_check(
     if last is None or iso >= last.date:
         check = ScoreboardCheck(iso, reason, tuple(sorted(missing_hours)) if missing_hours else None)
         state = replace(state, last_check=check)
+    save_scoreboard_state(coord, iso, state)
+
+
+def save_scoreboard_state(coord, iso: str, state: ScoreboardState) -> None:
+    """Persist either window without changing the other window's verdict."""
+    previous = coord._scoreboard_state
     # Identical nightly reruns or older backfills without ring changes need no save.
     if state != previous or getattr(coord, "_scoreboard_state_needs_save", False):
         coord._scoreboard_state = state
@@ -271,15 +287,22 @@ def discard_scoreboard_day(coord, iso: str) -> None:
     record_scoreboard_check(coord, iso, Exclusion.LATE_ISSUE, state=state)
 
 
+def _parse_aware_issue_stamp(value: str | None) -> datetime | None:
+    try:
+        stamp = dt_util.parse_datetime(value or "")
+        return dt_util.as_utc(stamp) if stamp is not None and stamp.tzinfo is not None else None
+    except (OverflowError, ValueError):
+        return None
+
+
 def _effective_issue_time(snap: IssuedSnapshot) -> datetime | None:
-    # The archive write time can legitimately be much later than publication.
-    # But an issued timestamp must never antedate the computation it refers to.
-    stamps = [
-        dt_util.as_utc(parsed)
-        for value in (snap.issued_at, snap.computed_at)
-        if (parsed := dt_util.parse_datetime(value or "")) is not None
-    ]
-    return max(stamps, default=None)
+    # Only the publication timestamp establishes that a forecast was issued.
+    # A recorded computation time is a lower bound on when this could happen.
+    issued = _parse_aware_issue_stamp(snap.issued_at)
+    if issued is None:
+        return None
+    computed = _parse_aware_issue_stamp(snap.computed_at)
+    return max(issued, computed) if computed is not None else issued
 
 
 def _confirmed_late_issue(coord, snap: IssuedSnapshot, day: date, issued_at: datetime) -> bool:
@@ -361,10 +384,10 @@ def _legacy_leading_edge_known(snap: IssuedSnapshot, start: datetime, edge_end: 
 
 
 def issued_after_cutoff(coord, snap: IssuedSnapshot, day: date) -> bool:
-    """Reject confirmed late issues and older ones with an unresolved early edge."""
+    """Reject unproven publication, confirmed lateness and unresolved early edges."""
     issued_at = _effective_issue_time(snap)
     if issued_at is None:
-        return False
+        return True
     if _confirmed_late_issue(coord, snap, day, issued_at):
         return True
     if snap.leading_edge_forecast_known is True:
@@ -430,7 +453,11 @@ def dominant_weather_class(coord, snap: IssuedSnapshot, iso: str) -> str:
 
 def scoreboard_summary(coord) -> dict[str, Any]:
     """The current scoreboard aggregate view for ``self.data`` / platforms."""
-    return scoreboard_mod.scoreboard_summary(
-        coord._scoreboard_state,
-        window_days=coord._scoreboard_window_days,
-    )
+    state = coord._scoreboard_state
+    summary = scoreboard_mod.scoreboard_summary(state, window_days=coord._scoreboard_window_days)
+    summary["oldest_scored_date"] = min(state.days, default=None)
+    summary["basis"] = "DC"
+    source = coord._ac_comparison_source()
+    if source and coord._scoreboard_enabled:
+        summary["ac_daily"] = scoreboard_mod.ac_daily_summary(state.ac_days, source)
+    return summary

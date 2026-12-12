@@ -2,7 +2,8 @@
 from __future__ import annotations
 
 import math
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
+from datetime import datetime, timedelta
 
 from ..const import (
     COLLAPSE_FORECAST_MIN_WH,
@@ -38,6 +39,29 @@ def frozen_nonzero(values: Sequence[float]) -> bool:
         if run >= LABEL_FROZEN_MIN_REPEATS:
             return True
     return False
+
+
+def frozen_hourly(hourly_means: Mapping[str, float]) -> bool:
+    """Detect repeated positive means across consecutive observed UTC hours."""
+    observations: list[tuple[datetime, float]] = []
+    for key, value in hourly_means.items():
+        try:
+            stamp = datetime.fromisoformat(key)
+        except ValueError:
+            continue
+        if stamp.tzinfo is not None:
+            observations.append((stamp, value))
+    run: list[float] = []
+    previous: datetime | None = None
+    step = timedelta(hours=1)
+    for hour, value in sorted(observations):
+        if previous is not None and hour - previous != step:
+            if frozen_nonzero(run):
+                return True
+            run.clear()
+        run.append(value)
+        previous = hour
+    return frozen_nonzero(run)
 
 
 def production_collapsed(forecast_wh: float, measured_wh: float) -> bool:

@@ -1,6 +1,6 @@
 # Spezifikation: Balcony Solar Forecast — Mehrebenen-PV-Prognose mit Selbstlernen
 
-> **Gilt für Version: 0.31.0** · Zuletzt aktualisiert: 2026-12-01
+> **Gilt für Version: 0.32.0** · Zuletzt aktualisiert: 2026-12-12
 >
 > Diese Spezifikation beschreibt **ausschließlich den Ist-Stand dieser Version**:
 > was die Integration `balcony_solar_forecast` heute tut und tun muss. Sie
@@ -771,6 +771,17 @@ und je einzeln über den Options-Flow abschaltbar.
 
 ### §9.1 Schicht 1 — Shademap (langsam, geometrisch)
 
+**Auswahl der Lernstunden.** Für eine Stundenmessung kann die Shademap
+nur einen Sonnenstandsbereich trainieren. Liefern die Mittelpunkte der
+Viertelstunden und der Stundenmittelpunkt an der statischen Horizontkante
+sowohl freie als auch gedämpfte Sicht, bleibt diese Stunde für das betroffene
+Modul aus dem Geometrietraining und dem Nachbarschaftsvergleich heraus.
+Eine Schneehöhe über `SNOW_DEPTH_THRESHOLD_M` (1 cm) in einer beteiligten
+Viertelstunde sperrt die Geometriestunde ebenfalls. Der Bootstrap prüft
+denselben Grenzwert an seinen Stundenwerten. Die übrigen Wetterkorrekturen
+bleiben von dieser Schneeregel unberührt.
+
+
 Je **Messkanal** und je Bin (**Sonnenazimut 5° × Elevation 2,5° × Halbjahr**
 vor/nach Sommersonnenwende) eine EMA (α 0,15) der **beam-referenzierten
 Transmittanz**
@@ -988,6 +999,19 @@ Abend-Oszillation 0,39↔1,0, Ein-Tick-Sprung 1,0→0,38). Vier Regeln zügeln i
 
 ### §9.5 Schicht 3 — Day-ahead-Bias (RLS)
 
+Bias und Quantile lernen nur dann aus einer Stunde, wenn alle vier
+verwendbaren Viertelstunden dieselbe Wolkenklasse und denselben solaren
+Tagesabschnitt haben. Für die Wetterstatistik der Ausgabe zählt bei einem
+Wechsel die Klasse mit der höchsten Summe der prognostizierten DC-Energie
+in der Stunde. Bei Gleichstand zählt die erste dieser Klassen. Die
+physikalische Offline-Wiedergabe verwendet dieselbe Zuordnung.
+Ein reiner Tagesmesswert erlaubt keine Aufteilung auf die verbleibenden
+Klassen, wenn die Wechselstunde positive Modellenergie trägt. In diesem
+Fall entfällt die Bias-Aktualisierung aus der Tagessumme. Die ausgegebene
+Kurve bleibt unverändert. Die Stunden mit wechselnder Lernzelle und die
+Schneestunden hält der Snapshot bei Bedarf als `cell_transition_hours`
+und `snow_hours` fest. Frühere Archive enthalten diese Angaben nicht.
+
 **Ein RLS-Bias-Skalar θ je Zelle** (`Wolkenklasse|Tagesabschnitt`, §8),
 nächtlich trainiert, per Default aktiv, über den Options-Flow abschaltbar.
 
@@ -1057,7 +1081,7 @@ Rollback-Ring (selbst-gatend).
 
 ### §9.7 Nächtlicher Trainingsjob
 
-- **Quelle** sind die Fünfminutenstatistiken des Recorders je Messkanal. Eine DC-Stunde braucht zwölf verschiedene Fünfminutenwerte auf dem erwarteten UTC-Raster je Port. In jedem Bucket müssen Minimum, Mittelwert und Maximum endlich und geordnet sein, bei DC innerhalb von 0 bis 1,25 × Modul-Wp. AC-Paare für die η-Kalibrierung benötigen denselben Nachweis am AC-Zähler. Die Stundenenergie in Wh ist die Summe der zwölf mittleren Leistungen in Watt geteilt durch zwölf. Bei gebrochenen UTC-Offsets zählen die Fünfminutenintervalle an beiden Ortsmitternachten anteilig zum tatsächlichen lokalen Messtag. Bei möglicher oder beobachteter Produktion am Ortsmitternachtsrand braucht die Tagesbewertung einen gesonderten Fünfminuten-Abdeckungsnachweis (`verified_local_day_edges`). Stundenvergleiche verwenden weiterhin vollständige UTC-Stunden.
+- **Quelle** sind die Fünfminutenstatistiken des Recorders je Messkanal. Eine DC-Stunde braucht zwölf verschiedene Fünfminutenwerte auf dem erwarteten UTC-Raster je Port. In jedem Bucket müssen Minimum, Mittelwert und Maximum endlich und geordnet sein, bei DC innerhalb von 0 bis 1,25 × Modul-Wp. Liegt der Mittelwert genau einen darstellbaren Gleitkommaschritt außerhalb der geordneten Extremwerte, gilt der nähere Grenzwert. Größere Abweichungen und doppelte Zeitstempel machen das Intervall unbrauchbar. AC-Paare für die η-Kalibrierung benötigen denselben Nachweis am AC-Zähler. Die Stundenenergie in Wh ist die Summe der zwölf mittleren Leistungen in Watt geteilt durch zwölf. Bei gebrochenen UTC-Offsets zählen die Fünfminutenintervalle an beiden Ortsmitternachten anteilig zum tatsächlichen lokalen Messtag. Bei möglicher oder beobachteter Produktion am Ortsmitternachtsrand braucht die Tagesbewertung einen gesonderten Fünfminuten-Abdeckungsnachweis (`verified_local_day_edges`). Stundenvergleiche verwenden weiterhin vollständige UTC-Stunden.
 - Im Archiv belegt `complete_weather_hours` die Stunden mit vier bekannten Viertelstunden. Der Nachtjob unterscheidet fehlende Belege älterer Archive von einer ausdrücklich leeren Menge. Er bewahrt deren Verlauf. Neue Lerndaten benötigen die Positivnachweise der Ausgabe und der Messung (`verified_five_minute_actuals`).
 - Für Bias, Shademap, Quantile und die zugehörigen Schutzmechanismen müssen
   der archivierte Konfigurationshash und die Modellkennung zur aktuellen
@@ -1108,15 +1132,16 @@ Der Nachtjob verwendet die effektive Ausgabezeit der eingefrorenen Kurve. Ausgab
 
 ### §9.8 Schutzmechanismen
 
-- **Label-Gates im Trainer:** eingefrorene Sensoren (derselbe Wert über
-  `LABEL_FROZEN_MIN_REPEATS` aufeinanderfolgende Stunden bei altem
-  `last_updated`), verletzte Energie-Monotonie, **Messkanal-Dropout** (ein
+- **Label-Gates im Trainer:** eingefrorene Sensoren (derselbe positive Wert über
+  `LABEL_FROZEN_MIN_REPEATS` aufeinanderfolgende UTC-Stunden), verletzte
+  Energie-Monotonie, **Messkanal-Dropout** (ein
   konfigurierter Kanal ohne verwertbare Zeilen oder mit reißender
   Tagesabdeckung) und die **Plausibilitätsgrenze** aus §10 (Stundenwert >
   `CHANNEL_PLAUSIBILITY_MAX_WP_FRAC` × Kanal-Wp) verwerfen den **ganzen Tag**
   für **beide** geometrischen Lerner. Eine teilgemessene oder falsch skaliert
   messende Anlage darf nie gegen das Vollmodell trainieren.
-  Die Sichtbarkeit dieser Verwürfe regelt §10.
+  Recorder, Bootstrap und physikalisches Replay beginnen die Zählung gleicher
+  Stundenwerte nach jeder Lücke neu. Die Sichtbarkeit dieser Verwürfe regelt §10.
 - **Live-Plausibilitätsgate:** ein einzelner numerischer Kanalwert unter 0 W,
   nicht endlich oder oberhalb
   `CHANNEL_INSTANT_PLAUSIBILITY_MAX_WP_FRAC` (2,0) × Kanal-Wp wird vor der
@@ -1899,8 +1924,14 @@ Vortags (§8).
 
 - die **Motor**-Zahl kommt aus der **as issued**-Prognose des Vortags (aus dem
   Issued-Ring, §16.2) — **nie** mit heutigem Lernstand nachgerechnet; gewertet
-  wird nur ein Tag, dessen Snapshot **vor** dem morgendlichen Cutoff dieses
-  lokalen Tages ausgegeben wurde;
+  wird nur ein Tag, dessen Snapshot **bis einschließlich 06:00 Uhr** dieses
+  lokalen Tages ausgegeben wurde. Der Nachweis erfordert einen lesbaren
+  `issued_at`-Zeitpunkt mit Zeitzone. Fehlt er, gilt `missing_issue_time`,
+  bei ungültigen oder zonenlosen Werten `invalid_issue_time`. Ein gültiges
+  späteres `computed_at` verschiebt die effektive Ausgabe nach hinten.
+  `computed_at` und `archived_at` allein belegen keine Veröffentlichung.
+  Ohne nachweisbare Ausgabe bleiben auch neue zeitabhängige Lern- und
+  Driftschritte gesperrt.
 - die **Ist**-Zahl ist die Summe der gemessenen Modulwerte aus dem
   Actuals-Ring. Ein aktueller Store wird nur gewertet, wenn jede vom Issued-
   Snapshot getragene geometrische Tageslichtstunde auf allen Messkanälen
@@ -1916,7 +1947,35 @@ Eine leere oder teilweise numerisch beschädigte ausgegebene Stundenkurve
 bleibt ebenfalls ungewertet. Einzelne ungültige Einträge (einschließlich
 boolescher Werte) werden für diesen Tagesvergleich nicht still entfernt;
 ein RAW-Ersatz für eine beschädigte korrigierte Kurve würde den bewerteten
-Modellstand ändern. Explizite endliche Nullwerte bleiben gültige Energie.
+Modellstand ändern. Nur wenn das Feld `corrected_hourly_wh` im Archiv
+vollständig fehlt, ist die alte RAW-Ersatzkurve zulässig. Explizite endliche
+Nullwerte bleiben gültige Energie.
+
+**Separater AC-Tagesvergleich.** Bei aktivem Scoreboard und konfiguriertem
+AC-Anlagenzähler prüft der Nachtjob die archivierte AC-Stundenkurve gegen
+die vorzeichenrichtig integrierte AC-Messung. Jede UTC-Stunde des lokalen
+Tages braucht vier gültige Prognoseintervalle und zwölf eindeutige
+Fünfminutenmessungen. Die Ortszeit bestimmt den Tagesumfang einschließlich
+der Zeitumstellung. Bei gebrochenen UTC-Stunden an der Ortsmitternacht
+reicht die AC-Stundenkurve für diese Auswertung nicht aus. Negative einzelne
+Messstunden bleiben in der Bilanz, eine negative oder nicht endliche
+Tagessumme ist ungültig.
+
+Die Prognose muss die Zeitprüfung bestehen und die vollständige Wetter-
+und AC-Kurve enthalten. Der bei Veröffentlichung gebildete Hash
+`ac_meter_source` bindet Messentität, Vorzeichen und lokale Zeitzone an den Snapshot.
+Eine positive AC-Stundenenergie in Prognose oder Messung für eine vor
+Ausgabe beginnende Stunde schließt den Tag vom AC-Vergleich aus. Das
+gilt auch bei fehlender DC-Messung und bei kleinen positiven Zählerwerten.
+Ältere Archive ohne diesen Nachweis liefern keinen AC-Score. Der Vergleich
+verwendet ausschließlich die tatsächlich ausgegebene AC-Kurve, auch wenn
+eine spätere Umrechnung aus DC mit einem neuen η möglich wäre.
+Eine unvollständige DC-Stunde allein sperrt die AC-Wertung nicht.
+Die beiden Wertungen sind getrennt. Das optionale Feld `ac_days` im
+Scoreboard speichert je Zieltag Messbasis, Messwert und Prognose in Wh
+für bis zu 14 gewertete Tage. Ein bestätigter verspäteter Ausgabetermin
+zieht auch die zugehörige AC-Wertung im Nachholfenster zurück. Der Vergleich
+ändert weder Lerner noch ausgegebene Leistung oder DC-Wertung.
 
 ### §15.5 Sensorik
 
@@ -1932,6 +1991,18 @@ Die internen DATA-Keys der Scoreboard-Summary behalten dagegen ihre
 Tagen tragen `low_n: true` — auf einer so dünnen Basis sind die Werte nicht
 aussagekräftig (ein einzelner Tag erzeugte absurde Werte). Dazu eine
 **Diagnose-Aufschlüsselung je Wetterstratum** im Diagnose-Dump.
+
+Der Tages-kWh-MAE-Sensor und die Diagnose zeigen für die DC-Wertung
+`basis: DC`, `scored_days` und `oldest_scored_date`. Die 14 Wertungen können
+sich über mehr als 14 Kalendertage verteilen. Bei aktiver AC-Auswertung
+enthält `ac_daily` für die aktuell gebundene Messquelle Anzahl, ältestes und
+jüngstes Wertungsdatum, `mae_wh` und `bias_wh` (Prognose minus Messung).
+`prior_1d` und `prior_3d` vergleichen jeweils auf denselben Zieltagen das
+Modell und den Mittelwert der unmittelbar vorausgehenden ein bzw. drei
+Kalendertage. Jede Lücke unterbricht die Folge. Die Angaben
+`paired_days`, `model_mae_wh` und `reference_mae_wh` sind rückblickend.
+Sie belegen nicht, wann die Vortagsmessung im Recorder verfügbar war.
+Ohne Paare bleiben die Fehlerwerte `null`.
 
 Das Attribut `newest_scored_date` am Tages-kWh-MAE-Sensor und im
 Diagnoseblock `scoreboard` zeigt den jüngsten lokalen Zieltag im Wertungsring
@@ -2164,7 +2235,13 @@ rollierende Drift-MAE **und** korrigierten Tagesbias, Quellenstatus und das
 Skill-Scoreboard, sowie eine
 kompakte Shademap-Transmittanz-Tabelle je Kanal (Template/Markdown) **plus** dem
 Hinweis, dass `dump_shademap` die rohen Polardaten für einen reicheren Plot
-liefert. Installationsschritte in `docs/DASHBOARD.md`.
+liefert. Der Leistungsvergleich verwendet in der YAML-Vorlage DC für beide
+Reihen. Das erzeugte Dashboard verwendet bevorzugt ein AC-Paar und
+ersatzweise ein DC-Paar. Beim DC-Paar umfasst die Prognose die gesamte Anlage.
+Die Messreihe ist als Summe der gemessenen Module gekennzeichnet und kann
+deshalb nur einen Teil der Anlage abdecken. Fehlt ein zusammenpassendes Paar, darf nur eine
+verfügbare Prognose ohne Messreihe erscheinen. Installationsschritte in
+`docs/DASHBOARD.md`.
 
 ### §18.2 Aktion `install_dashboard`
 

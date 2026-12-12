@@ -284,9 +284,7 @@ def test_build_measured_power_falls_back_to_history_graph():
 
 
 def test_forecast_card_survives_without_measured_row():
-    """No measured sensor at all (no AC meter, no actual_entity) -> the forecast
-    card keeps its single Forecast row rather than being dropped, retitled to the
-    DC-fallback title."""
+    """An installation without meters still shows the operator-facing AC forecast."""
     entity_map = _full_entity_map()
     entity_map.pop("measured_ac_power")
     entity_map.pop("measured_dc_power_total")
@@ -298,7 +296,7 @@ def test_forecast_card_survives_without_measured_row():
     card = next(
         c
         for c in config["views"][0]["cards"]
-        if c.get("title") == "Forecast vs. measured (DC power)"
+        if c.get("title") == "Forecast (AC power)"
     )
     assert [(r["entity"], r["name"]) for r in card["entities"]] == [
         ("sensor.real_power_production_now", "Forecast"),
@@ -306,8 +304,7 @@ def test_forecast_card_survives_without_measured_row():
 
 
 def test_forecast_card_dc_fallback_without_ac_meter():
-    """No AC meter but a DC-total sensor -> the card pairs the AC forecast with
-    the DC total and is retitled "(DC power)"."""
+    """The DC-total sensor is paired with the forecast on the same basis."""
     entity_map = _full_entity_map()
     entity_map.pop("measured_ac_power")
     config = d.build_dashboard_config(
@@ -321,9 +318,20 @@ def test_forecast_card_dc_fallback_without_ac_meter():
         if c.get("title") == "Forecast vs. measured (DC power)"
     )
     assert [(r["entity"], r["name"]) for r in card["entities"]] == [
-        ("sensor.real_power_production_now", "Forecast"),
-        ("sensor.real_measured_dc_power_total", "Measured"),
+        ("sensor.real_power_production_now_dc", "Forecast"),
+        ("sensor.real_measured_dc_power_total", "Measured (metered modules)"),
     ]
+
+
+def test_forecast_card_without_dc_forecast_does_not_mix_bases():
+    entity_map = _full_entity_map()
+    entity_map.pop("measured_ac_power")
+    entity_map.pop("power_production_now_dc")
+    config = d.build_dashboard_config(
+        entity_map=entity_map, measured_entities=[], version="0.0.0",
+    )
+    card = next(c for c in config["views"][0]["cards"] if c.get("title") == "Forecast (AC power)")
+    assert card["entities"] == [{"entity": "sensor.real_power_production_now", "name": "Forecast"}]
 
 
 def test_dc_diagnostics_card_gated_on_dc_sensors():
@@ -354,18 +362,18 @@ def test_dc_diagnostics_card_gated_on_dc_sensors():
     )
 
 
-def test_forecast_card_omitted_without_power_now():
-    """The forecast-vs-measured card is gated on power_production_now: absent
-    that row, the whole card is omitted (even if the measured sensor exists)."""
+def test_forecast_card_omitted_without_forecast_entities():
+    """Metered entities alone cannot produce a forecast comparison card."""
     entity_map = _full_entity_map()
     entity_map.pop("power_production_now")
+    entity_map.pop("power_production_now_dc")
     config = d.build_dashboard_config(
         entity_map=entity_map,
         measured_entities=[],
         version="0.0.0",
     )
     assert not any(
-        str(c.get("title", "")).startswith("Forecast vs. measured")
+        str(c.get("title", "")).startswith(("Forecast vs. measured", "Forecast (AC power)"))
         for c in config["views"][0]["cards"]
     )
 

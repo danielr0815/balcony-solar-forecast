@@ -348,7 +348,7 @@ def test_train_quantiles_day_restricts_modeled_to_metered_planes():
     hkey = "2026-07-01T12:00:00+00:00"
     # Site total 200 Wh: M1 (metered) 100 + M2 (unmetered) 100.
     store.issued[iso] = IssuedSnapshot(
-        issued_at="x", status="fresh",
+        issued_at=f"{iso}T00:00:00+00:00", status="fresh",
         corrected_hourly_wh={hkey: 200.0},
         cloud_class_by_hour={hkey: CLOUD_CLASS_CLEAR},
         per_plane={
@@ -389,7 +389,7 @@ def test_train_quantiles_day_skips_unmetered_without_per_plane_breakdown():
     iso = "2026-07-01"
     hkey = "2026-07-01T12:00:00+00:00"
     store.issued[iso] = IssuedSnapshot(
-        issued_at="x", status="fresh",
+        issued_at=f"{iso}T00:00:00+00:00", status="fresh",
         corrected_hourly_wh={hkey: 200.0},
         cloud_class_by_hour={hkey: CLOUD_CLASS_CLEAR},
     ).to_dict()
@@ -428,7 +428,7 @@ def test_day_ahead_trains_on_slow_only_not_raw():
     c = _make_coordinator()
     h = "2026-07-01T11:00:00+00:00"
     issued = IssuedSnapshot(
-        issued_at="x", status="fresh",
+        issued_at="2026-07-01T00:00:00+00:00", status="fresh",
         raw_hourly_wh={h: 1000.0},
         slow_only_hourly_wh={h: 800.0},  # shademap trimmed the raw curve
     ).to_dict()
@@ -443,7 +443,7 @@ def test_day_ahead_falls_back_to_raw_when_slow_only_absent():
     c = _make_coordinator()
     h = "2026-07-01T11:00:00+00:00"
     issued = IssuedSnapshot(
-        issued_at="x", status="fresh",
+        issued_at="2026-07-01T00:00:00+00:00", status="fresh",
         raw_hourly_wh={h: 1000.0},
         slow_only_hourly_wh={},  # slow layer inactive / old snapshot
     ).to_dict()
@@ -983,7 +983,7 @@ def test_drift_auto_disable_after_streak(monkeypatch):
         day = base + timedelta(days=i)
         iso = day.isoformat()
         issued = IssuedSnapshot(
-            issued_at="x",
+            issued_at=f"{iso}T00:00:00+00:00",
             status="fresh",
             raw_hourly_wh={f"{iso}T11:00:00+00:00": 1000.0},
             corrected_hourly_wh={f"{iso}T11:00:00+00:00": 2000.0},
@@ -1025,7 +1025,7 @@ def test_drift_noise_level_delta_is_not_a_loss():
     # floor blocks it: not a loss.
     noise = DRIFT_LOSS_MIN_ABS_WH - 10.0
     issued = IssuedSnapshot(
-        issued_at="x", status="fresh",
+        issued_at=f"{iso}T00:00:00+00:00", status="fresh",
         raw_hourly_wh={h: 1000.0},
         corrected_hourly_wh={h: 1000.0 + noise},
     ).to_dict()
@@ -1037,7 +1037,7 @@ def test_drift_noise_level_delta_is_not_a_loss():
     h2 = f"{iso2}T11:00:00+00:00"
     real = DRIFT_LOSS_MIN_ABS_WH + 100.0
     issued2 = IssuedSnapshot(
-        issued_at="x", status="fresh",
+        issued_at=f"{iso2}T00:00:00+00:00", status="fresh",
         raw_hourly_wh={h2: 1000.0},
         corrected_hourly_wh={h2: 1000.0 + real},
     ).to_dict()
@@ -1052,7 +1052,7 @@ def test_drift_streak_resets_on_a_winning_day():
     for i in range(3):
         iso = (base + timedelta(days=i)).isoformat()
         issued = IssuedSnapshot(
-            issued_at="x", status="fresh",
+            issued_at=f"{iso}T00:00:00+00:00", status="fresh",
             raw_hourly_wh={f"{iso}T11:00:00+00:00": 1000.0},
             corrected_hourly_wh={f"{iso}T11:00:00+00:00": 2000.0},
         ).to_dict()
@@ -1060,7 +1060,7 @@ def test_drift_streak_resets_on_a_winning_day():
     assert c._drift_state.fast_loss_streak == 3
     iso = (base + timedelta(days=3)).isoformat()
     issued = IssuedSnapshot(
-        issued_at="x", status="fresh",
+        issued_at=f"{iso}T00:00:00+00:00", status="fresh",
         raw_hourly_wh={f"{iso}T11:00:00+00:00": 1500.0},
         corrected_hourly_wh={f"{iso}T11:00:00+00:00": 1000.0},
     ).to_dict()
@@ -1075,7 +1075,7 @@ def test_drift_window_trimmed():
     for i in range(20):
         iso = (base + timedelta(days=i)).isoformat()
         issued = IssuedSnapshot(
-            issued_at="x", status="fresh",
+            issued_at=f"{iso}T00:00:00+00:00", status="fresh",
             raw_hourly_wh={f"{iso}T11:00:00+00:00": 1000.0},
             corrected_hourly_wh={f"{iso}T11:00:00+00:00": 1000.0},
         ).to_dict()
@@ -2551,6 +2551,60 @@ def test_actuals_from_stats_frozen_channel_discards_day():
     assert daily == {} and hourly == {}
 
 
+def test_actuals_hour_gap_breaks_freeze_run():
+    """Four equal means separated by an unobserved UTC hour can be valid."""
+    from custom_components.balcony_solar_forecast.coordinator import _actuals_from_stats
+
+    daily, hourly = _actuals_from_stats(
+        {"sensor.m1": _lts_rows([(0, 7.0), (1, 7.0), (3, 7.0), (4, 7.0)])},
+        {"M1": "sensor.m1"},
+        expected_daylight_hours=0,
+        day=datetime(2026, 6, 20).date(),
+    )
+    assert daily == {"M1": 28.0}
+    assert len(hourly["M1"]) == 4
+
+
+@pytest.mark.parametrize("clock_change", [(2026, 3, 29), (2026, 10, 25)])
+def test_actuals_freeze_run_across_local_clock_change(clock_change):
+    from zoneinfo import ZoneInfo
+
+    from custom_components.balcony_solar_forecast.coordinator import _actuals_from_stats
+
+    start = datetime(*clock_change, tzinfo=ZoneInfo("Europe/Berlin"))
+    end = start + timedelta(days=1)
+    utc = start.astimezone(UTC)
+    rows = [{"start": utc + timedelta(minutes=5 * offset), "min": 7, "mean": 7, "max": 7}
+            for offset in range(48)]
+    dropout = {}
+    assert _actuals_from_stats(
+        {"sensor.m1": rows}, {"M1": "sensor.m1"},
+        expected_daylight_hours=0, day=start.date(),
+        local_day_bounds=(start, end), dropout_out=dropout,
+    ) == ({}, {})
+    assert dropout["reason"] == "frozen_channel"
+
+
+def test_recorder_mean_tolerates_only_ulp_noise_at_extrema():
+    from math import nextafter
+
+    from custom_components.balcony_solar_forecast._actuals import _five_minute_buckets
+
+    hour = datetime(2026, 6, 20, 10, tzinfo=UTC)
+    rows = [
+        {"start": hour + timedelta(minutes=minute), "min": 0.5, "max": 0.75, "mean": mean}
+        for minute, mean in [
+            (0, nextafter(0.5, 0.0)), (5, nextafter(0.75, 1.0)),
+            (10, 0.49999999999), (15, 0.75000000001),
+        ]
+    ]
+    buckets = _five_minute_buckets(rows)[hour]
+    assert buckets[0] == (0.5, 0.75)
+    assert buckets[5] == (0.75, 0.75)
+    assert buckets[10] is None
+    assert buckets[15] is None
+
+
 def test_actuals_from_stats_partial_module_discards_day():
     """A module dying MID-DAY (few covered hours) must discard the day even when
     a healthy sibling covers everything — max-coverage masking was the bug."""
@@ -2731,7 +2785,7 @@ def test_shademap_day_gate_rejects_overcast_bust():
     iso = "2026-07-01"
     hkey = "2026-07-01T11:00:00+00:00"
     snap = IssuedSnapshot(
-        issued_at="x", status="fresh",
+        issued_at=f"{iso}T00:00:00+00:00", status="fresh",
         raw_hourly_wh={hkey: 1000.0},
     )
     hourly_actuals = {"M1": {hkey: 100.0}}  # 100 << 0.8 * 1000 -> reject
@@ -2754,7 +2808,7 @@ def test_day_is_measured_clear_compares_metered_subset():
     iso = "2026-07-01"
     hkey = "2026-07-01T11:00:00+00:00"
     snap = IssuedSnapshot(
-        issued_at="x", status="fresh",
+        issued_at=f"{iso}T00:00:00+00:00", status="fresh",
         raw_hourly_wh={hkey: 1000.0},  # site total: M1 400 + M2 (unmetered) 600
         per_plane={
             "M1": PlaneHourlyModeled(
@@ -3074,7 +3128,7 @@ def test_train_shademap_writes_each_plane_own_channel(monkeypatch):
         beam_wh={hkey: 100.0}, diffuse_wh={hkey: 20.0}, kc={hkey: 0.9}
     )
     snap = IssuedSnapshot(
-        issued_at="x", status="fresh",
+        issued_at=f"{iso}T00:00:00+00:00", status="fresh",
         raw_hourly_wh={hkey: 1000.0},
         per_plane={"M1": modeled, "M2": modeled},
     ).to_dict()

@@ -268,36 +268,19 @@ def _add_scoreboard(
 def _add_forecast_history(
     cards: list[dict[str, Any]], entity_map: dict[str, str]
 ) -> None:
-    """Forecast-vs-measured power comparison history-graph (SPEC §18.1).
-
-    The forecast power sensor (``power_production_now``) now reports AC (Phase 2),
-    so this card pairs it apples-to-apples with the measured site AC meter
-    (``measured_ac_power``) when the site has one configured — retitled
-    "Forecast vs. measured (AC power)". Without an AC meter it FALLS BACK to the
-    measured site-total DC power (``measured_dc_power_total``, the live sum of the
-    per-module sensors) and is retitled "(DC power)". The today-kWh row that used
-    to share this card is gone — mixing kWh and W on one axis is unreadable; the
-    daily-kWh story lives in the band card + scoreboard.
-
-    Gated on the forecast-power row: the card is omitted entirely only when
-    ``power_production_now`` is absent. When neither measured sensor exists (no AC
-    meter and no plane ``actual_entity``) the forecast-only row survives.
-    """
-    forecast_row = _row(entity_map, SENSOR_POWER_NOW, "Forecast")
-    if forecast_row is None:
-        return
-    rows = [forecast_row]
-    ac_row = _row(entity_map, SENSOR_MEASURED_AC_POWER, "Measured")
-    if ac_row is not None:
-        # AC meter present → AC-vs-AC, the physically-honest comparison.
-        rows.append(ac_row)
-        title = "Forecast vs. measured (AC power)"
+    """Pair forecast and measured power on the same basis (SPEC §18.1)."""
+    forecast_ac = _row(entity_map, SENSOR_POWER_NOW, "Forecast")
+    measured_ac = _row(entity_map, SENSOR_MEASURED_AC_POWER, "Measured")
+    forecast_dc = _row(entity_map, SENSOR_POWER_NOW_DC, "Forecast")
+    measured_dc = _row(entity_map, SENSOR_MEASURED_DC_TOTAL, "Measured (metered modules)")
+    if forecast_ac is not None and measured_ac is not None:
+        title, rows = "Forecast vs. measured (AC power)", [forecast_ac, measured_ac]
+    elif forecast_dc is not None and measured_dc is not None:
+        title, rows = "Forecast vs. measured (DC power)", [forecast_dc, measured_dc]
+    elif forecast_ac is not None:
+        title, rows = "Forecast (AC power)", [forecast_ac]
     else:
-        # No AC meter → fall back to the DC total (AC forecast vs DC measured).
-        title = "Forecast vs. measured (DC power)"
-        measured_row = _row(entity_map, SENSOR_MEASURED_DC_TOTAL, "Measured")
-        if measured_row is not None:
-            rows.append(measured_row)
+        return
     cards.append(
         {
             "type": "history-graph",

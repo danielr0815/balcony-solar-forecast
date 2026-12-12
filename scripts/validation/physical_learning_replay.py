@@ -47,14 +47,12 @@ PRESETS = {'raw': (False, False, False), 'bias': (False, True, False),
 
 
 def _classes(core, site, weather, tz):
-    out = {}
-    for slot in weather.slots:
-        _az, elevation = core.solpos.sun_position(slot.start, site.latitude, site.longitude)
-        out[slot.start] = core.bias.classify_cloud(
-            cloud_low=slot.cloud_low, cloud_mid=slot.cloud_mid, cloud_high=slot.cloud_high,
-            visibility_m=slot.visibility_m, month=slot.start.astimezone(tz).month,
-            ghi=slot.ghi, elevation_deg=elevation)
-    return out
+    return {
+        slot.start: core.bias.classify_forecast_slot(
+            slot, latitude=site.latitude, longitude=site.longitude, month=slot.start.astimezone(tz).month,
+        )
+        for slot in weather.slots
+    }
 
 
 def _predict(core, site, weather, issue, tz, state, flags):
@@ -91,9 +89,7 @@ def _predict(core, site, weather, issue, tz, state, flags):
         raise ValueError('Physical model emitted invalid energy')
     iso = weather.slots[0].start.astimezone(tz).date().isoformat()
     per_plane = core.learning_inputs.per_plane_modeled(site, result, iso, tz)
-    cloud = {}
-    for slot in weather.slots:
-        cloud.setdefault(slot.start.replace(minute=0).isoformat(), classes[slot.start])
+    cloud, transitions, snow = core.learning_inputs.hourly_learning_weather(site, weather, result, iso, tz)
     slow_curve = {}
     plane_watts = zip(*(plane.slow_watts for plane in result.plane_results), strict=True)
     for start, watts in zip(result.slot_starts, plane_watts, strict=True):
@@ -117,7 +113,7 @@ def _predict(core, site, weather, issue, tz, state, flags):
         raw_hourly_wh=complete(result.raw_hourly_wh), corrected_hourly_wh=complete(result.hourly_wh),
         slow_only_hourly_wh=complete(slow_curve), per_plane=per_plane, cloud_class_by_hour=cloud,
         corrected_ac_hourly_wh=complete(result.ac_hourly_wh), computed_at=issue.isoformat(),
-        bands=slot_bands or None)
+        cell_transition_hours=transitions, snow_hours=snow, bands=slot_bands or None)
     # These emitted hourly energy bounds sum the corresponding 15-minute
     # DC bounds. The replay pairs them with closed hourly recorder values.
     hourly_bands = {name: curve for name, curve in (
@@ -162,7 +158,7 @@ def _labels(core, site, row, start, end):
             hours[canonical] = value
         if len(expected & set(hours)) < needed:
             return None, 'missing_daylight_labels'
-        if core.measurement_quality.frozen_nonzero([hours[key] for key in sorted(hours)]):
+        if core.measurement_quality.frozen_hourly(hours):
             return None, 'frozen_labels'
         actuals[name] = hours
     if not metered:
@@ -190,13 +186,14 @@ def _train(core, site, snapshot, actuals, state, flags, iso):
                 if name in snapshot.per_plane:
                     state['shade'], _changed = core.learning_inputs.train_channel(
                         site, state['shade'], name, snapshot.per_plane[name], hours,
-                        censored_hours=censored.get(name, set()),
+                        censored_hours=censored.get(name, set()).union(snapshot.snow_hours),
                     )
     if quantile:
         modeled = core.learning_inputs.metered_modeled_hourly(site, snapshot, snapshot.corrected_hourly_wh, layer='corrected')
-        samples = [core.quantiles.QuantileSample(cloud_class=snapshot.cloud_class_by_hour.get(h, 'clear'),
+        samples = [core.quantiles.QuantileSample(cloud_class=cloud,
                     day_part=day_part(h), measured_wh=measured[h], corrected_wh=wh)
-                   for h, wh in (modeled or {}).items() if h in measured]
+                   for h, wh in (modeled or {}).items()
+                   if h in measured and (cloud := snapshot.training_cloud_class(h)) is not None]
         state['quantile'] = core.quantiles.train_quantiles(state['quantile'], samples, training_date=iso)
 
 

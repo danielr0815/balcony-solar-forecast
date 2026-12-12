@@ -32,7 +32,12 @@ from .const import (
 )
 from .core import SiteConfig, solpos
 from .core import shademap as shademap_mod
-from .core.measurement_quality import dc_power, frozen_nonzero, power_watts
+from .core.measurement_quality import (
+    dc_power,
+    frozen_hourly,
+    frozen_nonzero,
+    power_watts,
+)
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -242,9 +247,12 @@ def _five_minute_buckets(rows: list[dict] | None, *, signed: bool = False) -> _F
         low = power_watts(row.get("min"), signed=signed)
         mean = power_watts(row.get("mean"), signed=signed)
         high = power_watts(row.get("max"), signed=signed)
+        # Recorder rounding can place a computed mean one float step outside
+        # its extrema. Clamp that noise while preserving the upper bound.
         if (start.minute not in samples and low is not None and mean is not None
-                and high is not None and low <= mean <= high):
-            samples[start.minute] = mean, high
+                and high is not None and low <= high
+                and math.nextafter(low, -math.inf) <= mean <= math.nextafter(high, math.inf)):
+            samples[start.minute] = min(max(mean, low), high), high
         else:
             samples[start.minute] = None
     return buckets
@@ -402,7 +410,7 @@ def _actuals_from_stats(
     mode the intraday scalar guards against with its usable-planes subset):
 
       * frozen channel — byte-identical non-zero hourly means held for
-        LABEL_FROZEN_MIN_REPEATS+ consecutive hours (:func:`_is_frozen_channel`);
+        LABEL_FROZEN_MIN_REPEATS+ consecutive hours (:func:`frozen_hourly`);
       * IMPLAUSIBLE channel (only with ``wp_by_module``) — a sustained hourly
         mean above CHANNEL_PLAUSIBILITY_MAX_WP_FRAC x the module's configured
         Wp is physically impossible (cloud-edge peaks are sub-hourly), so the
@@ -462,8 +470,9 @@ def _actuals_from_stats(
                 edge_production_out.append(max(start, first_production))
             rows = [row for row in _complete_hourly_rows(buckets) if start <= row["start"] < end]
         means: list[float] = []
-        local_hour_means: list[float] = []
+        local_hour_means: dict[str, float] = {}
         hkeys: list[str] = []
+        worst = 0.0
         for row in rows or ():
             mean = row.get("mean")
             if mean is None:
@@ -485,7 +494,8 @@ def _actuals_from_stats(
             means.append(watts)
             hkeys.append(hkey)
             if not overlaps_next_day:
-                local_hour_means.append(watts)
+                local_hour_means[hkey] = watts
+                worst = max(worst, watts)
         if not means:
             _LOGGER.warning(
                 "Channel %s (%s) has no usable LTS rows on %s (dead/unavailable "
@@ -494,7 +504,7 @@ def _actuals_from_stats(
                 module, entity_id, day,
             )
             return _dropout(DROPOUT_REASON_DEAD_CHANNEL, module, expected_daylight_hour_keys)
-        if _is_frozen_channel(local_hour_means):
+        if frozen_hourly(local_hour_means):
             _LOGGER.warning(
                 "Channel %s (%s) looks frozen on %s (byte-identical "
                 "hourly means during daylight); discarding the whole day "
@@ -502,7 +512,6 @@ def _actuals_from_stats(
                 module, entity_id, day,
             )
             return _dropout(DROPOUT_REASON_FROZEN_CHANNEL, module)
-        worst = max(local_hour_means, default=0.0)
         if max_w is not None and worst > max_w:
             _LOGGER.warning(
                 "Channel %s (%s) measured a sustained %.0f W in an "

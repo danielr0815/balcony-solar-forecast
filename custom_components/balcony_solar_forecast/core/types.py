@@ -1402,6 +1402,8 @@ class ScoreboardExclusion(StrEnum):
 
     DISABLED = "disabled"
     MISSING_ISSUE = "missing_issue"
+    MISSING_ISSUE_TIME = "missing_issue_time"
+    INVALID_ISSUE_TIME = "invalid_issue_time"
     MISSING_WEATHER_EVIDENCE = "missing_weather_evidence"
     LATE_ISSUE = "late_issue"
     UNVERIFIED_ISSUE_TIMING = "unverified_issue_timing"
@@ -1481,6 +1483,36 @@ def _scoreboard_hour_keys(hours: list) -> tuple[str, ...]:
 
 
 @dataclass(frozen=True, slots=True)
+class AcDayScore:
+    """Independent signed-meter total and the original AC forecast, both in Wh."""
+
+    source: str
+    measured_wh: float
+    forecast_wh: float
+
+    @classmethod
+    def from_dict(cls, iso: str, data: object) -> AcDayScore | None:
+        if not isinstance(data, dict) or not isinstance(iso, str):
+            return None
+        try:
+            if date.fromisoformat(iso).isoformat() != iso:
+                return None
+        except ValueError:
+            return None
+        source = data.get("source")
+        measured = _finite_json_float(data.get("measured_wh"))
+        forecast = _finite_json_float(data.get("forecast_wh"))
+        if (not isinstance(source, str) or len(source) != 64
+                or any(c not in "0123456789abcdef" for c in source)
+                or measured is None or measured < 0 or forecast is None or forecast < 0):
+            return None
+        return cls(source, measured, forecast)
+
+    def to_dict(self) -> dict:
+        return {"source": self.source, "measured_wh": self.measured_wh, "forecast_wh": self.forecast_wh}
+
+
+@dataclass(frozen=True, slots=True)
 class ScoreboardState:
     """Rolling window of scored days (SPEC §15.2).
 
@@ -1496,6 +1528,7 @@ class ScoreboardState:
     days: dict[str, DayScore] = field(default_factory=dict)
     version: int = 1
     last_check: ScoreboardCheck | None = None
+    ac_days: dict[str, AcDayScore] = field(default_factory=dict)
 
     @classmethod
     def from_dict(cls, d: dict) -> ScoreboardState:
@@ -1513,13 +1546,20 @@ class ScoreboardState:
         if last_check is not None and last_check.reason is None and last_check.date not in days:
             # A successful check must be backed by a scored day in the ring.
             last_check = None
-        return cls(days=days, version=_safe_int(d.get("version", 1), 1), last_check=last_check)
+        ac_raw = d.get("ac_days")
+        ac_days = {
+            iso: score for iso, row in ac_raw.items()
+            if (score := AcDayScore.from_dict(iso, row)) is not None
+        } if isinstance(ac_raw, dict) else {}
+        return cls(days=days, version=_safe_int(d.get("version", 1), 1), last_check=last_check, ac_days=ac_days)
 
     def to_dict(self) -> dict:
         data = {
             "version": self.version,
             "days": {k: v.to_dict() for k, v in self.days.items()},
         }
+        if self.ac_days:
+            data["ac_days"] = {iso: score.to_dict() for iso, score in self.ac_days.items()}
         if self.last_check is not None:
             data["last_check"] = self.last_check.to_dict()
         return data

@@ -83,6 +83,25 @@ def test_bad_label_days_do_not_mutate_any_persisted_learner(bad):
     assert not result['states']['full']['quantile']['bins']
 
 
+@pytest.mark.parametrize(("night_hours", "accepted"), [
+    ((0, 1, 3, 4), True),
+    ((0, 1, 2, 3), False),
+])
+def test_replay_freeze_gate_tracks_consecutive_utc_hours(night_hours, accepted):
+    bundle = data()
+    row = bundle["days"][0]
+    iso = row["local_day"]
+    hours = row["actuals_hourly"]["P"]
+    for hour in range(5):
+        del hours[f"{iso}T{hour:02}:00:00+00:00"]
+    hours.update({f"{iso}T{hour:02}:00:00+00:00": 7.0 for hour in night_hours})
+
+    result = replay_physical_days(bundle)
+
+    assert result["skipped_days"].get("frozen_labels", 0) == int(not accepted)
+    assert result["trained_days"]["full"] == ([iso] if accepted else [])
+
+
 def test_bias_activates_after_three_available_days_and_each_quantile_uses_its_original_curve():
     bundle=data(tuple(f'2026-09-{day:02}' for day in range(3,10)))
     result=replay_physical_days(bundle)

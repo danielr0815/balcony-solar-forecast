@@ -49,12 +49,13 @@ from __future__ import annotations
 
 import math
 from dataclasses import replace
+from datetime import date, timedelta
 
 from ..const import (
     CLOUD_CLASSES,
     SCOREBOARD_STRATUM_MIN_N,
 )
-from .types import DayScore, ScoreboardState
+from .types import AcDayScore, DayScore, ScoreboardState
 
 
 def _finite_nonneg(value: float) -> float:
@@ -321,6 +322,38 @@ def stratified_breakdown(
             "low_n": len(stratum) < SCOREBOARD_STRATUM_MIN_N,
         }
     return out
+
+
+def ac_daily_summary(days: dict[str, AcDayScore], source: str) -> dict:
+    """Compare only the current meter and strictly consecutive calendar days."""
+    current = {iso: s for iso, s in days.items() if s.source == source}
+    errors = [s.forecast_wh - s.measured_wh for s in current.values()]
+    result: dict = {
+        "scored_days": len(current),
+        "oldest_scored_date": min(current, default=None),
+        "newest_scored_date": max(current, default=None),
+        "mae_wh": _mean([abs(e) for e in errors]),
+        "bias_wh": _mean(errors),
+    }
+    # Retrospective references only. The full previous day's reading need
+    # not have been available at issue time. Never feed these into training.
+    for n in (1, 3):
+        model_errors, reference_errors = [], []
+        for iso, score in current.items():
+            day = date.fromisoformat(iso)
+            if day.toordinal() <= n:
+                continue
+            prior = [current.get((day - timedelta(days=i)).isoformat()) for i in range(1, n + 1)]
+            values = [s.measured_wh for s in prior if s is not None]
+            if len(values) == n:
+                model_errors.append(abs(score.forecast_wh - score.measured_wh))
+                reference_errors.append(abs(sum(values) / n - score.measured_wh))
+        result[f"prior_{n}d"] = {
+            "paired_days": len(model_errors),
+            "model_mae_wh": _mean(model_errors),
+            "reference_mae_wh": _mean(reference_errors),
+        }
+    return result
 
 
 def _newest_scored_date(state: ScoreboardState) -> str | None:

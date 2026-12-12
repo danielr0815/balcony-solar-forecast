@@ -7,6 +7,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
+from ..const import CLOUD_CLASS_CLEAR
+
 
 @dataclass(frozen=True, slots=True)
 class PlaneHourlyModeled:
@@ -133,12 +135,22 @@ class IssuedSnapshot:
     leading_edge_forecast_known: bool | None = None
     # The v1 archive carried one display curve without a separate RAW basis.
     legacy_hourly_wh: dict[str, float] = field(default_factory=dict)
+    # New snapshots retain the published weather's disqualifying evidence.
+    cell_transition_hours: tuple[str, ...] = ()
+    snow_hours: tuple[str, ...] = ()
+    # Private hash of the AC meter identity, polarity and time zone at publication.
+    ac_meter_source: str | None = None
 
     def weather_hour_usable(self, hour: str) -> bool:
         return (
             hour not in self.invalid_weather_hours
             and (self.complete_weather_hours is None or hour in self.complete_weather_hours)
         )
+
+    def training_cloud_class(self, hour: str) -> str | None:
+        if hour in self.cell_transition_hours:
+            return None
+        return self.cloud_class_by_hour.get(hour, CLOUD_CLASS_CLEAR)
 
     @classmethod
     def from_dict(cls, d: object) -> IssuedSnapshot:
@@ -185,6 +197,8 @@ class IssuedSnapshot:
                           and (number := _finite_json_float(v)) is not None and number >= 0}
                      for key, curve in bands_raw.items() if key in allowed and isinstance(curve, dict)}
         invalid = d.get("invalid_weather_hours")
+        transition = d.get("cell_transition_hours")
+        snow = d.get("snow_hours")
         complete = d.get("complete_weather_hours")
         complete_day = d.get("weather_day_complete")
         daily_planes = d.get("per_plane_daily_wh")
@@ -206,11 +220,16 @@ class IssuedSnapshot:
                 if isinstance(d.get("corrected_ac_hourly_wh"), dict) else None
             ),
             computed_at=d.get("computed_at") if isinstance(d.get("computed_at"), str) else None,
+            ac_meter_source=d.get("ac_meter_source") if isinstance(d.get("ac_meter_source"), str) else None,
             archived_at=d.get("archived_at") if isinstance(d.get("archived_at"), str) else None,
             provenance=bounded_provenance(d.get("provenance")),
             bands=bands,
             invalid_weather_hours=tuple(h for h in invalid if isinstance(h, str))
             if isinstance(invalid, (tuple, list)) else (),
+            cell_transition_hours=tuple(h for h in transition if isinstance(h, str))
+            if isinstance(transition, (tuple, list)) else (),
+            snow_hours=tuple(h for h in snow if isinstance(h, str))
+            if isinstance(snow, (tuple, list)) else (),
             complete_weather_hours=(
                 tuple(h for h in complete if isinstance(h, str))
                 if isinstance(complete, (tuple, list)) else
@@ -256,6 +275,8 @@ class IssuedSnapshot:
         # the reader replaces with the current learned eta).
         if self.eta is not None:
             out["eta"] = self.eta
+        if self.ac_meter_source is not None:
+            out["ac_meter_source"] = self.ac_meter_source
         if self.corrected_ac_hourly_wh is not None:
             out["corrected_ac_hourly_wh"] = dict(self.corrected_ac_hourly_wh)
         if self.computed_at is not None:
@@ -268,6 +289,10 @@ class IssuedSnapshot:
             out["bands"] = {key: dict(curve) for key, curve in self.bands.items()}
         if self.invalid_weather_hours:
             out["invalid_weather_hours"] = list(self.invalid_weather_hours)
+        if self.cell_transition_hours:
+            out["cell_transition_hours"] = list(self.cell_transition_hours)
+        if self.snow_hours:
+            out["snow_hours"] = list(self.snow_hours)
         if self.complete_weather_hours is not None:
             out["complete_weather_hours"] = list(self.complete_weather_hours)
         if self.weather_day_complete is not None:

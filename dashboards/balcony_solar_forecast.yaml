@@ -38,26 +38,19 @@ views:
 
       # ----------------------------------------------------------------
       # Forecast vs. measured POWER (SPEC §18.1): a W-vs-W comparison on one
-      # y-scale. power_production_now reports AC (the operator-facing standard
-      # since Phase 2). The measured row here is the site-total DC power (the
-      # integration's own measured_dc_power_total sensor, the live sum of the
-      # per-module DC-power entities) — always present when any plane has an
-      # actual_entity, so it is the safe generic default. If you configure a
-      # TOTAL-AC meter (config flow → "Total-AC meter"), swap the measured row
-      # to sensor.balcony_solar_forecast_measured_ac_power for a like-for-like
-      # AC-vs-AC comparison and retitle to "(AC power)" — the alternative is in
-      # the comment just below. The today-kWh row is gone: mixing kWh and W on
-      # one axis is unreadable (the daily-kWh story is in the band card +
-      # scoreboard). history-graph is a built-in card.
+      # y-scale. Both series report DC power. The integration's
+      # measured_dc_power_total sensor sums the per-module DC power entities
+      # and is present when any plane has an actual_entity. For a configured
+      # total-AC meter, replace this card with the AC alternative below.
       # ----------------------------------------------------------------
       - type: history-graph
         title: Forecast vs. measured (DC power)
         hours_to_show: 72
         entities:
-          - entity: sensor.balcony_solar_forecast_power_production_now
+          - entity: sensor.balcony_solar_forecast_power_production_now_dc
             name: Forecast
           - entity: sensor.balcony_solar_forecast_measured_dc_power_total
-            name: Measured
+            name: Measured (metered modules)
       # AC-vs-AC alternative (uncomment + delete the DC card above when you have
       # a total-AC meter configured — measured_ac_power is created only then):
       # - type: history-graph

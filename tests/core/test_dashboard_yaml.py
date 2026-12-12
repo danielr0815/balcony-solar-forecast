@@ -148,6 +148,15 @@ def test_uses_the_documented_builtin_cards(dashboard):
         assert required in types, f"missing required built-in card: {required}"
 
 
+def test_power_comparison_uses_dc_for_both_series(dashboard):
+    card = next(card for card in _iter_cards(dashboard)
+                if card.get("title") == "Forecast vs. measured (DC power)")
+    assert list(_iter_entity_ids(card)) == [
+        _object_id_from_translation("sensor", "power_production_now_dc"),
+        _object_id_from_translation("sensor", "measured_dc_power_total"),
+    ]
+
+
 def test_required_scoreboard_and_learner_entities_referenced(dashboard):
     referenced = set(_iter_entity_ids(dashboard))
     required = {

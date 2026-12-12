@@ -13,6 +13,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.32.0] - 2026-12-12
+
+### Added
+
+- Show the oldest scored DC date and a separate whole-meter AC comparison
+  with signed bias and paired one- and three-day references. Only complete
+  days with a matching meter and an archived AC forecast qualify.
+- Report interval coverage and mean width separately for nonzero bands in
+  the offline benchmark.
+
+### Fixed
+
+- Require verifiable publication times and reject empty corrected curves.
+  Break frozen-meter runs across missing hours, tolerate one floating-point
+  step of Recorder noise and keep dashboard comparisons on one power basis.
+- Exclude hours spanning different weather classes or solar day parts from
+  bias and quantile training in Home Assistant and the physical replay.
+  Keep snow and horizon crossings out of geometry learning and its neighbour checks.
+- Exclude contradictory measurement labels from all replay comparisons,
+  including the final model decision.
+
 ## [0.31.0] - 2026-12-01
 
 ### Added

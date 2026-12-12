@@ -41,7 +41,13 @@ from . import clearsky, electrical, horizon, plane_physics, solpos
 from . import quantiles as quantiles_mod
 from . import shademap as shademap_mod
 from .daylight import daylight_hour_keys
-from .measurement_quality import dc_power, frozen_nonzero, production_collapsed
+from .learning_inputs import hour_crosses_horizon, snow_blocks_geometry
+from .measurement_quality import (
+    dc_power,
+    frozen_hourly,
+    frozen_nonzero,
+    production_collapsed,
+)
 from .types import (
     BiasCell,
     BiasState,
@@ -504,7 +510,7 @@ def _process_day_impl(
         for name in metered:
             values = actuals_hourly.get(name, {})
             if (not values or any(dc_power(value) is None for value in values.values())
-                    or frozen_nonzero([values[key] for key in sorted(values)])):
+                    or frozen_hourly(values)):
                 return False
     elif (actuals_daily is not None
           and any(dc_power(actuals_daily.get(name)) is None for name in metered)):
@@ -656,10 +662,9 @@ def _process_day_impl(
     #     (or snow occlusion) into the geometry;
     #   * per-hour snow gate: hours with snow depth above the albedo threshold
     #     never train (snow on the panels is weather, not geometry);
-    #   * frozen-channel gate (mirrors coordinator._is_frozen_channel): a module
-    #     whose hourly means repeat byte-identically is a stuck sensor — drop
-    #     the module-day.
-    snow_by_hour = {wx.start.isoformat(): wx.snow_depth_m for wx in day_weather}
+    snow_hours = {wx.start.isoformat() for wx in day_weather
+                  if snow_blocks_geometry(wx.snow_depth_m)}
+    starts_by_hour = {wx.start.isoformat(): wx.start for wx in day_weather}
     shademap_day_ok = actuals_hourly is not None and all(
         bool(actuals_hourly.get(name)) for name in metered
     )
@@ -709,16 +714,18 @@ def _process_day_impl(
         )
         if not measured_hourly:
             continue  # channel dropout for this module today -> skip module
-        if _is_frozen_hourly(
-            [measured_hourly[h] for h in sorted(measured_hourly)]
-        ):
+        if frozen_hourly(measured_hourly):
             continue  # stuck Hoymiles/DTU sensor: drop the module-day
         # Per-hour measured/modeled energy ratio for the neighbour-stability leg
         # (ratio-space, identical to the live nightly trainer); None where no
         # usable ratio exists. Gating on the measured ratio — not the smooth
         # forecast k_c — is what rejects a real cloud fluctuation.
         ratio_seq: list[float | None] = []
-        blocked = censored_hours.get(chan, set())
+        blocked = censored_hours.get(chan, set()) | snow_hours
+        blocked.update(
+            hkey for hkey, r in recon[chan].items() if r.beam_wh > 0.0
+            and hkey not in blocked and hour_crosses_horizon(plane, starts_by_hour[hkey], lat, lon)
+        )
         for hkey in hours_sorted:
             rr = recon[chan].get(hkey)
             pm = measured_hourly.get(hkey)
@@ -735,8 +742,6 @@ def _process_day_impl(
                 continue
             if r.beam_wh <= 0.0:
                 continue  # no modeled beam -> transmittance undefined
-            if snow_by_hour.get(hkey, 0.0) > const.SNOW_DEPTH_THRESHOLD_M:
-                continue  # snow on the panels: weather occlusion, not geometry
             neighbour_ratio = ratio_seq[idx - 1] if idx > 0 else None
             if not is_quasi_clear(
                 kc=r.kc,

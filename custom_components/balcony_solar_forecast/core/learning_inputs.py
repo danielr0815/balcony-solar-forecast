@@ -10,16 +10,19 @@ import logging
 from collections.abc import Callable
 from datetime import UTC, datetime, timedelta, tzinfo
 
-from ..const import CLOUD_CLASS_CLEAR, SLOT_HOURS, SLOT_MINUTES
-from . import clearsky, solpos
+from ..const import SLOT_HOURS, SLOT_MINUTES, SNOW_DEPTH_THRESHOLD_M
+from . import bias, clearsky, horizon, plane_physics, solpos
 from . import shademap as shademap_mod
 from .bias import DayAheadSample as DayAheadSample
+from .time_axis import complete_utc_hours
 from .types import (
     ForecastResult,
     IssuedSnapshot,
+    PlaneConfig,
     PlaneHourlyModeled,
     ShademapState,
     SiteConfig,
+    WeatherSeries,
 )
 
 _LOGGER = logging.getLogger(__name__)
@@ -36,6 +39,64 @@ def _parse_hour(key: str) -> datetime | None:
         return None
 
 
+def snow_blocks_geometry(depth_m: float | None) -> bool:
+    """Snow cover can attenuate the panel without changing the horizon."""
+    return depth_m is not None and depth_m > SNOW_DEPTH_THRESHOLD_M
+
+
+def hourly_learning_weather(
+    site: SiteConfig, weather: WeatherSeries, result: ForecastResult | None, iso: str, tz: tzinfo,
+) -> tuple[dict[str, str], tuple[str, ...], tuple[str, ...]]:
+    """Summarize issued weather without treating a mixed hour as one learning cell."""
+    hours = complete_utc_hours(slot.start for slot in weather.slots if slot.usable)
+    production = dict(zip(result.slot_starts, result.total_watts, strict=True)) if result else {}
+    weights: dict[str, dict[str, float]] = {}
+    first_cell: dict[str, tuple[str, str]] = {}
+    transitions: set[str] = set()
+    snow: set[str] = set()
+    for slot in weather.slots:
+        start = slot.start.astimezone(UTC)
+        hour = start.replace(minute=0, second=0, microsecond=0)
+        if hour not in hours or hour.astimezone(tz).date().isoformat() != iso:
+            continue
+        cloud = bias.classify_forecast_slot(
+            slot, latitude=site.latitude, longitude=site.longitude, month=start.astimezone(tz).month,
+        )
+        part = bias.day_part_for_solar(solpos.hours_from_solar_noon(start, site.longitude))
+        key = hour.isoformat()
+        cell = (cloud, part)
+        if first_cell.setdefault(key, cell) != cell:
+            transitions.add(key)
+        if snow_blocks_geometry(slot.snow_depth_m):
+            snow.add(key)
+        # Keep transition hours visible in the scoreboard. Equal-length
+        # quarter-hours give the same class ranking in W as in Wh.
+        by_class = weights.setdefault(key, {})
+        by_class[cloud] = by_class.get(cloud, 0.0) + production.get(start, 0.0)
+    classes = {h: max(w, key=w.__getitem__) for h, w in weights.items()}
+    return classes, tuple(sorted(transitions)), tuple(sorted(snow))
+
+
+def hour_crosses_horizon(
+    plane: PlaneConfig, hour: datetime, latitude: float, longitude: float,
+) -> bool:
+    """A single solar bin cannot represent beam evidence across an edge."""
+    if not plane.horizon:
+        return False
+    occluded, visible = False, False
+    # Check the serving slot midpoints and the training hour's bin position.
+    sample_minutes = (minute + SLOT_MINUTES / 2 for minute in range(0, 60, SLOT_MINUTES))
+    for minute in (*sample_minutes, 30):
+        middle = hour + timedelta(minutes=minute)
+        az, el = solpos.sun_position(middle, latitude, longitude)
+        edge = horizon.interp_elevation(plane, az)
+        visible |= el > edge
+        occluded |= plane_physics.static_beam_tau(
+            plane, az, el, middle.timetuple().tm_yday, horizon_elevation=edge,
+        ) < 1.0
+        if occluded and visible:
+            return True
+    return False
 
 
 def per_plane_modeled(
@@ -255,6 +316,11 @@ def day_ahead_samples(
     modeled_total = sum(raw_hourly.values())
     if modeled_total <= 0.0 or measured_total <= 0.0:
         return []
+    if site_measured_hourly is None and any(
+        raw_hourly.get(hour, 0.0) > 0.0 for hour in snap.cell_transition_hours
+    ):
+        # A daily label cannot separate measured energy in the excluded hours.
+        return []
 
     # Aggregate modeled (+ measured, when hourly) per (cloud class, day part)
     # cell keyed on the forecast cloud class of each hour.
@@ -271,7 +337,9 @@ def day_ahead_samples(
         part = day_part(hkey)
         if part is None:
             continue
-        cc = snap.cloud_class_by_hour.get(hkey, CLOUD_CLASS_CLEAR)
+        cc = snap.training_cloud_class(hkey)
+        if cc is None:
+            continue
         key = (cc, part)
         cell_modeled[key] = cell_modeled.get(key, 0.0) + float(wh)
         if site_measured_hourly is not None:
@@ -331,13 +399,19 @@ def train_channel(
     store_channel = channel
     changed = False
     hkeys = sorted(modeled.beam_wh)
+    blocked = censored_hours | {
+        hkey for hkey in hkeys
+        if modeled.beam_wh[hkey] > 0.0 and hkey not in censored_hours
+        and (hour := _parse_hour(hkey)) is not None
+        and hour_crosses_horizon(plane, hour, site.latitude, site.longitude)
+    }
     # Precompute the measured/modeled-gated ratio per hour for the neighbour-
     # stability test (measured-side, not forecast-side).
     ratio_by_hour: dict[str, float] = {}
     for hkey in hkeys:
         beam = modeled.beam_wh.get(hkey, 0.0)
         diff = modeled.diffuse_wh.get(hkey, 0.0)
-        if hkey in censored_hours:
+        if hkey in blocked:
             continue
         meas = measured_by_hour.get(hkey)
         denom = beam + diff
@@ -347,7 +421,7 @@ def train_channel(
         beam_wh = modeled.beam_wh.get(hkey, 0.0)
         diffuse_wh = modeled.diffuse_wh.get(hkey, 0.0)
         measured_wh = measured_by_hour.get(hkey)
-        if measured_wh is None or beam_wh <= 0.0 or hkey in censored_hours:
+        if measured_wh is None or beam_wh <= 0.0 or hkey in blocked:
             continue
         beam_share = beam_wh / (plane.wp) if plane.wp else 0.0
         dt = _parse_hour(hkey)

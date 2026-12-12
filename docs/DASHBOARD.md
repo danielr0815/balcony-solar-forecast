@@ -113,8 +113,8 @@ meter is configured) and, once ~20 eligible hours have been folded, the learned 
 appears in the `inverter_efficiency_learned` attribute of
 `sensor.balcony_solar_forecast_power_production_now`. The one-click
 `install_dashboard` action then wires the AC-vs-AC card automatically; in the
-copy-paste YAML, swap the measured row to `…_measured_ac_power` (the AC-vs-AC
-alternative is in a comment right below that card).
+copy-paste YAML, replace the DC card with the commented AC card directly below
+it. That switches both the forecast and measured entities to AC.
 
 ---
 
@@ -128,17 +128,13 @@ without the bundled frontend resources.
 
 - **Skill scoreboard** (entities) — engine daily-kWh MAE and engine hourly MAE
   over the rolling window.
-- **Forecast vs. measured (AC / DC power)** (history-graph) — the instantaneous
-  forecast power (`power_production_now`, which reports **AC** since Phase 2)
-  overlaid with a measured power row on one y-scale. When a **total-AC meter** is
-  configured the measured row is `sensor.…_measured_ac_power` — an honest,
-  apples-to-apples **AC-vs-AC** comparison, and the card is titled *(AC power)*.
-  Without an AC meter it falls back to the measured site-total **DC** power
-  (`sensor.…_measured_dc_power_total`, the live sum of the per-module sensors),
-  titled *(DC power)*. The today-kWh row is gone: mixing kWh and W on one axis is
-  unreadable (the daily-kWh story lives in the band card + scoreboard). With
-  neither measured sensor (no AC meter, no plane `actual_entity`) the graph shows
-  the forecast row alone.
+- **Forecast vs. measured (AC / DC power)** (history-graph) pairs the forecast
+  and measurement on one W scale. With a total-AC meter the card uses
+  `power_production_now` and `measured_ac_power`. The DC pair uses
+  `power_production_now_dc` and `measured_dc_power_total`, the live sum of the
+  configured per-module sensors. On a partially metered site the measurement
+  covers only those modules, while the forecast covers the whole site. If
+  neither pair is available, the card shows the AC forecast alone when available.
 - **DC model & inverter calibration (diagnostic)** (entities) — the model-internal
   **DC** forecast (`power_production_now_dc`, `energy_production_today_dc`), kept
   visible now that the main sensors report AC (the DC curve remains the
