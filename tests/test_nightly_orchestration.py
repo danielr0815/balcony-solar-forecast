@@ -100,7 +100,10 @@ def _instrument(monkeypatch, c, *, sweep, read_return=None,
     calls: list[tuple[str, object]] = []
     for day in sweep:
         hour = f"{day.isoformat()}T11:00:00+00:00"
-        c._store.record_issued(day.isoformat(), {"complete_weather_hours": [hour]})
+        c._store.record_issued(day.isoformat(), {
+            "issued_at": f"{day.isoformat()}T00:00:00+00:00",
+            "complete_weather_hours": [hour],
+        })
 
     async def _snap(today):
         calls.append(("snapshot", today))

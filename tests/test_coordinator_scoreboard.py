@@ -436,17 +436,83 @@ def test_snapshot_issued_after_cutoff_stays_unscored():
     c = _make_coordinator(store)
     asyncio.run(c._score_scoreboard_day(day))
 
-    assert store.get_scoreboard_state().days == {}
+    state = store.get_scoreboard_state()
+    assert state.days == {}
+    assert state.last_check.reason == "late_issue"
 
 
-def test_issued_after_cutoff_treats_unparseable_stamp_as_valid():
+@pytest.mark.parametrize(("stamp", "reason"), [
+    (None, "missing_issue_time"),
+    ("invalid", "invalid_issue_time"),
+    ("2026-07-05T00:00:00", "invalid_issue_time"),
+])
+def test_scoreboard_requires_proven_publication_time(stamp, reason):
+    """Computation and saving are not evidence of when the forecast was issued."""
     store = _FakeStore()
+    iso = "2026-07-05"
+    day = date.fromisoformat(iso)
+    issued = _issued_for_day(iso, corrected_hourly={f"{iso}T11:00:00+00:00": 1000.0})
+    issued["computed_at"] = f"{iso}T00:00:00+00:00"
+    issued["archived_at"] = f"{iso}T00:15:00+00:00"
+    if stamp is None:
+        del issued["issued_at"]
+    else:
+        issued["issued_at"] = stamp
+    store.issued[iso] = issued
+    store.actuals[iso] = {"M1": 1000.0}
     c = _make_coordinator(store)
-    snap = IssuedSnapshot(
-        issued_at="", status="fresh",
-        raw_hourly_wh={}, corrected_hourly_wh={},
-    )
-    assert c._issued_after_cutoff(snap, date(2026, 7, 5)) is False
+    asyncio.run(c._score_scoreboard_day(day))
+    state = store.get_scoreboard_state()
+    assert state.days == {}
+    assert state.last_check.reason == reason
+    assert store.confirmed_late_issued(iso) is None
+
+
+def test_scoreboard_retains_historical_score_with_unknown_publication_time():
+    store = _FakeStore()
+    iso = "2026-07-05"
+    day = date.fromisoformat(iso)
+    issued = _issued_for_day(iso, corrected_hourly={f"{iso}T11:00:00+00:00": 1000.0})
+    store.issued[iso] = issued
+    store.actuals[iso] = {"M1": 1000.0}
+    c = _make_coordinator(store)
+    asyncio.run(c._score_scoreboard_day(day))
+    historical = store.get_scoreboard_state().days[iso]
+
+    del issued["issued_at"]
+    store.actuals[iso] = {"M1": 1500.0}
+    asyncio.run(c._score_scoreboard_day(day))
+
+    state = store.get_scoreboard_state()
+    assert state.days[iso] == historical
+    assert state.last_check.reason == "missing_issue_time"
+    assert store.confirmed_late_issued(iso) is None
+
+
+@pytest.mark.parametrize(("corrected", "expected"), [
+    ({}, "missing_forecast_curve"),
+    ([], "invalid_forecast_curve"),
+    (None, None),
+    ({"2026-07-05T11:00:00+00:00": 0.0}, None),
+])
+def test_scoreboard_raw_fallback_requires_absent_corrected_field(corrected, expected):
+    store = _FakeStore()
+    iso = "2026-07-05"
+    issued = _issued_for_day(iso, corrected_hourly={f"{iso}T11:00:00+00:00": 1000.0})
+    if corrected is None:
+        del issued["corrected_hourly_wh"]
+    else:
+        issued["corrected_hourly_wh"] = corrected
+    store.issued[iso] = issued
+    store.actuals[iso] = {"M1": 1000.0}
+    c = _make_coordinator(store)
+    asyncio.run(c._score_scoreboard_day(date.fromisoformat(iso)))
+    state = store.get_scoreboard_state()
+    assert state.last_check.reason == expected
+    if expected is not None:
+        assert state.days == {}
+    else:
+        assert state.days[iso].engine_kwh == (1.0 if corrected is None else 0.0)
 
 
 def test_dominant_weather_class_skips_garbage_and_foreign_day():

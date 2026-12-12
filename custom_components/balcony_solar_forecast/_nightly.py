@@ -35,7 +35,6 @@ from ._glue_util import (
     _replace_drift,
 )
 from .const import (
-    CLOUD_CLASS_CLEAR,
     CORRECTION_SOURCE_ALL,
     CORRECTION_SOURCE_BOTH,
     CORRECTION_SOURCE_SHADEMAP,
@@ -148,17 +147,15 @@ async def async_nightly_job(coord, now: datetime | None = None) -> None:
                 discard_scoreboard_day(coord, iso)
                 _discard_drift_day(coord, iso)
         changed_binding = verified and not actuals_match_metering(coord, iso)
-        if verified and iso in coord._scoreboard_state.days and (
+        preserve_dc = verified and iso in coord._scoreboard_state.days and (
             changed_binding or coord._store.actuals_bindings(iso) is None
-        ):
-            # Preserve a scored day's original common forecast/measurement basis.
-            reason = Exclusion.METER_BINDING_CHANGED if changed_binding else Exclusion.UNKNOWN_METER_BINDING
-            record_scoreboard_check(coord, iso, reason)
-            continue
+        )
         refreshed = False
         actuals_reason = Exclusion.MISSING_ACTUALS
         missing_hours = None
-        if changed_binding or (verified and _actuals_need_refresh(coord, day)) or (not verified and not trained):
+        if not preserve_dc and (
+            changed_binding or (verified and _actuals_need_refresh(coord, day)) or (not verified and not trained)
+        ):
             coord._last_actuals_local_edges_complete = False
             coord._last_actuals_first_edge_production = None
             coord._last_actuals_shademap_clip_hours = {}
@@ -190,6 +187,21 @@ async def async_nightly_job(coord, now: datetime | None = None) -> None:
                 # not a label-gate verdict.
                 if not verified:
                     coord._record_actuals_outcome(day, accepted=bool(daily and hourly))
+        # AC totals remain independently verifiable when a DC channel sleeps
+        # at dawn. The same Recorder read also serves inverter calibration.
+        ac_read = None
+        if coord._site.ac_actual_entity:
+            from ._ac_score import assess_ac_day
+
+            try:
+                ac_read = await assess_ac_day(coord, day)
+            except Exception:
+                _LOGGER.warning("AC comparison failed for %s", iso, exc_info=True)
+        if preserve_dc:
+            # Preserve a scored day's original common forecast/measurement basis.
+            reason = Exclusion.METER_BINDING_CHANGED if changed_binding else Exclusion.UNKNOWN_METER_BINDING
+            record_scoreboard_check(coord, iso, reason)
+            continue
         if not coord._store.has_verified_actuals(iso):
             if not confirmed_late:
                 record_scoreboard_check(coord, iso, actuals_reason, missing_hours)
@@ -211,7 +223,10 @@ async def async_nightly_job(coord, now: datetime | None = None) -> None:
         # Calibration compares the two meters directly, independent of the
         # issued weather. Both sides need complete five-minute evidence.
         try:
-            await coord._train_inverter_cal(day)
+            if ac_read is None:
+                await coord._train_inverter_cal(day)
+            else:
+                await train_inverter_cal(coord, day, ac_read=ac_read)
         except Exception:  # pragma: no cover - never crash the scheduler
             _LOGGER.warning(
                 "Nightly inverter calibration failed for %s", day, exc_info=True
@@ -301,7 +316,7 @@ async def snapshot_issued(coord, today: date) -> None:
         data.get(DATA_KEY_CORRECTED_HOURLY_WH, {}), iso)
     # Consume the published generation synchronously. The weather cache and
     # learner states can already have advanced while its successor is computing.
-    cloud_classes = coord._cloud_class_by_hour(iso)
+    cloud_classes, cell_transitions, snow_hours = _hourly_learning_weather(coord, iso)
     eta, _eta_source = coord._forecast_inverter_eta(generation)
     invalid_weather_hours: tuple[str, ...] = ()
     hours = None
@@ -346,12 +361,13 @@ async def snapshot_issued(coord, today: date) -> None:
         if isinstance(data.get(f"wh_period_ac_{key}"), dict):
             bands[f"ac_{key}_slot_wh"] = _filter_hourly_to_local_day(data[f"wh_period_ac_{key}"], iso)
     computed = data.get("computed_at")
-    issued = data.get("issued_at", computed)
+    issued = data.get("issued_at")
     archived = dt_util.utcnow().isoformat()
     snapshot = IssuedSnapshot(
-        issued_at=issued if isinstance(issued, str) else archived,
+        issued_at=issued if isinstance(issued, str) else "",
         computed_at=computed if isinstance(computed, str) else None,
         archived_at=archived,
+        ac_meter_source=data.get("ac_meter_source"),
         corrected_ac_hourly_wh=(
             _filter_hourly_to_local_day(data["hourly_wh_ac"], iso)
             if isinstance(data.get("hourly_wh_ac"), dict) else None
@@ -363,6 +379,8 @@ async def snapshot_issued(coord, today: date) -> None:
         corrected_daily_kwh=corrected_daily,
         per_plane=per_plane,
         cloud_class_by_hour=cloud_classes,
+        cell_transition_hours=cell_transitions,
+        snow_hours=snow_hours,
         # Slow-only (shademap ∘ physics, no day-ahead) curve for the drift
         # monitor's per-layer attribution (audit #13b); {} when the slow layer
         # is inactive (slow-only == raw, so nothing extra is stored).
@@ -427,33 +445,17 @@ def _slow_only_hourly(result, raw_hourly: dict[str, float]) -> dict[str, float]:
 
 def cloud_class_by_hour(coord, iso: str) -> dict[str, str]:
     """Per-hour forecast cloud classes of the published weather generation."""
+    return _hourly_learning_weather(coord, iso)[0]
+
+
+def _hourly_learning_weather(
+    coord, iso: str,
+) -> tuple[dict[str, str], tuple[str, ...], tuple[str, ...]]:
     context = getattr(coord, "_result_reference_context", None)
     if context is None or context[0] is not getattr(coord, "_last_result", None):
-        return {}
-    weather = context[2]
-    # Use only known UTC hours; partial weather must not be assigned a class.
-    hours = complete_utc_hours(slot.start for slot in weather.slots if slot.usable)
-    lat = coord._site.latitude
-    lon = coord._site.longitude
-    out: dict[str, str] = {}
-    for slot in weather.slots:
-        start = dt_util.as_utc(slot.start)
-        hour = start.replace(minute=0, second=0, microsecond=0)
-        if hour not in hours or dt_util.as_local(hour).date().isoformat() != iso:
-            continue
-        local = dt_util.as_local(start)
-        # Clear-sky-index classification (A5), consistent with the live coordinator
-        # loops: the nightly RLS must train the same (class x part) cell it serves.
-        _az, elev = solpos.sun_position(start, lat, lon)
-        cc = bias_mod.classify_cloud(
-            cloud_low=slot.cloud_low, cloud_mid=slot.cloud_mid,
-            cloud_high=slot.cloud_high,
-            visibility_m=slot.visibility_m, month=local.month,
-            ghi=slot.ghi, elevation_deg=elev,
-        )
-        # First writer per hour wins (slots within an hour share cloud data).
-        out.setdefault(hour.isoformat(), cc)
-    return out
+        return {}, (), ()
+    tz = dt_util.get_time_zone(coord.hass.config.time_zone) or UTC
+    return learning_inputs.hourly_learning_weather(coord._site, context[2], context[0], iso, tz)
 
 
 def per_plane_modeled(
@@ -587,7 +589,9 @@ def train_quantiles_day(coord, day: date) -> None:
         part = coord._day_part_for_hourkey(hkey)
         if part is None:
             continue
-        cc = snap.cloud_class_by_hour.get(hkey, CLOUD_CLASS_CLEAR)
+        cc = snap.training_cloud_class(hkey)
+        if cc is None:
+            continue
         samples.append(
             quantiles_mod.QuantileSample(
                 cloud_class=cc,
@@ -606,7 +610,9 @@ def train_quantiles_day(coord, day: date) -> None:
     coord._persist_quantile_state()
 
 
-async def train_inverter_cal(coord, day: date) -> None:
+async def train_inverter_cal(
+    coord, day: date, *, ac_read: tuple[str, dict[str, float]] | None = None,
+) -> None:
     """Calibrate the site inverter DC->AC efficiency for a closed ``day``.
 
     NEVER load-bearing (AC-side Phase 3). Gated + degrading at every step:
@@ -660,7 +666,12 @@ async def train_inverter_cal(coord, day: date) -> None:
     # boundary). A recorder read failure is contained HERE (defense-in-depth with
     # the sweep-level guard) so an AC-read hiccup never aborts the DC nightly job.
     try:
-        ac_by_hour = await coord._async_read_ac_actuals(day)
+        if ac_read is None:
+            ac_by_hour = await coord._async_read_ac_actuals(day)
+        elif ac_read[0] == source:
+            ac_by_hour = ac_read[1]
+        else:
+            return
     except Exception:  # pragma: no cover - recorder is best-effort
         _LOGGER.warning(
             "Inverter-cal AC-meter read failed for %s; calibration untouched",
@@ -1057,7 +1068,7 @@ def train_shademap(
             continue
         state, changed = coord._train_channel(
             state, channel, modeled, measured_by_hour,
-            censored_hours=censored.get(channel, set()),
+            censored_hours=censored.get(channel, set()).union(snap.snow_hours),
         )
         trained = trained or changed
     if trained:

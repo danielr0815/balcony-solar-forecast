@@ -45,7 +45,7 @@ def _snapshot(
     """
     h = iso + _HOUR
     kwargs: dict = {
-        "issued_at": "x",
+        "issued_at": f"{iso}T00:00:00+00:00",
         "status": "fresh",
         "raw_hourly_wh": {h: raw},
         "corrected_hourly_wh": {h: corrected},

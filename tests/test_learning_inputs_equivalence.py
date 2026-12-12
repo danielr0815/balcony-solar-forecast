@@ -9,7 +9,11 @@ from zoneinfo import ZoneInfo
 from homeassistant.util import dt as dt_util
 
 from custom_components.balcony_solar_forecast import _nightly
-from custom_components.balcony_solar_forecast.const import SLOT_HOURS, SLOT_MINUTES
+from custom_components.balcony_solar_forecast.const import (
+    CLOUD_CLASS_CLEAR,
+    SLOT_HOURS,
+    SLOT_MINUTES,
+)
 from custom_components.balcony_solar_forecast.core import clearsky, shademap
 from custom_components.balcony_solar_forecast.core.engine import compute_forecast
 from custom_components.balcony_solar_forecast.core.types import (
@@ -24,7 +28,8 @@ from custom_components.balcony_solar_forecast.core.types import (
 
 def test_seeded_learning_reducers_preserve_complete_outputs(monkeypatch):
     namespace = {**vars(_nightly),'clearsky':clearsky,'shademap_mod':shademap,
-                 'SLOT_HOURS':SLOT_HOURS,'SLOT_MINUTES':SLOT_MINUTES}
+                     'SLOT_HOURS':SLOT_HOURS,'SLOT_MINUTES':SLOT_MINUTES,
+                     'CLOUD_CLASS_CLEAR':CLOUD_CLASS_CLEAR}
     frozen=Path(__file__).parent/'fixtures/contracts/learning_inputs_before.txt'
     exec(compile(frozen.read_text(),str(frozen),'exec'),namespace)
     rng=Random(20261003)

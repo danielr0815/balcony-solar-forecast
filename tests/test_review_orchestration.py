@@ -9,7 +9,10 @@ async def test_nightly_retries_older_gap_after_newer_actuals_were_recorded(monke
     store = _FakeStore()
     hours = {f"2026-03-11T{hour:02}:00:00+00:00": 1.0 for hour in range(24)}
     store.record_verified_actuals("2026-03-11", {"M1": 24, "M2": 24}, {"M1": hours, "M2": hours})
-    store.record_issued("2026-03-10", {"complete_weather_hours": ["2026-03-10T12:00:00+00:00"]})
+    store.record_issued("2026-03-10", {
+        "issued_at": "2026-03-10T00:00:00+00:00",
+        "complete_weather_hours": ["2026-03-10T12:00:00+00:00"],
+    })
     coord = _make_coordinator(store)
     reads, trained = [], []
 

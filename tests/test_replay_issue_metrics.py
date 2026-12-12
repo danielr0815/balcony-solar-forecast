@@ -48,7 +48,7 @@ def test_daily_selection_uses_planned_axis_even_if_other_issue_has_more_usable_v
         _record('2026-09-03T04:00Z', 9, forecast=130, actual=150),
         _record('2026-09-03T04:00Z', 10, forecast=None),
         _record('2026-09-03T04:00Z', 11, actual=None),
-        _record('2026-09-02T20:00Z', 9),
+        _record('2026-09-02T20:00Z', 9, actual=150),
         _record('2026-09-02T20:00Z', 10),
     ]
     report = replay_benchmark.compare(_bundle(records))['splits']['test']['candidate']
@@ -326,3 +326,67 @@ def test_phase_pair_does_not_sum_overlapping_targets_from_separate_issues():
     assert phase['paired_targets'] == 0
     assert report['splits']['test']['candidate']['n'] == 4
     assert report['splits']['test']['candidate']['day_coverage']['paired_hours'] == 1
+
+
+def test_conflicting_truth_cannot_improve_any_comparison_or_interval():
+    """Thirty contradictory labels must never amount to thirty days of skill."""
+    records = []
+    for i in range(30):
+        start = datetime(2026, 9, 3, 10) + timedelta(days=i)
+        end = start + timedelta(hours=1)
+        for hours_before, actual in ((14, 100), (6, 101)):
+            row = _record((start - timedelta(hours=hours_before)).isoformat() + 'Z', 10)
+            row.update(target_start=start.isoformat() + 'Z', target_end=end.isoformat() + 'Z',
+                       actual_available_at=end.isoformat() + 'Z', actual_wh=actual,
+                       forecasts={'raw': actual + 100, 'candidate': actual},
+                       intervals={'candidate': [80, 100, 120]})
+            records.append(row)
+    report = replay_benchmark.compare(_bundle(records))
+    decision = report['test_comparisons']['candidate']
+    assert decision['status'] == 'insufficient_days'
+    assert decision['distinct_local_days'] == 0
+    assert report['omitted']['conflicting_actual'] == 60
+    assert report['splits']['test']['candidate']['n'] == 0
+    assert report['splits']['test']['candidate']['eligible_targets'] == 0
+    assert report['strata'] == {}
+    phase, = report['phase_comparisons']['test']
+    assert phase['conflicting_actual_targets'] == 30
+    assert phase['paired_targets'] == 0
+    assert replay_benchmark.compare(_bundle(records[::-1])) == report
+
+
+def test_invalid_or_nonfuture_label_does_not_invalidate_a_valid_target():
+    good = _record('2026-09-02T20:00Z', 10)
+    bad = _record('2026-09-03T04:00Z', 10, actual=200)
+    bad['quality'] = 'invalid'
+    past = _record('2026-09-03T10:15Z', 10, actual=300)
+    result = replay_benchmark.compare(_bundle([bad, good, past]))
+    assert result['splits']['test']['candidate']['n'] == 1
+
+
+def test_point_bands_do_not_inflate_spread_coverage():
+    rows = [_record('2026-09-03T04:00Z', hour) for hour in (10, 11, 12, 13)]
+    for row, interval in zip(rows, ([100, 100], [90, 110], [110, 150]), strict=False):
+        row['intervals'] = {'candidate': interval}
+    stats = replay_benchmark.compare(_bundle(rows))['splits']['test']['candidate']['intervals']
+    assert (stats['n'], stats['paired_targets'], stats['zero_width_targets']) == (3, 4, 1)
+    assert stats['coverage'] == 2/3
+    assert (stats['positive_width_targets'], stats['positive_width_coverage']) == (2, .5)
+    assert stats['positive_width_mean_wh'] == 30
+    point = replay_benchmark.compare(_bundle(rows[:1]))['splits']['test']['candidate']['intervals']
+    assert point['positive_width_coverage'] is None and point['positive_width_mean_wh'] is None
+
+
+def test_replay_preserves_snow_and_mixed_cell_evidence():
+    bundle = data(('2026-09-03',))
+    slots = bundle['days'][0]['weather_slots']
+    for slot in slots[48:52]:
+        slot.update(ghi=1000, dni=900, dhi=100)
+    slots[48].update(ghi=30, dni=0, dhi=30)
+    slots[49]['snow_depth_m'] = .05
+    output = physical_learning_replay.replay_physical_days(bundle)
+    snap = output['records'][0]['forecasts']['full']
+    hour = '2026-09-03T12:00:00+00:00'
+    assert snap['cloud_class_by_hour'][hour] == 'clear'
+    assert hour in snap.get('cell_transition_hours', [])
+    assert hour in snap.get('snow_hours', [])

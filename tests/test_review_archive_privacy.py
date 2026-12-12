@@ -17,13 +17,15 @@ async def test_archive_preserves_served_ac_and_original_computation():
     coord = _make_coordinator(store)
     hour = '2026-06-21T10:00:00+00:00'
     computed = '2026-06-21T00:15:00+00:00'
-    coord.data = {'status': 'fresh', 'computed_at': computed,
+    issued = '2026-06-21T00:15:01+00:00'
+    coord.data = {'status': 'fresh', 'computed_at': computed, 'issued_at': issued,
                   'raw_hourly_wh': {hour: 100}, 'corrected_hourly_wh': {hour: 100},
                   'hourly_wh_ac': {hour: 85}}
     await _nightly.snapshot_issued(coord, date(2026, 6, 21))
     archived = store.issued['2026-06-21']
     assert archived.get('corrected_ac_hourly_wh') == {hour: 85}
-    assert archived['issued_at'] == computed
+    assert archived['issued_at'] == issued
+    assert archived['computed_at'] == computed
 
 
 async def test_failed_update_cannot_be_archived_as_fresh():

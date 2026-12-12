@@ -165,13 +165,17 @@ def _interval_summary(values, paired_targets, *, status_breakdown=True):
         return None
     n = len(values)
     p50 = metrics([v[5] for v in values if v[5] is not None])
+    spread = [v for v in values if v[1] > 0]
     summary = {
         'n': n, 'paired_targets': paired_targets, 'evaluated_fraction': n/paired_targets,
         'coverage': sum(v[0] for v in values)/n,
         'mean_width_wh': sum(v[1] for v in values)/n,
         'mean_interval_score': sum(v[2] for v in values)/n,
         'lower_misses': sum(v[3] for v in values), 'upper_misses': sum(v[4] for v in values),
-        'zero_width_targets': sum(v[1] == 0.0 for v in values),
+        'zero_width_targets': n - len(spread),
+        'positive_width_targets': len(spread),
+        'positive_width_coverage': sum(v[0] for v in spread)/len(spread) if spread else None,
+        'positive_width_mean_wh': sum(v[1] for v in spread)/len(spread) if spread else None,
         'p50': p50, 'p50_status': 'unavailable' if p50['n'] == 0 else
                                   'complete' if p50['n'] == n else 'partial',
     }
@@ -278,7 +282,7 @@ def _capture_counts(plan, paired_axes):
     return dict(counts), complete_days
 
 
-def _phase_comparisons(planned_by_phase, eligible_axes, paired_axes, models, tz):
+def _phase_comparisons(planned_by_phase, eligible_axes, paired_axes, models, tz, conflicts):
     """Compare issue periods on the same targets, including rolling issues."""
     eligible = {key: set(targets) for key, targets in eligible_axes.items()}
     paired = {key: {row[:2]: row for row in rows} for key, rows in paired_axes.items()}
@@ -309,6 +313,9 @@ def _phase_comparisons(planned_by_phase, eligible_axes, paired_axes, models, tz)
                 planned_n += len(planned)
                 eligible_targets, left, right = [], [], []
                 for target in planned:
+                    if target in conflicts:
+                        conflicting_n += 1
+                        continue
                     first_key, second_key = (split, day, first[target]), (split, day, second[target])
                     if target not in eligible.get(first_key, ()) or target not in eligible.get(second_key, ()):
                         continue
@@ -316,9 +323,6 @@ def _phase_comparisons(planned_by_phase, eligible_axes, paired_axes, models, tz)
                     first_row = paired.get(first_key, {}).get(target)
                     second_row = paired.get(second_key, {}).get(target)
                     if first_row is None or second_row is None:
-                        continue
-                    if first_row[3] != second_row[3]:
-                        conflicting_n += 1
                         continue
                     left.append(first_row)
                     right.append(second_row)
@@ -377,6 +381,9 @@ def compare(bundle: dict) -> dict:
     stratified_bands = defaultdict(list)
     reference_pairs = defaultdict(list)
     seen = set()
+    actual_by_target = {}
+    conflicts = set()
+    candidates = []
     for row in bundle['records']:
         issue, available = timestamp(row['issued_at']), timestamp(row['available_at'])
         start, end = timestamp(row['target_start']), timestamp(row['target_end'])
@@ -406,6 +413,16 @@ def compare(bundle: dict) -> dict:
         actual = number(row.get('actual_wh'))
         if actual is None or row.get('quality', 'valid') != 'valid':
             omitted['invalid_or_missing_actual'] += 1
+            continue
+        # A later issue can contradict an earlier label. Resolve the common
+        # truth before counting availability, bands or any model's errors.
+        target = (start, end)
+        if actual_by_target.setdefault(target, actual) != actual:
+            conflicts.add(target)
+        candidates.append((row, issue, start, end, day, split, previous_day, actual))
+    for row, issue, start, end, day, split, previous_day, actual in candidates:
+        if (start, end) in conflicts:
+            omitted['conflicting_actual'] += 1
             continue
         eligible[split] += 1
         eligible_axes[(split, day, issue)].append((start, end))
@@ -489,7 +506,7 @@ def compare(bundle: dict) -> dict:
             }
     missing = bundle.get('missing_forecast_captures')
     plan = _plan_by_phase(planned_axes, missing, tz, development_end, selection_end)
-    report['phase_comparisons'] = _phase_comparisons(plan, eligible_axes, paired_axes, models, tz)
+    report['phase_comparisons'] = _phase_comparisons(plan, eligible_axes, paired_axes, models, tz, conflicts)
     complete_test_days = None
     if missing is not None:
         counts, complete_days = _capture_counts(plan, paired_axes)

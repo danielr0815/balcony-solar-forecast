@@ -123,8 +123,9 @@ from ..const import (
     RLS_INIT_COVARIANCE,
     RLS_MIN_DAY_SECTION_MODELED_WH,
 )
+from . import solpos
 from .clearsky import clear_sky_index
-from .types import BiasCell, BiasState
+from .types import BiasCell, BiasState, WeatherSlot
 
 __all__ = [
     "IntradaySample",
@@ -517,6 +518,17 @@ def classify_cloud(
     if total > CLOUD_OVERCAST_MIN_PCT:
         return CLOUD_CLASS_OVERCAST
     return CLOUD_CLASS_MIXED
+
+
+def classify_forecast_slot(
+    slot: WeatherSlot, *, latitude: float, longitude: float, month: int,
+) -> str:
+    """Classify a forecast slot for serving and its issued learning record."""
+    _, elevation = solpos.sun_position(slot.start, latitude, longitude)
+    return classify_cloud(
+        cloud_low=slot.cloud_low, cloud_mid=slot.cloud_mid, cloud_high=slot.cloud_high,
+        visibility_m=slot.visibility_m, month=month, ghi=slot.ghi, elevation_deg=elevation,
+    )
 
 
 def day_part_for_hour(local_hour: int) -> str:

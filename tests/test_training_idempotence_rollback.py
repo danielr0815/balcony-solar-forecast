@@ -47,7 +47,7 @@ from tests.helpers.coordinator import (  # noqa: E402
 def _losing_issued(iso: str) -> dict:
     """A day whose corrected curve loses badly against raw (drift 'losing')."""
     return IssuedSnapshot(
-        issued_at="x",
+        issued_at=f"{iso}T00:00:00+00:00",
         status="fresh",
         raw_hourly_wh={f"{iso}T11:00:00+00:00": 1000.0},
         corrected_hourly_wh={f"{iso}T11:00:00+00:00": 2000.0},

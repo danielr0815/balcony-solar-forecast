@@ -1324,12 +1324,8 @@ class BalconySolarCoordinator(DataUpdateCoordinator[dict[str, Any] | None]):
                 # sun elevation (at slot start, same convention as the
                 # hours_from_solar_noon binning below) so classify_cloud keys the
                 # class on realised irradiance, not the raw cloud layers.
-                _az, elev = solpos.sun_position(slot.start, lat, lon)
-                cc = bias_mod.classify_cloud(
-                    cloud_low=slot.cloud_low, cloud_mid=slot.cloud_mid,
-                    cloud_high=slot.cloud_high,
-                    visibility_m=slot.visibility_m, month=local.month,
-                    ghi=slot.ghi, elevation_deg=elev,
+                cc = bias_mod.classify_forecast_slot(
+                    slot, latitude=lat, longitude=lon, month=local.month,
                 )
                 # Bin by APPARENT SOLAR time, not the wall clock (v0.19): the
                 # day-part boundary tracks solar noon instead of a fixed local
@@ -1395,12 +1391,8 @@ class BalconySolarCoordinator(DataUpdateCoordinator[dict[str, Any] | None]):
                 if have_bins:
                     # Same clear-sky-index classification as the day-ahead loop
                     # (A5) so the quantile bins share the day-ahead cell taxonomy.
-                    _az, elev = solpos.sun_position(slot.start, lat, lon)
-                    cc = bias_mod.classify_cloud(
-                        cloud_low=slot.cloud_low, cloud_mid=slot.cloud_mid,
-                        cloud_high=slot.cloud_high,
-                        visibility_m=slot.visibility_m, month=local.month,
-                        ghi=slot.ghi, elevation_deg=elev,
+                    cc = bias_mod.classify_forecast_slot(
+                        slot, latitude=lat, longitude=lon, month=local.month,
                     )
                     # Solar-time day part (v0.19), consistent with the day-ahead
                     # bias binning above: the quantile bins share the day_part
@@ -2381,6 +2373,9 @@ class BalconySolarCoordinator(DataUpdateCoordinator[dict[str, Any] | None]):
             data["wh_period_ac_p90"] = slot_curve(result.ac_p90_watts, SLOT_HOURS, 2)
         data["hourly_wh_ac"] = complete_hourly(result.ac_hourly_wh) if result.ac_watts else {}
         data["daily_kwh_ac"] = dict(daily_ac)
+        # Bind the diagnostic comparison to this publication, even if the
+        # site meter changes before the nightly snapshot is written.
+        data["ac_meter_source"] = self._ac_comparison_source()
         # AC band curves (Phase 2): {p10/p90: {iso_hour: Wh}} HOURLY, only present
         # when the engine issued AC bands this cycle (bands active); absent
         # otherwise so the AC band sensors degrade to unknown (no fake spread).
@@ -2899,6 +2894,13 @@ class BalconySolarCoordinator(DataUpdateCoordinator[dict[str, Any] | None]):
 
         entity = self._site.ac_actual_entity
         return digest((entity, self._site.ac_actual_invert)) if entity else None
+
+    def _ac_comparison_source(self) -> str | None:
+        """A daily total also depends on which local midnights delimit the day."""
+        from .core.provenance import digest
+
+        meter = self._inverter_cal_source()
+        return digest((meter, self.hass.config.time_zone)) if meter else None
 
     def _bind_legacy_inverter_calibration(self) -> None:
         """Bind pre-source evidence only when the entry has never changed."""

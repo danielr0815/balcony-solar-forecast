@@ -20,6 +20,7 @@ The aiohttp network coroutines are intentionally NOT exercised here.
 from __future__ import annotations
 
 import sys
+from dataclasses import replace
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -38,6 +39,7 @@ from balcony_solar_forecast.core import shademap as shademap_mod  # noqa: E402
 from balcony_solar_forecast.core.types import (  # noqa: E402
     BiasCell,
     BiasState,
+    HorizonRow,
     ShademapState,
     SiteConfig,
 )
@@ -1161,6 +1163,22 @@ def test_process_day_shademap_skips_snow_hours(site: SiteConfig):
     assert not acc.shade
 
 
+def test_process_day_shademap_skips_hour_crossing_a_static_edge(site: SiteConfig):
+    """The winter beam crosses a 5.2-degree edge after the hour midpoint."""
+    plane = replace(site.planes[0], azimuth_deg=130, tilt_deg=70,
+                    actual_entity="sensor.m1", horizon=(HorizonRow(0, 5.2, 0),))
+    site = replace(site, latitude=48.5, longitude=12.2, planes=(plane,), groups=())
+    weather = [bf.HourlyWeather(datetime(2026, 12, 12, 7, tzinfo=UTC), 33, 700, 10, 5)]
+    svf = _svf(site)
+    reconstruction = bf.reconstruct_plane_hour(
+        plane, svf[plane.name], weather[0], latitude=site.latitude, longitude=site.longitude,
+    )
+    labels = {plane.name: {weather[0].start.isoformat(): reconstruction.gated_total_wh}}
+    acc = bf.BootstrapAccumulator()
+    bf.process_day_hourly(acc, site, weather, labels, svf_by_plane=svf)
+    assert not acc.shade
+
+
 def test_process_day_quarantines_frozen_module_day(site: SiteConfig):
     """A module whose hourly means repeat byte-identically (stuck Hoymiles/DTU
     sensor) quarantines every learner for that day."""
@@ -1182,6 +1200,23 @@ def test_process_day_quarantines_frozen_module_day(site: SiteConfig):
     assert acc.shade_samples == 0
     assert not acc.shade and not acc.bias and not acc.quantile_state.bins
     assert acc.last_iso_date == ""
+
+
+@pytest.mark.parametrize(("night_hours", "accepted"), [
+    ((0, 1, 3, 4), True),
+    ((0, 1, 2, 3), False),
+])
+def test_process_day_freeze_gate_tracks_consecutive_utc_hours(site, night_hours, accepted):
+    weather = _clear_hours(6)
+    svf = _svf(site)
+    hourly_actuals = _tracked_actuals(site, weather, svf)
+    hourly_actuals["M2"].update({
+        weather[0].start.replace(hour=hour).isoformat(): 7.0 for hour in night_hours
+    })
+    acc = bf.BootstrapAccumulator()
+
+    assert bf.process_day_hourly(acc, site, weather, hourly_actuals, svf_by_plane=svf) is accepted
+    assert bool(acc.bias) is accepted
 
 
 # ---------------------------------------------------------------------------

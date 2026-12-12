@@ -24,6 +24,14 @@ a separate audit axis and must have its own reference provenance. No category
 is inferred from the error of the forecast being evaluated. All strata retain
 the same paired-target mask; small subsets do not establish improvement.
 
+For each UTC interval, all valid observations across forecast issues must agree.
+Conflicting labels exclude the entire target from model errors, availability,
+intervals, references and decisions. The planned axis remains visible.
+`omitted.conflicting_actual` counts excluded rows. Interval summaries retain
+coverage over all reported bands and additionally give `positive_width_targets`,
+`positive_width_coverage` and `positive_width_mean_wh`. The latter two are
+null when all bands have zero width.
+
 Individual-target metrics retain multiple issues for a target. Targets must
 belong wholly to one local calendar day and may end at its midnight. The
 benchmark rejects overlapping targets from the same issue. For daily totals
