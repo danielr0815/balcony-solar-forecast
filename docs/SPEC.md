@@ -1,6 +1,6 @@
 # Spezifikation: Balcony Solar Forecast — Mehrebenen-PV-Prognose mit Selbstlernen
 
-> **Gilt für Version: 0.32.0** · Zuletzt aktualisiert: 2026-12-12
+> **Gilt für Version: 0.33.0** · Zuletzt aktualisiert: 2026-12-12
 >
 > Diese Spezifikation beschreibt **ausschließlich den Ist-Stand dieser Version**:
 > was die Integration `balcony_solar_forecast` heute tut und tun muss. Sie
@@ -1977,6 +1977,58 @@ für bis zu 14 gewertete Tage. Ein bestätigter verspäteter Ausgabetermin
 zieht auch die zugehörige AC-Wertung im Nachholfenster zurück. Der Vergleich
 ändert weder Lerner noch ausgegebene Leistung oder DC-Wertung.
 
+**Passiver Parallelvergleich für M4 und M8.** Bei aktivem Scoreboard
+und beiden gebundenen DC-Messkanälen legt der Nachtjob zusätzlich den
+Versuch `m48-beam5-v1` im bestehenden 90-Tage-Archiv an. Er gilt nur für
+Ebenen M4 und M8 mit je 430 Wp, 205° Azimut, 60° bzw. 65° Neigung und
+passender konstanter Teilstufe (ca. 41 bzw. 42 %) vor der undurchlässigen
+Wand bei 195° (siehe `shadow_trial.matches_site`). Keine manuelle
+Umschaltung, keine Rückwirkung auf Sensorprognosen, Steuerung, Lernzustand,
+Drift, reguläre Wertung oder Wechselrichterkalibrierung.
+
+Zuerst wird die veröffentlichte Prognose gespeichert. Ein zweiter Rechenlauf
+im Executor verwendet Standort, Wetterintervalle, Bezugszeit, eingefrorene
+Lernfunktionen und Wechselrichtergrenzen derselben Generation. Keine zweite
+Wetterabfrage. Für M4 und M8 mittelt er den statischen Direkt- und
+Zirkumsolardurchlass an den fünf Dreiminutenmitten jeder Viertelstunde.
+Bei M8 fällt im bereits abgeschatteten Profil der Durchlass von 192,5°
+bis 194,7° linear auf null und bleibt bis zur Wand gesperrt. Freie Sicht
+oberhalb des Profils bleibt frei. Die Shademap erhält den gemittelten
+Prior am bisherigen Viertelstundenmittelpunkt. Temperatur und gemeinsame
+Wechselrichtergrenzen werden mit allen Ebenen neu berechnet. Die
+Mittagsverschattung von M4 im Winter bleibt unverändert.
+
+Nur vollständige lokale Tage mit ganzstündigen UTC-Grenzen und verwertbaren
+Viertelstunden sind zulässig. In Mitteleuropa sind das je nach Zeitumstellung
+23, 24 oder 25 Stunden. Keine Ergänzung historischer
+Ausgaben mit späteren Lernständen. Der Kandidat hat eine eigene Fertigstellungszeit.
+Die Zeitprüfung aus §15.4 gilt für beide Kurven. Bestätigte Verspätung des
+Kandidaten bleibt auch nach einer Messwertrevision gesperrt. Ein Fehler im
+Zusatzlauf verwirft keine reguläre Prognose.
+
+Nach dem Tageswechsel nutzt die Auswertung die verifizierten DC-Messungen.
+Sie fordert identische Konfiguration, Zeitzone und Messbindungen. Kollapstage
+bleiben ausgeschlossen. Nur gemeinsame Stunden mit beiden Messungen und
+beiden Prognosevarianten je Modul zählen. Messlücken werden nie mit Nullen
+gefüllt. Der Archiveintrag enthält je Zieltag und Auswertungsblock nur die
+Anzahl gewerteter Stichproben und die Summe der absoluten Fehler je
+Prognosevariante. Die DC-Stundenmessungen bleiben im 14-Tage-Ring (§16.3).
+Im Nachholfenster ersetzt eine Neuauswertung die bisherigen Summen und
+Anzahlen des Zieltags.
+
+Der HA-Diagnosedownload enthält nach der ersten passenden Archivierung
+`shadow_trial` mit Modell, DC-Basis, `archived_days`, `latest_archive`,
+`paired_days` und `latest_paired_date`. `hourly` vergleicht M4 und M8
+einzeln, `pair_hourly_10_14` die Stundensummen beider Module von 10 bis
+14 Uhr Ortszeit. `pair_production_day` vergleicht je Tag die Summen über
+gemeinsam belegte Produktionsstunden. Das erfordert vollständige Abdeckung
+aller geometrischen Tageslichtstunden sowie jeder Stunde mit positiver
+Messung oder Modellenergie eines der beiden Module. Es ist keine
+24-Stunden-Zählerbilanz. Je Block kennzeichnet `n` die Anzahl Stunden bzw.
+Tage. `production_mae_wh` und `candidate_mae_wh` teilen die jeweilige
+Fehlersumme über alle gewerteten Tage durch `n` und ergeben mittlere
+absolute Fehler in Wh DC. Bei fehlenden Paaren sind beide Werte `null`.
+
 ### §15.5 Sensorik
 
 Die ausgelieferten Objekt-IDs sind **unpräfixiert**, weil der Geräte-Slug bereits
@@ -2379,6 +2431,12 @@ gebrochenen UTC-Stundengrenze braucht der Tageswert die Viertel an der
 Ortsmitternacht. Ohne bestätigte Abdeckung lässt die Wochenansicht diese
 Tagesprognose aus. Unvollständige Wetterstunden fehlen auch in den
 archivierten Modulkurven.
+
+Bei `include_planes: true` und vorhandenem Parallelversuch liefert
+`shadow_trial` zusätzlich `model`, `basis`, `computed_at` und `hourly_wh`
+mit den beiden DC-Stundenkurven M4 und M8. Die Veröffentlichung einer
+Kurve belegt noch keine erfolgreiche Messwertzuordnung. Interne
+Messbindungen und Messreihen bleiben aus der Antwort ausgeschlossen.
 
 Bei einem v1-Snapshot liefert `hourly_wh` die erhaltene historische DC-Punktkurve mit `curve_source: "legacy"`. Die separate RAW-Referenz und daraus berechnete Korrekturfaktoren bleiben leer. Bei `include_planes: true` enthält `per_plane` je stabiler Ebenenkennung die tatsächlich archivierten DC-Stundenkurven `raw_wh`, `slow_wh` und `corrected_wh` des gewählten lokalen Tags, soweit vorhanden.
 

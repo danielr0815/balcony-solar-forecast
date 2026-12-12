@@ -111,6 +111,7 @@ async def async_nightly_job(coord, now: datetime | None = None) -> None:
     Every step is wrapped so a single failure never aborts the rest or
     crashes HA (SPEC §9.7). Recorder reads run in the recorder executor.
     """
+    from . import _shadow_trial
     from ._scoreboard_glue import (
         discard_scoreboard_day,
         record_scoreboard_check,
@@ -138,6 +139,7 @@ async def async_nightly_job(coord, now: datetime | None = None) -> None:
         trained = coord._store.is_day_trained(iso)
         confirmed_late = False
         if verified:
+            _shadow_trial.assess(coord, day, before_refresh=True)
             # Preserve the chronology established by the stored readings
             # before a reread can replace them. Old verified labels can prove
             # production even when their original entity IDs are unavailable.
@@ -197,6 +199,7 @@ async def async_nightly_job(coord, now: datetime | None = None) -> None:
                 ac_read = await assess_ac_day(coord, day)
             except Exception:
                 _LOGGER.warning("AC comparison failed for %s", iso, exc_info=True)
+        _shadow_trial.assess(coord, day)
         if preserve_dc:
             # Preserve a scored day's original common forecast/measurement basis.
             reason = Exclusion.METER_BINDING_CHANGED if changed_binding else Exclusion.UNKNOWN_METER_BINDING
@@ -397,7 +400,15 @@ async def snapshot_issued(coord, today: date) -> None:
         first_local_edge_production=_first_modeled_local_edge(generation, today),
         leading_edge_forecast_known=True if complete_day else None,
     )
-    coord._store.record_issued(iso, snapshot.to_dict())
+    raw = snapshot.to_dict()
+    coord._store.record_issued(iso, raw)
+    # The normal archive is durable independently of the optional calculation.
+    try:
+        from . import _shadow_trial
+
+        await _shadow_trial.capture(coord, today, raw, generation, data)
+    except Exception:
+        _LOGGER.warning("Shadow calculation failed for %s", iso, exc_info=True)
 
 
 def _first_modeled_local_edge(generation, day: date) -> str | None:
