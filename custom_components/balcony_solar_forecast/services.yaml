@@ -327,6 +327,13 @@ get_issued_forecast:
       required: true
       selector:
         text:
+    include_history:
+      name: Include intraday revisions
+      description: Return archived changes in today's DC and AC forecasts for the requested date.
+      required: false
+      default: false
+      selector:
+        boolean:
     include_planes:
       name: Include per-module curves
       description: >-

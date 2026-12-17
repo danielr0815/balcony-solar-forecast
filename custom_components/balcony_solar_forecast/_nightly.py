@@ -200,6 +200,10 @@ async def async_nightly_job(coord, now: datetime | None = None) -> None:
             except Exception:
                 _LOGGER.warning("AC comparison failed for %s", iso, exc_info=True)
         _shadow_trial.assess(coord, day)
+        try:
+            await _shadow_trial.assess_daily(coord, day)
+        except Exception:
+            _LOGGER.warning("Inverter counter comparison skipped for %s", iso, exc_info=True)
         if preserve_dc:
             # Preserve a scored day's original common forecast/measurement basis.
             reason = Exclusion.METER_BINDING_CHANGED if changed_binding else Exclusion.UNKNOWN_METER_BINDING
@@ -370,6 +374,7 @@ async def snapshot_issued(coord, today: date) -> None:
         issued_at=issued if isinstance(issued, str) else "",
         computed_at=computed if isinstance(computed, str) else None,
         archived_at=archived,
+        issue_time_zone=coord.hass.config.time_zone,
         ac_meter_source=data.get("ac_meter_source"),
         corrected_ac_hourly_wh=(
             _filter_hourly_to_local_day(data["hourly_wh_ac"], iso)

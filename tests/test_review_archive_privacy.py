@@ -78,7 +78,10 @@ async def test_archive_roundtrip_preserves_bands_and_bounded_provenance():
     await _nightly.snapshot_issued(coord, date(2026, 6, 21))
     blob = store.issued['2026-06-21']
     restored = IssuedSnapshot.from_dict(blob)
+    assert restored.issue_time_zone == coord.hass.config.time_zone
     assert restored.to_dict() == blob
+    legacy = {key: value for key, value in blob.items() if key != "issue_time_zone"}
+    assert IssuedSnapshot.from_dict(legacy).to_dict() == legacy
     assert restored.bands == {'dc_p10_slot_wh': {slot: 20}, 'dc_p90_slot_wh': {slot: 30},
                               'ac_p10_slot_wh': {slot: 18}, 'ac_p90_slot_wh': {slot: 27}}
     assert restored.provenance == {'model_contract': 'postclip-dc-ac-v2-positive-sky',

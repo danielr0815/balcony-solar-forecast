@@ -1,6 +1,6 @@
 # Spezifikation: Balcony Solar Forecast — Mehrebenen-PV-Prognose mit Selbstlernen
 
-> **Gilt für Version: 0.33.0** · Zuletzt aktualisiert: 2026-12-12
+> **Gilt für Version: 0.34.0** · Zuletzt aktualisiert: 2026-12-17
 >
 > Diese Spezifikation beschreibt **ausschließlich den Ist-Stand dieser Version**:
 > was die Integration `balcony_solar_forecast` heute tut und tun muss. Sie
@@ -1708,6 +1708,20 @@ Die Heute-Headline summiert die Viertelstundenenergien mit Shademap und Day-ahea
 `power_production_now` trägt das je Gruppe konfigurierte η_inv sowie — sobald
 kalibriert — das gelernte η als Attribut.
 
+**Dynamischer Tagesertrag.** Bei konfiguriertem AC-Zähler zeigt
+`day_projection_ac` den zum lokalen Tagesende erwarteten Nettoertrag in kWh
+(mindestens null). Die bisherige Tagesprognose bleibt eigenständig.
+`measured_wh` summiert vorzeichenrichtig vollständige Fünfminutenwerte ab
+Ortsmitternacht bis `measured_until`. Bis zum Ausgabezeitpunkt `as_of`
+überbrückt `estimated_gap_wh` die Verzögerung des Recorders. `remaining_wh`
+ist der erwartete Ertrag ab Ausgabe bis zur nächsten Ortsmitternacht.
+Beide Schätzungen verwenden zeitanteilig die ausgelieferte AC-Kurve
+einschließlich der kurzfristigen Korrektur. Keine doppelte Belegung an den
+Grenzen, auch an 23- oder 25-Stunden-Tagen. Ohne frische, vollständige
+Tagesprognose, bei internen Messlücken, einem Quellenwechsel während des
+Abrufs oder mehr als 15 Minuten Rückstand bleibt der Wert unbekannt.
+Die Projektion wird weder zum Lernen noch zur Bewertung herangezogen.
+
 ### §14.2 DC-Diagnosesensoren
 
 `power_production_now_dc` und `energy_production_today_dc` / `_tomorrow_dc` /
@@ -1822,6 +1836,18 @@ Forecast-Wetterklasse und Messzeit. Es wird kein beobachteter Wolkenanteil
 behauptet. `unknown` gilt unter anderem bei ungültiger Zeit, veralteten oder
 zeitlich inkohärenten Kanälen, fehlender Prognose und unzureichender Vielfalt.
 
+`panel_weather.persistent_damping` meldet anhaltende lokale Abschwächung
+auch bei vorhergesagtem Sonnenschein. Bei aktueller Wetterklasse `fog`
+kennzeichnet zusätzlich `fog_likely` einen lokalen Nebelverdacht. Der Quotient
+aus Messung und Referenz muss in jeder nutzbaren Wechselrichtergruppe
+zehn Minuten durchgehend über 0,05 und unter 0,8 liegen. Eine gemeinsame
+Aufhellung, eine Lücke über 90 Sekunden, unzureichende Messqualität oder
+eine neue Referenz beginnen die Prüfung neu. Ändert sich die statische
+Direktstrahlungsdurchlässigkeit an den drei Zeitpunkten fünf Minuten vor,
+bei und fünf Minuten nach der Messung um mindestens 0,1, entfällt das
+Modul für diesen Vergleich. Abregelung und tiefe Wolken bleiben mögliche
+Ursachen. Das Signal allein bewirkt keine weitere Leistungskorrektur.
+
 Der Adapter liest aktuelle konfigurierte W-/kW-Leistungsquellen im
 Minutentakt; `last_reported` beurteilt die Transportfrische auch bei
 unverändertem Wert. Höchstens 31 Frames bleiben im RAM. Mindestens drei
@@ -1833,7 +1859,7 @@ Azimute horizontaler Flächen erzeugen keine künstliche Vielfalt. Sättigung, s
 schließen Kanäle aus. Orientierungen innerhalb einer Gruppe und anschließend
 Gruppen tragen gleiches Gewicht. Referenz ist interpoliertes Slow-only × θ
 ohne Intraday. θ und Wetterreferenz bleiben an dieselbe Berechnungsgeneration
-gebunden; ein laufendes Update tauscht diese Referenz nicht vorzeitig aus. Nach Neustart, neuem Berechnungsergebnis oder einer Änderung der nutzbaren
+gebunden; ein laufendes Update tauscht diese Referenz nicht vorzeitig aus. Nach Neustart, geänderter Wetter- oder Leistungsreferenz oder einer Änderung der nutzbaren
 Quellen samt Gruppen/Geometrie beginnt der Fünf-Minuten-Rampenvergleich neu.
 Ein Kanalverlust wird dadurch nicht als gemeinsame Leistungsrampe interpretiert. Gemeinsame Änderungen bleiben als
 Wolken-/Abregelungsmehrdeutigkeit gekennzeichnet. Weder RAW noch servierte
@@ -1964,9 +1990,13 @@ Tagessumme ist ungültig.
 Die Prognose muss die Zeitprüfung bestehen und die vollständige Wetter-
 und AC-Kurve enthalten. Der bei Veröffentlichung gebildete Hash
 `ac_meter_source` bindet Messentität, Vorzeichen und lokale Zeitzone an den Snapshot.
-Eine positive AC-Stundenenergie in Prognose oder Messung für eine vor
-Ausgabe beginnende Stunde schließt den Tag vom AC-Vergleich aus. Das
-gilt auch bei fehlender DC-Messung und bei kleinen positiven Zählerwerten.
+Eine positive AC-Prognose für eine vor Ausgabe beginnende Stunde sperrt
+die AC-Wertung. Bei der Messung gilt eine enge Rauschtoleranz. Die Summe
+aller positiven Stunden-Nettoenergien vor Ausgabe darf höchstens 3 Wh
+betragen und in jeder betroffenen Stunde muss der Sonnenstand an allen
+zwölf Fünfminuten-Mittelpunkten höchstens −7° erreichen. Negative Stunden
+vergrößern die Toleranz nicht. Die Tagesbilanz behält sämtliche Werte.
+Die übrigen Zeit- und Produktionsprüfungen bleiben gültig.
 Ältere Archive ohne diesen Nachweis liefern keinen AC-Score. Der Vergleich
 verwendet ausschließlich die tatsächlich ausgegebene AC-Kurve, auch wenn
 eine spätere Umrechnung aus DC mit einem neuen η möglich wäre.
@@ -2028,6 +2058,38 @@ Messung oder Modellenergie eines der beiden Module. Es ist keine
 Tage. `production_mae_wh` und `candidate_mae_wh` teilen die jeweilige
 Fehlersumme über alle gewerteten Tage durch `n` und ergeben mittlere
 absolute Fehler in Wh DC. Bei fehlenden Paaren sind beide Werte `null`.
+
+`shadow_trial.hourly_by_weather` trennt gemeinsame DC-Stunden je Modul
+nach archivierter Wetterklasse. Stunden mit Zellwechsel, unbekannter Klasse
+oder ausschließlich Nullwerten entfallen. Die Fehler werden über die Zahl
+der gültigen Stunden gewichtet.
+
+**Separater Wechselrichtervergleich.** Bei aktivem Scoreboard und eindeutig
+zugeordneten Hoymiles-WiFi-Ports zeigt `inverter_counter_comparison` die
+Basis `hoymiles_firmware_ac_estimate`. Die Portzähler folgen einer
+AC-Näherung der Firmware. Ausschließlich für diesen Vergleich werden die
+beiden DC-Tagesprognosen mit 0,9472 multipliziert. Dies ist eine
+gerätespezifische Näherung. Die DC-Messungen und der unabhängige
+AC-Anlagenzähler behalten ihre eigene Basis.
+
+Die neuen Messpfade für Tagesprojektion und Moduldiagnose prüfen die
+Leistungsdimension der Recorder-Metadaten vor der Umrechnung in Watt.
+Die Registry muss Leistung, Tages- und Gesamtzähler demselben Port, Gerät
+und Eintrag mit den passenden Einheiten zuordnen. Zähleränderungen müssen
+monoton sein und mit den Gesamtzählerdifferenzen übereinstimmen. Der letzte
+Stand des Vortags und der erste Stand des Folgetags sichern die Tagesgrenzen.
+Deshalb kann eine Wertung erst nach dem Aufwachen im Nachholfenster vorliegen.
+Ein einzelner synchroner Aussetzer beider Zähler innerhalb der ersten fünf
+Minuten nach dem Aufwachen ist zulässig, wenn der Tageszähler beidseits
+null und der Gesamtstand unverändert ist. Fehlende neue Daten allein
+löschen eine bereits bestätigte Wertung nicht.
+`daily` enthält je M4 und M8 Anzahl, MAE und Bias in Wh (Prognose minus
+Zähler) für beide Varianten. Nur bei belegter Quellenbindung zur Ausgabe
+und zulässiger Chronologie speichert der 90-Tage-Ring die Tagesfehler.
+`recent_days` zeigt im RAM für die letzten Nachholtage die Module in
+Konfigurationsreihenfolge, die verfügbaren Fünfminutenanteile und den
+Prüfstatus der Zähler. Fehlende Randstunden werden nie als gemessene Nullen
+in den DC-Stundenvergleich übernommen.
 
 ### §15.5 Sensorik
 
@@ -2431,6 +2493,18 @@ gebrochenen UTC-Stundengrenze braucht der Tageswert die Viertel an der
 Ortsmitternacht. Ohne bestätigte Abdeckung lässt die Wochenansicht diese
 Tagesprognose aus. Unvollständige Wetterstunden fehlen auch in den
 archivierten Modulkurven.
+
+`include_history: true` liefert bei vorhandenen Änderungen zusätzlich
+`intraday_history` aus dem 90-Tage-Archiv. Nach der Nachtarchivierung
+werden je Ortstag die letzten 100 geänderten, frischen Ausgaben derselben
+Konfiguration und derselben bei Nachtarchivierung fixierten Zeitzone
+mit Ausgabezeit, DC- und AC-Tagesprognose, momentaner
+DC- und AC-Prognoseleistung und Intraday-Faktor aufbewahrt. Identische
+Folgewerte entfallen. Es werden keine Messreihen oder vollständigen
+Kurven pro Revision gespeichert. Änderungen im RAM nutzen die regulären
+Speicherungen und den Flush (§16.3). Bei einem abrupten Stromausfall
+können jüngste Revisionen fehlen. Die ursprüngliche Nachtkurve bleibt
+unverändert. Ohne Anforderung fehlt das Feld.
 
 Bei `include_planes: true` und vorhandenem Parallelversuch liefert
 `shadow_trial` zusätzlich `model`, `basis`, `computed_at` und `hourly_wh`

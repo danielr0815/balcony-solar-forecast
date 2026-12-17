@@ -104,3 +104,33 @@ def test_panel_normals_do_not_invent_diversity_at_rounding_or_north_boundaries()
     assert orientation_cohorts(panels)==orientation_cohorts(list(reversed(panels)))
     invalid=replace(panels[0],tilt_deg=True)
     assert invalid.source not in orientation_cohorts([invalid])
+
+
+def test_fog_requires_ten_continuous_minutes_and_recovers_on_common_rise():
+    monitor = PanelWeatherMonitor()
+
+    def sample(i, levels=(50, 50, 50), weather='fog'):
+        now = START + timedelta(minutes=i)
+        return monitor.observe(frame(now, levels, forecast_class=weather), now=now).fog_likely
+
+    for i in range(10):
+        assert not sample(i)
+    assert sample(10)
+    assert not sample(11, (70, 70, 70))
+    for i in range(12, 22):
+        assert not sample(i)
+    assert sample(22)
+    assert not sample(24)  # missing minute
+    for i in range(25, 38):
+        assert not sample(i, weather='clear')
+    for i in range(38, 51):
+        assert not sample(i, (50, 50, 100))
+
+
+def test_persistent_local_attenuation_even_if_provider_expects_sun():
+    monitor = PanelWeatherMonitor()
+    for minute in range(11):
+        t = START + timedelta(minutes=minute)
+        evidence = monitor.observe(frame(t, (60, 55, 60), forecast_class="clear"), now=t)
+        assert not evidence.fog_likely
+        assert evidence.persistent_damping == (minute == 10)

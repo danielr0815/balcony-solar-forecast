@@ -1188,6 +1188,9 @@ class BalconySolarCoordinator(DataUpdateCoordinator[dict[str, Any] | None]):
             except Exception:  # pragma: no cover - learner never breaks the ladder
                 _LOGGER.warning("Intraday-scalar tick failed; serving previous", exc_info=True)
 
+        from . import _day_projection
+
+        prefix = await _day_projection.prefix(self, now, status)
         previous_context = {
             name: getattr(self, name, None)
             for name in ("_result_provenance", "_result_inverter_eta",
@@ -1222,6 +1225,18 @@ class BalconySolarCoordinator(DataUpdateCoordinator[dict[str, Any] | None]):
         self._correction_source = result.correction_source
         data[DATA_KEY_CORRECTION_SOURCE] = result.correction_source
         data["issued_at"] = _iso(issued_at)
+        try:
+            projection = _day_projection.project(self, data, prefix, issued_at)
+            if projection is not None:
+                data["day_projection_ac"] = projection
+        except Exception:
+            _LOGGER.debug("AC day projection unavailable", exc_info=True)
+        try:
+            from . import _forecast_history
+
+            _forecast_history.record(self, data)
+        except Exception:
+            _LOGGER.warning("Could not archive intraday revision", exc_info=True)
         return data
 
     async def _compute(

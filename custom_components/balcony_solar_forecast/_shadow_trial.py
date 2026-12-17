@@ -3,12 +3,16 @@ from __future__ import annotations
 
 import logging
 from dataclasses import replace
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from math import fsum
 
 from homeassistant.util import dt as dt_util
 
-from . import _nightly
+from . import _dc_counters, _nightly
+from .const import (
+    CLOUD_CLASSES,
+    NIGHTLY_CATCHUP_MAX_DAYS,
+)
 from .core import IssuedSnapshot, shadow_trial
 from .core.measurement_quality import dc_power
 from .core.provenance import dc_bindings_digest, digest
@@ -18,6 +22,7 @@ _MODEL = "m48-beam5-v1"
 _MODULES = ("M4", "M8")
 _GROUPS = (*_MODULES, "pair_hourly_10_14", "pair_production_day")
 _ERROR_FIELDS = ("production_abs_error_wh", "candidate_abs_error_wh")
+_BIAS_FIELDS = ("production_error_wh", "candidate_error_wh")
 _MAX_HOURLY_WH = 1000
 
 
@@ -68,6 +73,9 @@ async def capture(coord, day, raw, generation, data):
         "model": _MODEL, "identity": identity, "computed_at": finished,
         "forecast": {m: {k: round(v, 2) for k, v in candidate[m].items()} for m in _MODULES},
     }
+    bindings = _counter_bindings(coord)
+    if sources := {m: bindings[m].source for m in _MODULES if m in bindings}:
+        trial["counter_sources"] = sources
     coord._store.record_issued(iso, {**raw, "shadow_trial": trial})
 
 
@@ -114,11 +122,19 @@ def _evidence(coord, day, raw, trial):
     daily = [tuple(map(sum, zip(*combined.values(), strict=True)))] if required and required <= common else []
     # Keep only sufficient statistics in the issued ring. Recorder corrections
     # replace the daily sums, and the original measurements expire as before.
-    return {
+    overall = {
         **{m: _error_sums(list(pairs[m].values())) for m in _MODULES},
         "pair_hourly_10_14": _error_sums(window),
         "pair_production_day": _error_sums(daily),
     }
+    by_weather = {}
+    for label in CLOUD_CLASSES:
+        keys = [k for k, row in combined.items()
+                if any(row) and snap.cloud_class_by_hour.get(k) == label
+                and k not in snap.cell_transition_hours]
+        if keys:
+            by_weather[label] = {m: _error_sums([pairs[m][k] for k in keys]) for m in _MODULES}
+    return overall, by_weather
 
 
 def _error_sums(pairs):
@@ -150,17 +166,190 @@ def assess(coord, day, *, before_refresh=False):
             v > 0 and datetime.fromisoformat(k) < stamp
             for m in _MODULES for k, v in trial["forecast"][m].items()
         ):
-            updated = {**trial, "late": True, "evidence": None}
+            updated = {**trial, "late": True, "evidence": None, "counter_evidence": None,
+                       "weather_evidence": None}
         elif before_refresh or not coord._scoreboard_enabled:
             return
         else:
-            evidence = _evidence(coord, day, raw, trial)
-            if trial.get("evidence") == evidence:
+            evidence, weather = _evidence(coord, day, raw, trial) or (None, None)
+            if trial.get("evidence") == evidence and (trial.get("weather_evidence") or None) == (weather or None):
                 return
-            updated = {**trial, "evidence": evidence}
+            updated = {**trial, "evidence": evidence, "weather_evidence": weather}
         coord._store.record_issued(iso, {**raw, "shadow_trial": updated})
     except Exception:
         _LOGGER.warning("Shadow comparison skipped for %s", iso, exc_info=True)
+
+
+def _counter_bindings(coord):
+    return _dc_counters.resolve_bindings(coord.hass, _nightly.actual_meter_bindings(coord))
+
+
+def _daily_model(raw, name, hours):
+    values = (raw.get("per_plane_daily_wh") or {}).get(name)
+    value = values.get("corrected") if isinstance(values, dict) else None
+    return value if type(value) in (int, float) and 0 <= value <= len(hours) * _MAX_HOURLY_WH else None
+
+
+def _weather_day_usable(day, snap):
+    hours = _nightly._local_day_hour_keys(day)
+    return (snap.weather_day_complete is True and not _nightly.has_fractional_utc_day_boundary(day)
+            and set(snap.complete_weather_hours or ()) == hours
+            and all(snap.weather_hour_usable(h) for h in hours))
+
+
+def _counter_trial(coord, raw, snap, day, identity):
+    from ._scoreboard_glue import _effective_issue_time
+
+    trial = raw.get("shadow_trial")
+    if (not isinstance(trial, dict) or trial.get("identity") != identity
+            or not public_day(raw, day)):
+        return None, None
+    later = replace(snap, issued_at=trial["computed_at"])
+    issued = _effective_issue_time(snap)
+    ready = _effective_issue_time(later)
+    if (trial.get("late") or issued is None or ready is None
+            or coord._issued_after_cutoff(snap, day) or coord._issued_after_cutoff(later, day)
+            or coord._is_collapse_day(day.isoformat(), raw, coord._store.get_actuals(day.isoformat()))):
+        return trial, None
+    return trial, max(issued, ready)
+
+
+async def assess_daily(coord, day):
+    """Assess the independent port-counter day, even without verified DC hours."""
+    if not getattr(coord, "_scoreboard_enabled", False):
+        return
+    iso = day.isoformat()
+    raw = coord._store.get_issued(iso)
+    if not raw or not _nightly._issued_matches_learning_basis(coord, raw):
+        return
+    snap = IssuedSnapshot.from_dict(raw)
+    if not _weather_day_usable(day, snap):
+        return
+    bindings = _counter_bindings(coord)
+    if not bindings:
+        return
+    identity = _identity(coord)
+    powers = _nightly.actual_meter_bindings(coord)
+    wp = {plane.name: plane.wp for plane in coord._site.planes}
+    start, end = map(dt_util.as_utc, _nightly._local_day_bounds(day))
+    before = dt_util.as_utc(_nightly._local_day_bounds(day - timedelta(days=1))[0])
+    after = min(dt_util.utcnow(), dt_util.as_utc(_nightly._local_day_bounds(day + timedelta(days=1))[1]))
+    if after <= end:
+        return
+    bounds = before, start, end, after
+    measured, power = await _dc_counters.read(coord.hass, bindings, powers, wp, bounds)
+    if (not coord._scoreboard_enabled or coord._store.get_issued(iso) is not raw
+            or identity != _identity(coord) or bindings != _counter_bindings(coord)):
+        return
+
+    hours = _nightly._local_day_hour_keys(day)
+    trial, effective_issue = _counter_trial(coord, raw, snap, day, identity)
+    sources = (trial or {}).get("counter_sources", {})
+    previous_scores = (trial or {}).get("counter_evidence")
+    # Recorder retention or a temporarily missing entity cannot contradict
+    # a previously proven day. Only replace evidence with a verified revision.
+    scores = dict(previous_scores) if effective_issue is not None and isinstance(previous_scores, dict) else {}
+    modules = {}
+    late = False
+    for index, plane in enumerate(coord._site.planes, start=1):
+        module = plane.name
+        binding = bindings.get(module)
+        observation = measured.get(module)
+        production = _daily_model(raw, module, hours)
+        candidate = fsum(trial["forecast"][module].values()) if trial and module in _MODULES else None
+        integrated, samples = power.get(module, (None, 0))
+        modules[f"module_{index}"] = {
+            "shadow_module": module if module in _MODULES else None,
+            "production_dc_wh": production, "candidate_dc_wh": candidate,
+            "counter_daily_wh": observation.wh if observation else None,
+            "counter_total_delta_wh": observation.wh if observation else None,
+            "counter_status": ("verified" if observation else "unproven_day" if binding else "unverified_source"),
+            "integrated_dc_wh": round(integrated, 3) if integrated is not None else None,
+            "integrated_samples": samples, "expected_5min_samples": 12 * len(hours),
+        }
+        if (observation is None or effective_issue is None or production is None or candidate is None
+                or not isinstance(sources, dict) or sources.get(module) != binding.source):
+            continue
+        # Only a meter identified at issue can invalidate that issue permanently.
+        if observation.first_increment_by is not None and observation.first_increment_by < effective_issue:
+            late = True
+        if observation.first_increment_after is not None and observation.first_increment_after < effective_issue:
+            scores.pop(module, None)
+            continue
+        errors = [value * _dc_counters.FIRMWARE_FACTOR - observation.wh for value in (production, candidate)]
+        scores[module] = {"source": binding.source, **dict(zip(_BIAS_FIELDS, errors, strict=True))}
+
+    _remember_counter_report(coord, identity, bindings, iso, modules)
+    if trial is None:
+        return
+    if late:
+        updated = {**trial, "late": True, "evidence": None, "counter_evidence": None,
+                   "weather_evidence": None}
+    elif scores != (trial.get("counter_evidence") or {}):
+        updated = {**trial, "counter_evidence": scores}
+    else:
+        return
+    coord._store.record_issued(iso, {**raw, "shadow_trial": updated})
+
+
+def _counter_report_identity(identity, bindings):
+    return digest((identity, {m: binding.source for m, binding in bindings.items()}))
+
+
+def _remember_counter_report(coord, identity, bindings, iso, modules):
+    current = _counter_report_identity(identity, bindings)
+    previous, days = getattr(coord, "_counter_daily_report", (None, {}))
+    if current != previous:
+        days = {}
+    days = {**days, iso: modules}
+    coord._counter_daily_report = current, {k: days[k] for k in sorted(days)[-NIGHTLY_CATCHUP_MAX_DAYS:]}
+
+
+def daily_summary(coord):
+    """Per-module counter score plus recent absolute readings held only in RAM."""
+    store = getattr(coord, "_store", None)
+    if not getattr(coord, "_scoreboard_enabled", False) or not hasattr(store, "issued_dates"):
+        return None
+    bindings = _counter_bindings(coord)
+    if not bindings:
+        return None
+    identity = _identity(coord)
+    errors = {m: [] for m in _MODULES}
+    for iso in store.issued_dates():
+        try:
+            day = date.fromisoformat(iso)
+        except (TypeError, ValueError):
+            continue
+        raw = store.get_issued(iso)
+        if day.isoformat() != iso or not isinstance(raw, dict):
+            continue
+        trial = raw.get("shadow_trial")
+        if (not isinstance(trial, dict) or trial.get("identity") != identity
+                or trial.get("late") or not public_day(raw, day)):
+            continue
+        saved = trial.get("counter_evidence")
+        sources = trial.get("counter_sources")
+        if not isinstance(saved, dict) or not isinstance(sources, dict):
+            continue
+        for module in errors.keys() & bindings.keys():
+            stats = saved.get(module)
+            if (isinstance(stats, dict) and stats.get("source") == sources.get(module) == bindings[module].source
+                    and all(type(stats.get(key)) in (int, float)
+                            and abs(stats[key]) <= 25 * _MAX_HOURLY_WH for key in _BIAS_FIELDS)):
+                errors[module].append(stats)
+    previous, days = getattr(coord, "_counter_daily_report", (None, {}))
+    return {
+        "basis": _dc_counters.BASIS,
+        "forecast_dc_factor": _dc_counters.FIRMWARE_FACTOR,
+        "daily": {m: {
+            "n": len(values),
+            **{name: round(fsum(abs(v[field]) for v in values) / len(values), 3) if values else None
+               for name, field in zip(("production_mae_wh", "candidate_mae_wh"), _BIAS_FIELDS, strict=True)},
+            **{name: round(fsum(v[field] for v in values) / len(values), 3) if values else None
+               for name, field in zip(("production_bias_wh", "candidate_bias_wh"), _BIAS_FIELDS, strict=True)},
+        } for m, values in errors.items()},
+        "recent_days": days if previous == _counter_report_identity(identity, bindings) else {},
+    }
 
 
 def public_day(raw, day):
@@ -185,22 +374,37 @@ def _valid_evidence(evidence, hour_count):
         return False
     for group in _GROUPS:
         stats = evidence[group]
-        if not isinstance(stats, dict) or stats.keys() != {"n", *_ERROR_FIELDS}:
-            return False
-        n = stats["n"]
         max_count, max_error = hour_count, _MAX_HOURLY_WH
         if group == "pair_hourly_10_14":
             max_error *= 2
         elif group == "pair_production_day":
             max_count, max_error = 1, 2 * hour_count * _MAX_HOURLY_WH
-        if type(n) is not int or not 0 <= n <= max_count or any(
-            type(stats[field]) not in (int, float) or not 0 <= stats[field] <= n * max_error
-            for field in _ERROR_FIELDS
-        ):
+        if not _valid_error_sums(stats, max_count, max_error):
             return False
     return evidence["M4"]["n"] == evidence["M8"]["n"] > 0 and (
         evidence["pair_hourly_10_14"]["n"] <= evidence["M4"]["n"]
     )
+
+
+def _valid_error_sums(stats, max_count, max_error):
+    if not isinstance(stats, dict) or stats.keys() != {"n", *_ERROR_FIELDS}:
+        return False
+    n = stats["n"]
+    return type(n) is int and 0 <= n <= max_count and all(
+        type(stats[field]) in (int, float) and 0 <= stats[field] <= n * max_error
+        for field in _ERROR_FIELDS
+    )
+
+
+def _valid_weather_evidence(weather, hour_count):
+    if not isinstance(weather, dict) or not weather.keys() <= set(CLOUD_CLASSES):
+        return False
+    return all(
+        isinstance(group, dict) and group.keys() == set(_MODULES)
+        and all(_valid_error_sums(group[m], hour_count, _MAX_HOURLY_WH) for m in _MODULES)
+        and group["M4"]["n"] == group["M8"]["n"] > 0
+        for group in weather.values()
+    ) and sum(group["M4"]["n"] for group in weather.values()) <= hour_count
 
 
 def _errors(evidence, group):
@@ -217,6 +421,7 @@ def summary(coord):
     if not getattr(coord, "_scoreboard_enabled", False) or not hasattr(store, "issued_dates"):
         return None
     dates, paired, scores = [], [], []
+    by_weather = {label: [] for label in CLOUD_CLASSES}
     identity = None
     try:
         dates_in_store = store.issued_dates()
@@ -238,6 +443,10 @@ def summary(coord):
                 continue
             paired.append(iso)
             scores.append(evidence)
+            weather = trial.get("weather_evidence")
+            if _valid_weather_evidence(weather, evidence["M4"]["n"]):
+                for label, group in weather.items():
+                    by_weather[label].append(group)
         except (KeyError, TypeError, ValueError, AttributeError, OverflowError):
             continue
     if not dates:
@@ -245,5 +454,7 @@ def summary(coord):
     return {"model": _MODEL, "basis": "DC", "archived_days": len(dates),
             "latest_archive": max(dates), "paired_days": len(paired),
             "latest_paired_date": max(paired, default=None), "hourly": {m: _errors(scores, m) for m in _MODULES},
+            "hourly_by_weather": {label: {m: _errors(groups, m) for m in _MODULES}
+                                  for label, groups in by_weather.items()},
             "pair_hourly_10_14": _errors(scores, "pair_hourly_10_14"),
             "pair_production_day": _errors(scores, "pair_production_day")}

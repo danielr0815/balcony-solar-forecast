@@ -191,6 +191,70 @@ async def test_ac_evidence_precedes_publication_without_any_dc_readings(monkeypa
     assert not coord._scoreboard_state.ac_days
 
 
+@pytest.mark.parametrize(("night_hours", "expected_actual"), [
+    ((2.45, -0.75), 151.7),
+    ((2.0, 1.0), 153.0),
+    ((2.0, 1.01), None),
+    ((3.01, -2.0), None),
+])
+async def test_ac_preissue_night_noise_does_not_change_net_energy(monkeypatch, night_hours, expected_actual):
+    day = date(2026, 12, 16)
+    coord, start, snap = _setup(monkeypatch, day, 24)
+    stamp = start + timedelta(hours=1, minutes=16)
+    coord._store.record_issued(day.isoformat(), replace(snap, issued_at=stamp.isoformat()).to_dict())
+    readings = {
+        **snap.corrected_ac_hourly_wh,
+        start.isoformat(): night_hours[0],
+        (start + timedelta(hours=1)).isoformat(): night_hours[1],
+    }
+
+    async def ac_read(_):
+        return readings
+
+    coord._async_read_ac_actuals = ac_read
+    assert await _ac_score.assess_ac_day(coord, day) == (coord._inverter_cal_source(), readings)
+    score = coord._scoreboard_state.ac_days.get(day.isoformat())
+    if expected_actual is None:
+        assert score is None
+    else:
+        assert score.measured_wh == pytest.approx(expected_actual)
+        assert score.forecast_wh == 150
+
+
+async def test_ac_small_positive_preissue_energy_at_daylight_is_production(monkeypatch):
+    day = date(2026, 6, 21)
+    coord, start, snap = _setup(monkeypatch, day, 24)
+    # Tromsø at the solstice has midnight sun, even before a nominal night issue.
+    coord._site = replace(coord._site, latitude=69.65, longitude=18.96)
+    stamp = start + timedelta(hours=1, minutes=16)
+    coord._store.record_issued(day.isoformat(), replace(snap, issued_at=stamp.isoformat()).to_dict())
+
+    async def ac_read(_):
+        return {**snap.corrected_ac_hourly_wh, start.isoformat(): 0.1}
+
+    coord._async_read_ac_actuals = ac_read
+    await _ac_score.assess_ac_day(coord, day)
+    assert not coord._scoreboard_state.ac_days
+
+
+@pytest.mark.parametrize("reason", ["late", "forecast", "dc"])
+async def test_ac_noise_exception_keeps_publication_and_forecast_checks(monkeypatch, reason):
+    day = date(2026, 12, 16)
+    coord, start, snap = _setup(monkeypatch, day, 24)
+    stamp = start + (timedelta(hours=6, minutes=1) if reason == "late" else timedelta(hours=1))
+    if reason == "forecast":
+        snap = replace(snap, corrected_ac_hourly_wh={**snap.corrected_ac_hourly_wh, start.isoformat(): 0.1})
+    elif reason == "dc":
+        coord._store.hourly_actuals[day.isoformat()] = {"M1": {start.isoformat(): 0.1}}
+    coord._store.record_issued(day.isoformat(), replace(snap, issued_at=stamp.isoformat()).to_dict())
+
+    async def forbidden(_):
+        pytest.fail("A failed publication check precedes the AC meter read")
+
+    coord._async_read_ac_actuals = forbidden
+    assert await _ac_score.assess_ac_day(coord, day) is None
+
+
 async def test_retained_dc_score_does_not_block_ac_or_mix_local_dates(monkeypatch):
     from custom_components.balcony_solar_forecast.core.types import DayScore
 

@@ -9,7 +9,7 @@ from typing import Any
 from homeassistant.core import callback
 from homeassistant.helpers.event import async_track_time_change
 
-from .core import bias, solpos
+from .core import bias, plane_physics, solpos
 from .core.measurement_quality import dc_power
 from .core.panel_weather import (
     PanelFrame,
@@ -17,6 +17,22 @@ from .core.panel_weather import (
     PanelWeatherMonitor,
     WeatherEvidence,
 )
+
+
+def _generation(coord, result, captured):
+    """Fast-only refreshes do not change the slow × theta weather reference."""
+    source = getattr(coord, "_result_provenance", None)
+    if (captured is None or captured[0] is not result or source is None
+            or source[0] is not result or not source[1].get("weather_sha256")):
+        return str(id(result))
+    # Process-local comparison only. Avoid hashing the transient scalar or
+    # learner bookkeeping, which can change on every minute refresh.
+    return str(hash((
+        source[1]["weather_sha256"], tuple(result.slot_starts),
+        tuple(captured[1].get(t, 1.0) for t in result.slot_starts),
+        tuple((p.name, tuple(p.slow_watts or p.raw_watts or p.watts))
+              for p in result.plane_results),
+    )))
 
 
 class PanelWeatherObserver:
@@ -73,7 +89,11 @@ class PanelWeatherObserver:
         weight = max(0.0, min(1.0, (now - centers[left]).total_seconds() / span)) if span else 0.0
         reference = {name: watts + weight * (after.get(name, watts) - watts)
                      for name, watts in before.items()}
-        sun_az, sun_el = solpos.sun_position(now, coord._site.latitude, coord._site.longitude)
+        # A moving horizon edge resembles a weather ramp in the panel residuals.
+        neighbors = [now + timedelta(minutes=m) for m in (-5, 0, 5)]
+        positions = [(*solpos.sun_position(t, coord._site.latitude, coord._site.longitude),
+                      t.timetuple().tm_yday) for t in neighbors]
+        sun_az, sun_el, _ = positions[1]
         group_by_name = {name: group for group in coord._site.groups for name in group.plane_names}
         readings: dict[str, float] = {}
         states: dict[str, Any] = {}
@@ -105,11 +125,13 @@ class PanelWeatherObserver:
             incoming = (math.sin(beta) * math.cos(elevation) * math.cos(math.radians(sun_az-plane.azimuth_deg))
                         + math.cos(beta) * math.sin(elevation))
             state = states[plane.name]
+            transmission = [plane_physics.static_beam_tau(plane, *position) for position in positions]
+            stable = max(transmission) - min(transmission) < .1
             panels.append(PanelObservation(
                 plane.actual_entity or plane.name, group.name if group else plane.name,
                 "configured", state.last_reported,
                 readings[plane.name], reference.get(plane.name, 0.0), clipped,
-                group is not None and sun_el >= 10 and incoming >= .15,
+                stable and group is not None and sun_el >= 10 and incoming >= .15,
                 azimuth_deg=plane.azimuth_deg, tilt_deg=plane.tilt_deg,
             ))
         weather_class = "unknown"
@@ -124,4 +146,4 @@ class PanelWeatherObserver:
                                                     visibility_m=slot.visibility_m, month=now.month,
                                                     ghi=slot.ghi, elevation_deg=sun_el)
         self._evidence = self._monitor.observe(
-            PanelFrame(now, now, str(id(result)), tuple(panels), weather_class), now=now)
+            PanelFrame(now, now, _generation(coord, result, captured), tuple(panels), weather_class), now=now)
