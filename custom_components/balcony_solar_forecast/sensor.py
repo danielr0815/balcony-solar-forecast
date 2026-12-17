@@ -283,6 +283,7 @@ async def async_setup_entry(
     ac_source = _measured_ac_source(coordinator)
     if ac_source:
         entities.append(MeasuredAcPowerSensor(coordinator, ac_source))
+        entities.append(DayProjectionSensor(coordinator, "day_projection_ac"))
 
     async_add_entities(entities)
     # NOTE: the get_forecast service is registered in async_setup (see
@@ -600,6 +601,22 @@ class MeasuredDcTotalSensor(BalconyForecastEntity, SensorEntity):
             "channels_reporting": self._reporting,
             "channels_rejected": len(getattr(self, "_rejected_sources", [])),
         }
+
+
+class DayProjectionSensor(BalconyForecastEntity, SensorEntity):
+    """Expected net AC energy at local midnight, including production so far."""
+
+    _attr_device_class = SensorDeviceClass.ENERGY
+    _attr_native_unit_of_measurement = UnitOfEnergy.KILO_WATT_HOUR
+
+    @property
+    def native_value(self) -> float | None:
+        return ((self.coordinator.data or {}).get(self._key) or {}).get("expected_kwh")
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        values = (self.coordinator.data or {}).get(self._key) or {}
+        return {key: value for key, value in values.items() if key != "expected_kwh"}
 
 
 class MeasuredAcPowerSensor(BalconyForecastEntity, SensorEntity):

@@ -931,3 +931,19 @@ def test_get_issued_forecast_unsupported_coordinator_raises():
     hass = _FakeHass({"e1": _Bare()})
     with pytest.raises(ServiceValidationError):
         svc._handle_get_issued_forecast(hass, _Call({"date": "2026-06-21"}))
+
+
+def test_issued_history_is_opt_in_and_does_not_need_plane_curves():
+    iso = "2026-06-21"
+    point = {"issued_at": iso + "T11:00:00+00:00", "power_now_w": 320, "power_now_w_ac": 300,
+             "energy_today_kwh": 2.0, "energy_today_kwh_ac": 1.8, "intraday_scalar": 1.1}
+    raw = {**_issued_snapshot().to_dict(), "issue_time_zone": "UTC", "issued_at": iso + "T01:00:00+00:00",
+           "archived_at": iso + "T01:30:00+00:00",
+           "intraday_history": {"time_zone": "UTC", "points": [{**point, "private": "excluded"}]}}
+    hass = _FakeHass({"e1": _IssuedCoordinator({iso: raw})})
+    def result(**options):
+        request = svc.GET_ISSUED_FORECAST_SCHEMA({"date": iso, **options})
+        return svc._handle_get_issued_forecast(hass, _Call(request))["result"]
+    assert "intraday_history" not in result()
+    assert result(include_history=True)["intraday_history"] == [point]
+    assert "per_plane" not in result(include_history=True)

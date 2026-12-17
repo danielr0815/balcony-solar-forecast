@@ -118,3 +118,36 @@ def test_adjacent_azimuth_bins_are_not_independent_weather_evidence(monkeypatch)
     monkeypatch.setattr(_panel_weather.solpos,'sun_position',lambda *args:(22.5,45))
     monitor.sample(at)
     assert monitor.summary()['reason']=='insufficient_diversity'
+
+
+def test_moving_shadow_edge_removes_one_orientation(monkeypatch):
+    monitor, coord, states, at = observer()
+    monkeypatch.setattr(_panel_weather.solpos, 'sun_position',
+                        lambda time, *_: (180 if time <= at else 181, 50))
+    monkeypatch.setattr(_panel_weather.plane_physics, 'static_beam_tau',
+                        lambda plane, az, *_: 0 if plane.name == "2" and az > 180 else 1)
+    monitor.sample(at)
+    assert monitor.summary()["reason"] == "insufficient_diversity"
+
+
+def test_fog_survives_minute_refresh_of_same_reference(monkeypatch):
+    monitor, coord, states, at = observer()
+    slot = SimpleNamespace(start=at, cloud_low=100, cloud_mid=0, cloud_high=0,
+                           visibility_m=200, ghi=100)
+    weather = SimpleNamespace(slots=(slot,))
+    monkeypatch.setattr(_panel_weather.bias, 'classify_cloud', lambda **kwargs: 'fog')
+    monkeypatch.setattr(_panel_weather.solpos, 'sun_position', lambda *args: (135, 45))
+    for minute in range(12):
+        now = at + timedelta(minutes=minute)
+        for state in states.values():
+            state.last_reported = now
+            state.state = '55'
+        starts = coord._last_result.slot_starts
+        planes = [SimpleNamespace(name=p.name, slow_watts=[100]*len(starts))
+                  for p in coord._site.planes]
+        result = SimpleNamespace(slot_starts=starts, plane_results=planes)
+        coord._last_result = result
+        coord._result_reference_context = (result, {}, weather)
+        coord._result_provenance = (result, {"weather_sha256": "a" if minute < 11 else "b"})
+        monitor.sample(now)
+        assert monitor.summary()["fog_likely"] == (minute == 10)

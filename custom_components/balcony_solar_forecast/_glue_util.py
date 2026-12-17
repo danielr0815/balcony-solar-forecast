@@ -76,6 +76,14 @@ def _usable_power(
     return value
 
 
+def _parse_aware_issue_stamp(value: str | None) -> datetime | None:
+    try:
+        stamp = dt_util.parse_datetime(value or "")
+        return dt_util.as_utc(stamp) if stamp is not None and stamp.tzinfo is not None else None
+    except (OverflowError, ValueError):
+        return None
+
+
 def _iso(dt: datetime) -> str:
     return dt_util.as_utc(dt).isoformat()
 

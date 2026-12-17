@@ -13,6 +13,9 @@
       "power_production_now": {
         "name": "Momentanleistung"
       },
+      "day_projection_ac": {
+        "name": "Erwarteter Tagesertrag inkl. Messung (AC)"
+      },
       "energy_production_today_dc": {
         "name": "Energieertrag heute (DC)"
       },
@@ -311,6 +314,10 @@
         "date": {
           "name": "Datum",
           "description": "Das lokale Datum, dessen ausgegebene Prognose geliefert werden soll, im ISO-Format JJJJ-MM-TT."
+        },
+        "include_history": {
+          "name": "Prognoseverlauf einschließen",
+          "description": "Archivierte Änderungen der DC- und AC-Prognose am gewählten Tag zurückgeben."
         },
         "include_planes": {
           "name": "Kurven je Modul einbeziehen",

@@ -25,7 +25,7 @@ from typing import Any
 from homeassistant.util import dt as dt_util
 
 from ._actuals import _daylight_hour_keys_in_local_day, _next_utc_hour_boundary
-from ._glue_util import _filter_hourly_to_local_day
+from ._glue_util import _filter_hourly_to_local_day, _parse_aware_issue_stamp
 from ._nightly import (
     actuals_match_metering,
     daylight_weather_gaps,
@@ -285,14 +285,6 @@ def discard_scoreboard_day(coord, iso: str) -> None:
         del days[iso]
         state = replace(state, days=days)
     record_scoreboard_check(coord, iso, Exclusion.LATE_ISSUE, state=state)
-
-
-def _parse_aware_issue_stamp(value: str | None) -> datetime | None:
-    try:
-        stamp = dt_util.parse_datetime(value or "")
-        return dt_util.as_utc(stamp) if stamp is not None and stamp.tzinfo is not None else None
-    except (OverflowError, ValueError):
-        return None
 
 
 def _effective_issue_time(snap: IssuedSnapshot) -> datetime | None:

@@ -48,6 +48,10 @@ class WeatherEvidence:
     common_ramp: float | None = None
     forecast_class: str = "unknown"
 
+    # Multiple panels can corroborate attenuation, never visibility itself.
+    fog_likely: bool = False
+    persistent_damping: bool = False
+
     def to_dict(self) -> dict[str, object]:
         return {name: getattr(self, name) for name in self.__dataclass_fields__}
 
@@ -91,11 +95,13 @@ class PanelWeatherMonitor:
     """Minute frames, at most 31; a restart/model change needs fresh history."""
     def __init__(self) -> None:
         self._frames: deque[tuple[datetime, dict[str, float]]] = deque(maxlen=31)
+        self._damping_start: datetime | None = None
         self._generation: str | None = None
         self._cohort: tuple | None = None
 
     def observe(self, frame: PanelFrame, *, now: datetime) -> WeatherEvidence:
         def unknown(reason: str) -> WeatherEvidence:
+            self._damping_start = None
             return WeatherEvidence("unknown", reason, forecast_class=frame.forecast_class)
         if any(t.tzinfo is None for t in (frame.end, frame.available_at, now)):
             return unknown("invalid_time")
@@ -106,6 +112,7 @@ class PanelWeatherMonitor:
         if self._generation != frame.generation:
             self._generation = frame.generation
             self._frames.clear()
+            self._damping_start = None
             self._cohort = None
         if self._frames and frame.end <= self._frames[-1][0]:
             return unknown("repeated_frame")
@@ -133,6 +140,7 @@ class PanelWeatherMonitor:
         signature = tuple(sorted((p.source,p.group,p.orientation,p.azimuth_deg,p.tilt_deg) for p in usable))
         if signature != self._cohort:
             self._frames.clear()
+            self._damping_start = None
             self._cohort = signature
         groups = {p.group for p in usable}
         orientations = {p.orientation for p in usable}
@@ -149,6 +157,15 @@ class PanelWeatherMonitor:
         previous = next((values for end, values in reversed(self._frames)
                          if 240 <= (frame.end - end).total_seconds() <= 360
                          and set(values) == groups), None)
+        # A local shadow, short cloud edge or stale sample must not establish
+        # persistent fog. Require uninterrupted corroboration across groups.
+        damped = all(.05 < r < .8 for r in ratios.values())
+        if not damped or not self._frames or (frame.end - self._frames[-1][0]).total_seconds() > 90:
+            self._damping_start = None
+        if damped:
+            self._damping_start = self._damping_start or frame.end
+        persistent = (self._damping_start is not None
+                      and (frame.end - self._damping_start).total_seconds() >= 600)
         self._frames.append((frame.end, ratios))
         common_ramp: float | None = None
         state, reason = "steady", "no_common_change"
@@ -162,8 +179,13 @@ class PanelWeatherMonitor:
         residual = median(list(ratios.values()))
         if state == "steady" and all(r < .8 for r in ratios.values()):
             state, reason = "common_damping", "cloud_or_reference_error_or_curtailment"
+        if common_ramp is not None and common_ramp > 0:
+            self._damping_start = None
+            persistent = False
         return WeatherEvidence(state, reason, len(usable), len(groups), len(orientations),
-                               residual, common_ramp, frame.forecast_class)
+                               residual, common_ramp, frame.forecast_class,
+                               fog_likely=persistent and frame.forecast_class == "fog",
+                               persistent_damping=persistent)
 
 
 def without_target(frame: PanelFrame, source: str, *, whole_group: bool = True) -> PanelFrame:

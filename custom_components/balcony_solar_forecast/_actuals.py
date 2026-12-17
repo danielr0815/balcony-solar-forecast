@@ -42,6 +42,32 @@ from .core.measurement_quality import (
 _LOGGER = logging.getLogger(__name__)
 
 
+def power_statistics(hass, start: datetime, end: datetime, entities: set[str]) -> dict:
+    """Read verified power statistics in watts from the Recorder executor."""
+    from homeassistant.components.recorder.statistics import (
+        get_metadata,
+        statistics_during_period,
+    )
+    from homeassistant.util.unit_conversion import PowerConverter
+
+    if not entities:
+        return {}
+    metadata = get_metadata(hass, statistic_ids=entities, statistic_type="mean")
+    # Recorder's requested unit only affects a matching converter. Other
+    # series (e.g. temperature) otherwise come back in their original unit.
+    power_ids = {
+        entity for entity, (_, meta) in metadata.items()
+        if entity in entities
+        and meta.get("unit_class") in (None, PowerConverter.UNIT_CLASS)
+        and meta.get("unit_of_measurement") in PowerConverter.VALID_UNITS
+    }
+    if not power_ids:
+        return {}
+    return statistics_during_period(
+        hass, start, end, power_ids, "5minute", {"power": "W"}, {"min", "mean", "max"},
+    )
+
+
 async def async_read_actuals(
     coord, day: date
 ) -> tuple[dict[str, float], dict[str, dict[str, float]]]:

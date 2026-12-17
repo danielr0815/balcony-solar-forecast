@@ -102,7 +102,10 @@ async def async_get_config_entry_diagnostics(
     diagnostics["scoreboard"] = async_redact_data(
         _scoreboard_summary(coordinator, scoreboard_data), TO_REDACT
     )
-    from ._shadow_trial import summary
+    from ._shadow_trial import daily_summary, summary
+
+    if counters := daily_summary(coordinator):
+        diagnostics["inverter_counter_comparison"] = counters
 
     if trial := summary(coordinator):
         diagnostics["shadow_trial"] = trial

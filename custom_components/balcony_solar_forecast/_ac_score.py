@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import logging
 from dataclasses import replace
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from math import isfinite
 
 from ._nightly import _local_day_hour_keys, has_fractional_utc_day_boundary
@@ -13,9 +13,32 @@ from ._scoreboard_glue import (
     issued_after_cutoff,
     save_scoreboard_state,
 )
+from .core.solpos import sun_position
 from .core.types import AcDayScore, IssuedSnapshot
 
 _LOGGER = logging.getLogger(__name__)
+
+# A small signed-meter offset can integrate to a few Wh in deep darkness.
+# This budget is for the entire pre-issue period, regardless of its length.
+_PREISSUE_NOISE_MAX_WH = 3.0
+_DARK_SAMPLE_MAX_ELEVATION_DEG = -7.0
+
+
+def _preissue_production(coord, measured: dict[str, float], stamp: datetime) -> bool:
+    positive = [(datetime.fromisoformat(hour), wh) for hour, wh in measured.items() if wh > 0]
+    preissue = [(hour, wh) for hour, wh in positive if hour < stamp]
+    if sum(wh for _, wh in preissue) > _PREISSUE_NOISE_MAX_WH:
+        return True
+    site = coord._site
+    # Check the whole UTC hour, including a possible dawn after issue. The
+    # one-degree margin below civil twilight covers solar motion within each
+    # five-minute interval around its midpoint.
+    return not all(
+        sun_position(hour + timedelta(seconds=minute * 60 + 150), site.latitude, site.longitude)[1]
+        <= _DARK_SAMPLE_MAX_ELEVATION_DEG
+        for hour, _ in preissue
+        for minute in range(0, 60, 5)
+    )
 
 
 def _forecast(coord, day: date, source: str) -> tuple[float, datetime] | None:
@@ -76,7 +99,7 @@ async def assess_ac_day(coord, day: date) -> tuple[str, dict[str, float]] | None
     # Recheck the archive and take the latest ring after the Recorder await.
     if (measured and measured.keys() == _local_day_hour_keys(day)
             and _forecast(coord, day, source) == publication
-            and not any(wh > 0 and datetime.fromisoformat(h) < stamp for h, wh in measured.items())):
+            and not _preissue_production(coord, measured, stamp)):
         actual = sum(measured.values())
         if isfinite(actual) and actual >= 0:
             state = coord._scoreboard_state

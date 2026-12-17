@@ -132,6 +132,7 @@ ATTR_SNAPSHOTS_BACK = "snapshots_back"
 ATTR_DASHBOARD = "dashboard"
 ATTR_OVERWRITE = "overwrite"
 ATTR_INCLUDE_PLANES = "include_planes"
+ATTR_INCLUDE_HISTORY = "include_history"
 ATTR_INCLUDE_CAPTURE_METADATA = "include_capture_metadata"
 ATTR_MAX_DIFF = "max_diff"
 ATTR_MIN_COMMON_BINS = "min_common_bins"
@@ -193,6 +194,7 @@ GET_ISSUED_FORECAST_SCHEMA = vol.Schema(
         # required (there is no meaningful default — the card always names a day).
         vol.Required(ATTR_DATE): str,
         vol.Optional(ATTR_INCLUDE_PLANES, default=False): bool,
+        vol.Optional(ATTR_INCLUDE_HISTORY, default=False): bool,
     }
 )
 
@@ -1077,6 +1079,11 @@ def _handle_get_issued_forecast(
         for k in corrected
         if k in raw and raw[k] > 0.0
     }
+    history = []
+    if call.data.get(ATTR_INCLUDE_HISTORY, False) and not legacy:
+        from . import _forecast_history
+
+        history = _forecast_history.public(stored, day)
     include_planes = call.data.get(ATTR_INCLUDE_PLANES, False)
     planes = {}
     trial = None
@@ -1118,6 +1125,7 @@ def _handle_get_issued_forecast(
                 hour: cloud for hour, cloud in snap.cloud_class_by_hour.items() if usable(hour)
             },
             "applied_factor_by_hour": applied_factor,
+            **({"intraday_history": history} if history else {}),
             **({"per_plane": planes} if include_planes else {}),
             **({"shadow_trial": trial} if trial is not None else {}),
         }

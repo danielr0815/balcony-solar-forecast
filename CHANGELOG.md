@@ -13,6 +13,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.34.0] - 2026-12-17
+
+### Added
+
+- Compare M4/M8 forecasts by weather class and separately against verified
+  Hoymiles port counters on the firmware's estimated AC basis.
+- Archive intraday forecast revisions and expose them via `include_history`.
+- Report sustained local attenuation and flag possible fog. Project the
+  AC day total from measured energy and the remaining forecast.
+
+### Fixed
+
+- Allow up to 3 Wh of cumulative positive pre-issue AC meter noise in
+  hours with the sun safely below civil twilight while preserving the
+  original net energy.
+
 ## [0.33.0] - 2026-12-12
 
 ### Added

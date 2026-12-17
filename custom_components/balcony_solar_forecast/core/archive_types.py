@@ -140,6 +140,8 @@ class IssuedSnapshot:
     snow_hours: tuple[str, ...] = ()
     # Private hash of the AC meter identity, polarity and time zone at publication.
     ac_meter_source: str | None = None
+    # Intraday revisions must cover the same local day as the original issue.
+    issue_time_zone: str | None = None
 
     def weather_hour_usable(self, hour: str) -> bool:
         return (
@@ -221,6 +223,7 @@ class IssuedSnapshot:
             ),
             computed_at=d.get("computed_at") if isinstance(d.get("computed_at"), str) else None,
             ac_meter_source=d.get("ac_meter_source") if isinstance(d.get("ac_meter_source"), str) else None,
+            issue_time_zone=d.get("issue_time_zone") if isinstance(d.get("issue_time_zone"), str) else None,
             archived_at=d.get("archived_at") if isinstance(d.get("archived_at"), str) else None,
             provenance=bounded_provenance(d.get("provenance")),
             bands=bands,
@@ -281,6 +284,8 @@ class IssuedSnapshot:
             out["corrected_ac_hourly_wh"] = dict(self.corrected_ac_hourly_wh)
         if self.computed_at is not None:
             out["computed_at"] = self.computed_at
+        if self.issue_time_zone is not None:
+            out["issue_time_zone"] = self.issue_time_zone
         if self.archived_at is not None:
             out["archived_at"] = self.archived_at
         if self.provenance is not None:
