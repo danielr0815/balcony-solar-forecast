@@ -127,6 +127,10 @@
     }
   },
   "issues": {
+    "measurement_bindings": {
+      "title": "Measurement sources have conflicting assignments",
+      "description": "Reconfigure the site so each DC port belongs to one module and the AC meter uses a separate source. Affected sources are {entities}. Learning and scoring with affected data pause until the assignments are corrected. Forecasts continue."
+    },
     "fast_learner_auto_disabled": {
       "title": "Fast learner auto-disabled",
       "description": "The fast (intraday) learner lost to pure physics for seven days in a row and was automatically disabled to protect the forecast. To re-enable it, toggle \"Fast learner (intraday correction)\" off and then on again in the integration options."
@@ -136,12 +140,12 @@
       "description": "The shademap (slow) learner lost to pure physics for seven days in a row and was automatically disabled to protect the forecast. To re-enable it, toggle \"Shademap learner (per-channel shade map)\" off and then on again in the integration options."
     },
     "config_changed_bias_reseed": {
-      "title": "Day-ahead bias re-seeded after config change",
-      "description": "A forecast-relevant setting changed (a plane's azimuth/tilt/peak power/efficiency/Ross coefficient/horizon, the site albedo, or an inverter AC limit), so the day-ahead bias cells were re-opened to re-learn against the new geometry. For the fastest reset, re-run the offline backfill bootstrap or call the \"Reset day-ahead bias\" service. Dismiss this issue once done."
+      "title": "Forecast factors are adapting",
+      "description": "Site settings or weather classification changed. The previous correction factors are retained as starting values. New measurements will update them and rebuild the forecast intervals. You can dismiss this notice."
     },
     "actual_entity_missing": {
       "title": "Measurement channels do not exist — nothing can be learned",
-      "description": "{count} of {configured} configured measurement channels point at entities that do not exist in this Home Assistant: {channels}.\n\nNightly training discards the whole day as soon as one channel is unusable, so the forecast will never learn from your plant until this is fixed.\n\nOpen the integration, choose \"Reconfigure\" and enter your own inverter sensors for these planes (or remove the plane). The shipped default site is a reference example and carries another installation's sensor ids."
+      "description": "Home Assistant is missing {count} of the {configured} configured measurement sources ({channels}). The nightly run skips the day when readings are unusable. Open the integration and choose Reconfigure. Correct the sensor ID or clear the field for a module without measurements."
     },
     "learning_stalled_dead_channel": {
       "title": "Nothing learned for {days} days — a channel reports nothing",
@@ -177,7 +181,7 @@
     },
     "import_bootstrap": {
       "name": "Import learner bootstrap",
-      "description": "Ingest a bootstrap JSON produced offline by the backfill script to pre-seed the day-ahead bias and shademap learner states. The payload is validated and clamped; an unknown schema version is rejected.",
+      "description": "For HA administrators. The dry run shows the target, available dates, and before and after counts for each learner. Applying the import saves a rollback point and replaces each eligible learner in full. Suitable analysis weather can replace the shademap. Day-ahead bias and quantiles keep their current values unless eligible for replacement. An omitted quantile section preserves the existing quantiles.",
       "fields": {
         "entry_id": {
           "name": "Config entry",
@@ -190,12 +194,20 @@
         "path": {
           "name": "Bootstrap file path",
           "description": "Absolute path to a bootstrap JSON file inside an allowed directory (e.g. /config). Provide this or the payload, not both."
+        },
+        "dry_run": {
+          "name": "Preview import",
+          "description": "Validate and show planned replacements without changing the learners."
+        },
+        "allow_unverified_training": {
+          "name": "Allow unverified training",
+          "description": "Allow a legacy file with unknown provenance to replace day-ahead bias and any included quantiles. Known weather analysis can still replace only the shademap."
         }
       }
     },
     "run_bootstrap": {
       "name": "Re-bootstrap learners (in-process)",
-      "description": "Rebuild the day-ahead bias, shademap and quantile learner states from your measured history in-process, with no token and using this install's live config (no offline backfill script). Safe by default: dry_run is ON, so the first call only reports a summary; run again with dry_run off to import (a rollback snapshot is taken). Takes a few minutes; a second concurrent call is rejected.",
+      "description": "For HA administrators. Reconstruct learners using recorded measurements and the current site configuration. The default dry run shows the target, available dates, and which states would be replaced or preserved. Turning off dry run imports the eligible learner states and saves a rollback point. Suitable weather analysis can train only the shademap.",
       "fields": {
         "entry_id": {
           "name": "Config entry",
@@ -227,7 +239,7 @@
     },
     "rollback_learners": {
       "name": "Roll back learner state",
-      "description": "Restore the day-ahead bias and shademap learner states from the nightly rollback ring. Enable switches and drift auto-disable flags stay untouched.",
+      "description": "For HA administrators. Restore day-ahead bias, shademap, quantiles, and their bootstrap provenance from the rollback ring.",
       "fields": {
         "entry_id": {
           "name": "Config entry",
@@ -241,7 +253,7 @@
     },
     "reset_day_ahead_bias": {
       "name": "Reset day-ahead bias",
-      "description": "Clear the learned day-ahead bias cells so the forecast returns to pure physics + shademap immediately, then re-learns each cell from scratch over the following nights. Does not touch the shademap, enable switches or the rollback ring.",
+      "description": "For HA administrators. Clear the learned day-ahead bias cells. The forecast immediately uses physics and the shademap while the cells learn again over the following nights.",
       "fields": {
         "entry_id": {
           "name": "Config entry",
@@ -330,7 +342,7 @@
     "step": {
       "user": {
         "title": "Set up Balcony Solar Forecast",
-        "description": "Choose guided setup or edit the complete site configuration. New installations start with one unmetered panel under open sky at your HA location. Azimuth: north 0°, east 90°, south 180°, west 270°. Tilt: horizontal 0°, vertical 90°. Check your actual geometry and known obstructions.",
+        "description": "Choose guided setup or edit the complete site configuration. New installations start with one unmetered panel under open sky at your HA location. Azimuth: north 0°, east 90°, south 180°, west 270°. Tilt: horizontal 0°, vertical 90°. Check your actual geometry and known obstructions.\n\n{validation_path}",
         "data": {
           "name": "Name",
           "latitude": "Latitude",
@@ -363,7 +375,7 @@
       },
       "reconfigure": {
         "title": "Reconfigure Balcony Solar Forecast",
-        "description": "Edit the structural setup: location, update intervals and the full site configuration (planes, horizon tables, inverter groups). The runtime tunables — learner switches, quantile bands and comparison sensors — live in the options dialog (\"Configure\"). The name is immutable after setup. Azimuth: 0° = North, clockwise (90° = East, 180° = South). Tilt: degrees from horizontal (90° = vertical). Optional per plane: a \"shade_group\" — planes that share the same obstruction (building edge, tree line) learn one shared shade map when given the same group. A plane may also set a \"ross_coeff\" to override the mounting-dependent Ross cell-temperature coefficient (~0.02 free-standing to ~0.056 facade-parallel).",
+        "description": "Edit the structural setup: location, update intervals and the full site configuration (planes, horizon tables, inverter groups). The runtime tunables — learner switches, quantile bands and comparison sensors — live in the options dialog (\"Configure\"). The name is immutable after setup. Azimuth: 0° = North, clockwise (90° = East, 180° = South). Tilt: degrees from horizontal (90° = vertical). Optional per plane: a \"shade_group\" — planes that share the same obstruction (building edge, tree line) learn one shared shade map when given the same group. A plane may also set a \"ross_coeff\" to override the mounting-dependent Ross cell-temperature coefficient (~0.02 free-standing to ~0.056 facade-parallel).\n\n{validation_path}",
         "data": {
           "latitude": "Latitude",
           "longitude": "Longitude",
@@ -390,29 +402,49 @@
         "data": {
           "name": "Installation name",
           "latitude": "Latitude",
-          "longitude": "Longitude"
+          "longitude": "Longitude",
+          "ac_actual_entity": "Site AC power sensor (optional)",
+          "ac_actual_invert": "Reverse sign"
+        },
+        "data_description": {
+          "ac_actual_entity": "If available, choose a sensor in W or kW that measures the power behind all inverters.",
+          "ac_actual_invert": "Enable this if your meter reports, for example, −350 W for 350 W of solar production."
         }
       },
       "guided_panel": {
-        "title": "Add a panel",
-        "description": "One panel is one measured DC channel. A DC power sensor is optional; use W or kW, never an energy meter. Panels on the same inverter use the same group name and electrical limits. Start with open sky; known walls and trees can be entered in the advanced editor before saving.",
+        "title": "Module details",
+        "description": "Choose an inverter for the module. An optional DC power sensor in W or kW measures this module only. Use the advanced editor before saving to add known obstructions.\n\n{validation_path}",
         "data": {
-          "name": "Panel name",
+          "name": "Module name",
           "azimuth_deg": "Azimuth (north 0°, east 90°, south 180°, west 270°)",
           "tilt_deg": "Tilt (horizontal 0°, vertical 90°)",
-          "wp": "Rated panel power",
+          "wp": "Module rated power",
           "actual_entity": "DC power sensor (optional)",
-          "group_name": "Inverter group",
-          "ac_limit_w": "Group AC limit",
-          "inverter_efficiency": "Inverter efficiency",
-          "add_panel": "Add another panel"
+          "add_panel": "Enter another module",
+          "group": "Inverter"
         }
       },
       "guided_review": {
         "title": "Review installation",
-        "description": "Panels: {panels}\n\nInverters: {groups}\n\nThe forecast starts with open sky and cold learning. Select the advanced editor to add known obstructions or an AC meter. Otherwise submit to create the installation.",
+        "description": "**Modules**\n\n{panels}\n\n**Inverters**\n\n{groups}\n\n**AC measurement source:** {ac_source}\n\nYou can update the draft or create the site. The initial forecast assumes an open sky and learns from later readings.",
         "data": {
-          "advanced": "Open advanced editor before saving"
+          "action": "Action"
+        }
+      },
+      "guided_group": {
+        "title": "Set up inverter",
+        "description": "The limit and efficiency apply to all modules assigned to this inverter.\n\n{validation_path}",
+        "data": {
+          "name": "Inverter name",
+          "ac_limit_w": "AC power limit",
+          "inverter_efficiency": "Efficiency (0.96 equals 96%)"
+        }
+      },
+      "guided_choose": {
+        "title": "Select item",
+        "description": "Choose the item for the action you selected during review.",
+        "data": {
+          "name": "Name"
         }
       }
     },
@@ -420,6 +452,11 @@
       "name_required": "Please provide a name.",
       "site_not_object": "The site configuration must be an object.",
       "site_malformed": "The site configuration is invalid or incomplete.",
+      "site_unknown_key": "Remove or correct the unknown configuration key shown above.",
+      "invalid_sensor_id": "Enter a valid sensor entity ID, such as sensor.solar_power.",
+      "bad_albedo": "Ground albedo must be a number in the allowed range.",
+      "bad_beam_gain": "Beam gain must be a number in the allowed range.",
+      "bad_inverter_efficiency": "Inverter efficiency must be a number in the allowed range.",
       "duplicate_actual_entity": "Each module needs its own DC power source; one source cannot be counted twice.",
       "invalid_power_source": "Measurement sources must report power in W or kW with measurement state class, rather than energy in Wh/kWh.",
       "measurement_role_collision": "The same sensor cannot be both a DC module source and the site AC meter.",
@@ -450,9 +487,10 @@
       "too_many_planes": "At most 8 planes can be configured.",
       "too_many_shade_groups": "At most 8 distinct shade groups can be configured.",
       "too_many_horizon_points": "A plane's horizon table can hold at most 64 rows.",
-      "guided_group_conflict": "This inverter group already has different limits. Use its existing values or choose a different group name.",
+      "guided_group_conflict": "An inverter already uses this name.",
       "bad_display_name": "Display names must contain 1–100 characters without control characters.",
-      "duplicate_display_name": "Module display names must be unique."
+      "duplicate_display_name": "Module display names must be unique.",
+      "guided_selection_required": "Choose an item from the list."
     },
     "abort": {
       "already_configured": "An installation with this name already exists."
@@ -482,6 +520,11 @@
     "error": {
       "site_not_object": "The site configuration must be an object.",
       "site_malformed": "The site configuration is invalid or incomplete.",
+      "site_unknown_key": "Remove or correct the unknown configuration key shown above.",
+      "invalid_sensor_id": "Enter a valid sensor entity ID, such as sensor.solar_power.",
+      "bad_albedo": "Ground albedo must be a number in the allowed range.",
+      "bad_beam_gain": "Beam gain must be a number in the allowed range.",
+      "bad_inverter_efficiency": "Inverter efficiency must be a number in the allowed range.",
       "duplicate_actual_entity": "Each module needs its own DC power source; one source cannot be counted twice.",
       "invalid_power_source": "Measurement sources must report power in W or kW with measurement state class, rather than energy in Wh/kWh.",
       "measurement_role_collision": "The same sensor cannot be both a DC module source and the site AC meter.",
@@ -512,6 +555,23 @@
       "too_many_planes": "At most 8 planes can be configured.",
       "too_many_shade_groups": "At most 8 distinct shade groups can be configured.",
       "too_many_horizon_points": "A plane's horizon table can hold at most 64 rows."
+    }
+  },
+  "selector": {
+    "guided_group": {
+      "options": {
+        "0": "New inverter"
+      }
+    },
+    "guided_action": {
+      "options": {
+        "create": "Create site",
+        "add_panel": "Add module",
+        "edit_panel": "Edit module",
+        "remove_panel": "Remove module",
+        "edit_group": "Edit inverter",
+        "advanced": "Open advanced editor"
+      }
     }
   }
 }

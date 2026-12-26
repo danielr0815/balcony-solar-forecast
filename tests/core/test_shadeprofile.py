@@ -467,6 +467,13 @@ def test_sample_n_is_pooled_two_channel_sum_and_matches_helper():
     assert len(p[ATTR_SP_SAMPLE_N]) == n
     # At noon: pooled evidence is the exact sum of the two channels' bin n.
     assert p[ATTR_SP_SAMPLE_N][idx] == 12
+    own = _profile(plane, state)
+    for key in ("sample_n", "shade_horizon", "shaded_fraction", "mean_transmittance",
+                "learned_bins", "has_learned_data"):
+        assert p.get(f"{key}_individual") == own[key]
+    assert p["sample_n_individual"][idx] == 5
+    assert p["learned_bins_individual"] == 1
+    assert p["learned_bins"] == 2
     # Every sample equals the shared read-time pooling helper for the read pool.
     for az, el, sn in zip(
         p["azimuth"], p["sun_elevation"], p[ATTR_SP_SAMPLE_N], strict=True

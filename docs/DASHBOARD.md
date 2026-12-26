@@ -126,15 +126,26 @@ deliberately stays **built-in cards only** — a per-module `history-graph` in
 place of the power-history card and no custom cards — so it renders on a bare HA
 without the bundled frontend resources.
 
+Start on **Today** for the projected AC total. Check the measured share and
+estimated gaps before using the remaining energy. **History** compares
+production with the forecast, **Modules** shows shading and module detail,
+and **Diagnostics** helps explain missing inputs and learning progress.
+The power history resource also loads `custom:balcony-forecast-summary-card`.
+It reads only the states visible to the signed-in user and shows the projection,
+meter health or latest evaluation. Shared configuration contains no dynamic
+server-side templates for these readings.
+Your personal views stay as they are until you explicitly run the installer
+against a dashboard. Use an empty target to keep them separate.
+
 - **Skill scoreboard** (entities) — engine daily-kWh MAE and engine hourly MAE
   over the rolling window.
 - **Forecast vs. measured (AC / DC power)** (history-graph) pairs the forecast
   and measurement on one W scale. With a total-AC meter the card uses
   `power_production_now` and `measured_ac_power`. The DC pair uses
   `power_production_now_dc` and `measured_dc_power_total`, the live sum of the
-  configured per-module sensors. On a partially metered site the measurement
-  covers only those modules, while the forecast covers the whole site. If
-  neither pair is available, the card shows the AC forecast alone when available.
+  configured per-module sensors. The generated
+  DC comparison requires a meter on every panel. If
+  neither pair is available, the graph can show a single AC or DC forecast.
 - **DC model & inverter calibration (diagnostic)** (entities) — the model-internal
   **DC** forecast (`power_production_now_dc`, `energy_production_today_dc`), kept
   visible now that the main sensors report AC (the DC curve remains the
@@ -149,12 +160,12 @@ without the bundled frontend resources.
   the frozen issued `hourly_wh` curve, §18.4 — the served 15-min **AC** curve is
   available separately as the `wh_period_ac` attribute family, §14.4, but this
   card deliberately compares DC against DC); the title and the line's
-  provenance caption („Prognose (live)" vs. „Prognose (Stand 01:30)") spell the
+  provenance caption with the actual issue time when available spell the
   shared DC basis and the line's origin out so the overlay is never misread.
   Hovering (or touching) shows a crosshair with every module's Wh **and the
   total** for that hour (§4c). It replaces the old messy 8-line measured-power
-  history-graph. On a partial install where the measured-total sensor is absent it
-  falls back to that per-module `history-graph` so a measured view still renders.
+  history-graph. If the measured total is absent, the generator shows setup guidance.
+  It never writes private module names or individual meter IDs into the dashboard.
   > The generated dashboard has **no** per-module `statistics-graph`. The card
   > above already charts daily Wh per module from the same hourly `mean`
   > statistics of the same power sensors — stacked, with the forecast overlay
@@ -343,16 +354,14 @@ auto-discovered from the entry-scoped entity registry when not configured:
 | `sensor.balcony_solar_forecast_measured_dc_power_total` | the entry for permission-checked module discovery and measurement history. The card shows only channels the signed-in user can read |
 | `sensor.balcony_solar_forecast_energy_production_today` | the 15-min forecast `wh_period` attribute, aggregated to local hours for the dashed line |
 
-The bars come from the recorder's **hourly long-term statistics** (the mean DC
-power of each module sensor over the hour × 1 h = Wh), pulled directly via the
-`recorder/statistics_during_period` websocket command over the selected day's
-`[site midnight, next site midnight)` window in HA’s configured timezone — refetched on load, every 5 minutes, and when the
-local day rolls over (only while you are viewing **today**; a past day is static
-and never re-fetched). Modules therefore need `state_class` for LTS to exist
-(they do — LTS since 2024-07); until the recorder has written hourly statistics
-the card shows a *No hourly statistics yet* hint (a past day with no data shows
-*No statistics for this range*). If the forecast sensor is missing its `wh_period`
-attribute the bars still render, just without the dashed line.
+The bars use the hourly mean DC power in W multiplied by one hour.
+The `balcony_solar_forecast/measurement_history` command checks access
+to both the total and the individual sensors. It refreshes on load and
+every five minutes, even for past days and weeks. This refresh checks
+access again without changing the saved forecast. If you see only part
+of the site, the card omits the whole-site comparison. Missing hourly
+statistics can mean a new sensor has not recorded its first complete
+hour. Check its power unit, statistics support and permissions.
 
 **Day / week navigation.** A header `◀ [label] ▶` steps the selected day (label:
 *Today* / *Yesterday* / the local date), and ▶ is disabled once you are back at
@@ -361,20 +370,16 @@ day-bars of daily production per module (summed from plausibility-checked hourly
 mean statistics, mean W × 1 h per hour), the window ending at the selected day and stepping by
 seven days. The selection lives in the card only — it is never persisted.
 
-**Forecast line on past days.** For *today* the dashed line is the live `wh_period`
-curve, exactly as before. For a **past day** the card instead draws the forecast
-**as it was issued** for that day — read from the integration's 90-day issued ring
-via the read-only `get_issued_forecast` action (the frozen ~01:30 day-ahead stand,
-with no hindsight), so you can compare what was actually forecast against what the
-modules measured. A small right-aligned **provenance caption** above the plot
-says which curve you are looking at: *Forecast (live)* today vs *Forecast (as
-issued 01:30)* on past days. When no line can be drawn, the note under the plot
-is explicit: a day with no archived snapshot reads *No archived forecast for
-\<date\> — the archive fills with each nightly run.* (plus *archive since
-\<date\>* once the ring holds anything), while a **failed** lookup reads
-*Forecast lookup failed* — so an empty day is never mistaken for a stalled
-forecast. Navigating clears the previous day's line first; nothing stale lingers
-while the new day loads.
+**Reading an archived curve.** Today starts with the latest forecast.
+Use the day view's forecast selector to check the original overnight issue
+when the measurements cover the same site.
+Earlier days show the original output from `get_issued_forecast` in the
+90-day archive. The caption uses the actual issue time in the site timezone.
+The nightly job is scheduled around 01:30. Neither the schedule nor the
+card's refresh time tells you when the forecast was issued. A blank day
+before the first capture is expected. For newer gaps, check the last
+successful weather update and the nightly run in Diagnostics. A failed
+lookup can be retried after reconnecting.
 
 **Forecast in the week view.** Each day column carries a short **dashed forecast
 segment** at that day's forecast total: past days show the **issued** daily sum
@@ -443,8 +448,8 @@ cards; failed lookups can retry after reconnect.
 The Power History calendar uses HA's configured timezone even if the browser
 is abroad. Spring/autumn clock changes produce 23/25 distinct hourly buckets.
 Repeated autumn hours carry their UTC offset in the hover and detail table.
-Recorder failures have a separate error message; retained data shows its last
-successful update time. Navigating to another period clears previous bars.
+On error, old measurements disappear. A technical failure can retain the
+last successful time for the same access context. A change of user clears it. Navigating to another period clears previous bars.
 
 Both cards offer **Values as a table** below the chart, using native keyboard-
 accessible disclosure and table markup. Controls have associated labels and

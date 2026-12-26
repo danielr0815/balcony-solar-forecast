@@ -22,9 +22,10 @@ the CLI uses (byte-identical bootstrap dict), run in the executor because it is 
 multi-minute CPU job (~90 s desktop / 2-5 min in the HA container for 320 days).
 
 Safety: ``dry_run`` defaults TRUE — the first call only fetches, reconstructs and
-returns the summary WITHOUT touching the store; an explicit ``dry_run: false``
-runs the SAME ``coordinator.async_import_bootstrap`` path as ``import_bootstrap``
-(rollback snapshot, clamp, refresh). A per-coordinator lock serialises the run
+returns the validated replacement plan WITHOUT touching the store. Both modes
+use ``coordinator.async_import_bootstrap``; an explicit ``dry_run: false`` saves
+the replacement together with its rollback snapshot and refreshes the forecast.
+A per-coordinator lock serialises the run
 against the nightly training job and rejects a second concurrent ``run_bootstrap``
 with a clear ServiceValidationError.
 """
@@ -40,7 +41,8 @@ from homeassistant.exceptions import ServiceValidationError
 from homeassistant.helpers import aiohttp_client
 from homeassistant.util import dt as dt_util
 
-from ._actuals import _stat_row_hour_key
+from ._actuals import _stat_row_hour_key, power_statistics
+from ._meter_bindings import conflicting_meters, dc_bindings
 from .const import (
     BOOTSTRAP_DEFAULT_MAX_DAYS,
     BOOTSTRAP_KEY_BIAS,
@@ -48,9 +50,11 @@ from .const import (
     BOOTSTRAP_KEY_SHADEMAP,
     BOOTSTRAP_MAX_RANGE_DAYS,
     BOOTSTRAP_WEATHER_CHUNK_DAYS,
+    DOMAIN,
 )
 from .core import horizon
 from .core.bootstrap_build import (
+    BOOTSTRAP_TRAINING_PROVENANCE,
     accumulate_days,
     add_recorder_hour,
     build_bootstrap_json,
@@ -74,9 +78,12 @@ async def async_run_bootstrap(
 ) -> ServiceResponse:
     """Handle ``balcony_solar_forecast.run_bootstrap`` (SupportsResponse.ONLY)."""
     # Lazy import to avoid an import cycle at package load (_services imports us).
-    from ._services import _resolve_single_coordinator
+    from ._services import _bootstrap_target, _resolve_single_coordinator
 
-    coordinator = _resolve_single_coordinator(hass, call.data.get(ATTR_ENTRY_ID))
+    entry_id = call.data.get(ATTR_ENTRY_ID)
+    coordinator = _resolve_single_coordinator(hass, entry_id)
+    if entry_id is None:
+        entry_id = next(iter(hass.data[DOMAIN]))
     importer = getattr(coordinator, "async_import_bootstrap", None)
     if not callable(importer):
         raise ServiceValidationError(
@@ -89,7 +96,9 @@ async def async_run_bootstrap(
     dry_run = bool(call.data.get(ATTR_DRY_RUN, True))
 
     async with coordinator._operations.work(mutate=True, reject_busy=True):
-        return await _run_locked(hass, coordinator, importer, start, end, dry_run)
+        summary = await _run_locked(hass, coordinator, importer, start, end, dry_run)
+        summary["target"] = _bootstrap_target(coordinator, entry_id)
+        return summary
 
 
 async def _run_locked(
@@ -145,7 +154,6 @@ async def _run_locked(
     bootstrap = build_bootstrap_json(acc, site)
     summary = _summary(acc, bootstrap, start, end, as_issued)
 
-    imported = False
     if not dry_run:
         _LOGGER.info(
             "run_bootstrap: importing the rebuilt bootstrap (%d bias cells, "
@@ -154,17 +162,17 @@ async def _run_locked(
             summary["shademap_bins"],
             summary["quantile_bins"],
         )
-        try:
-            await importer(bootstrap)
-        except ValueError as err:
-            # A schema / site-signature mismatch (should not happen — we built it
-            # from the live site — but map it cleanly rather than as a traceback).
-            raise ServiceValidationError(
-                f"Bootstrap rejected on import: {err}"
-            ) from err
-        imported = True
-
-    summary["imported"] = imported
+    try:
+        result = await importer(bootstrap, dry_run=True) if dry_run else await importer(bootstrap)
+    except ValueError as err:
+        raise ServiceValidationError(f"Bootstrap rejected on import: {err}") from err
+    summary["imported"] = not dry_run
+    if isinstance(result, dict) and "replaced_learners" in result:
+        summary["import_plan"] = result
+        if not dry_run:
+            summary["replaced_learners"] = result["replaced_learners"]
+            summary["bootstrap_provenance"] = result["bootstrap_provenance"]
+            summary["imported"] = bool(result["replaced_learners"])
     summary["duration_s"] = round(time.monotonic() - t0, 1)
     if dry_run:
         summary["hint"] = (
@@ -173,7 +181,7 @@ async def _run_locked(
         )
     _LOGGER.info(
         "run_bootstrap done: %d/%d days used, imported=%s, %.1fs",
-        acc.days_used, acc.days_used + acc.days_skipped, imported,
+        acc.days_used, acc.days_used + acc.days_skipped, summary["imported"],
         summary["duration_s"],
     )
     return summary
@@ -256,11 +264,11 @@ async def _fetch_weather(
             )
             records.extend(chunk)
             all_as_issued = all_as_issued and chunk_issued
-    except Exception as err:  # noqa: BLE001 - map any provider failure cleanly
-        raise ServiceValidationError(
-            f"Open-Meteo weather fetch failed for {start}..{end}: {err}"
-        ) from err
-    return records, all_as_issued
+    except Exception:  # noqa: BLE001 - never expose location or provider content
+        pass
+    else:
+        return records, all_as_issued
+    raise ServiceValidationError("Open-Meteo weather fetch failed")
 
 
 def _date_windows(
@@ -291,9 +299,12 @@ async def _read_hourly_actuals(
     recorder is not set up. When requested, ``max_w_out`` receives an independent
     module/hour map of plausible recorder peaks for geometric training.
     """
-    entity_by_module = {
-        p.name: p.actual_entity for p in site.planes if p.actual_entity
-    }
+    if conflicts := conflicting_meters(site):
+        raise ServiceValidationError(
+            "Resolve conflicting measurement bindings before reading history: "
+            + ", ".join(sorted(conflicts))
+        )
+    entity_by_module = dc_bindings(site)
     stat_ids = set(entity_by_module.values())
     # UTC-day bounds (the core groups weather + filters actuals by UTC date).
     tz = dt_util.get_time_zone(hass.config.time_zone) or UTC
@@ -317,13 +328,14 @@ async def _read_hourly_actuals(
         ) from err
 
     def _read() -> dict[str, dict[str, float]]:
-        from homeassistant.components.recorder.statistics import (
-            statistics_during_period,
+        rejected: dict[str, str] = {}
+        stats = power_statistics(
+            hass, start_dt, end_dt, stat_ids, period="hour", fields={"mean", "max"},
+            signed=False, retain_invalid=True, rejected_out=rejected,
         )
-
-        stats = statistics_during_period(
-            hass, start_dt, end_dt, stat_ids, "hour", {"power": "W"}, {"mean", "max"}
-        )
+        if rejected:
+            reasons = ", ".join(f"{entity} ({reason})" for entity, reason in rejected.items())
+            raise ServiceValidationError(f"Unusable Recorder power statistics: {reasons}")
         return _reduce_stats(stats, entity_by_module, max_w_out=max_w_out)
 
     return await instance.async_add_executor_job(_read)
@@ -336,9 +348,9 @@ def _reduce_stats(
 ) -> dict[str, dict[str, float]]:
     """Fold recorder hourly ``mean`` rows into ``{module: {iso_hour: wh}}`` (pure).
 
-    A mean power (W) over one hour integrates to Wh. Rows without a usable mean
-    or an unparseable ``start`` are skipped; a module with no rows is omitted
-    (the core then skips those days). Kept separate so a test can exercise the
+    A mean power (W) over one hour integrates to Wh. Missing means and rows
+    with an unparseable ``start`` are skipped. A present but invalid mean leaves
+    a NaN marker for the core to reject the whole day. Kept separate so a test can exercise the
     seconds-epoch reduce without a recorder.
     """
     out: dict[str, dict[str, float]] = {}
@@ -395,6 +407,7 @@ def _summary(
         "date_range": {"start": start.isoformat(), "end": end.isoformat()},
         "weather_source": "as_issued" if as_issued else "analysis_fallback",
         **bootstrap.get("weather_provenance", {}),
+        BOOTSTRAP_TRAINING_PROVENANCE: bootstrap[BOOTSTRAP_TRAINING_PROVENANCE],
         "bias_cells": len(bias),
         "shademap_channels": len(channels),
         "shademap_bins": sum(len(b) for b in channels.values()),

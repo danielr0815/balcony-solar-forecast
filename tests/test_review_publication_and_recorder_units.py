@@ -7,9 +7,8 @@ from homeassistant.helpers.update_coordinator import UpdateFailed
 
 from custom_components.balcony_solar_forecast import coordinator as coord_mod
 from scripts.validation import capture_lead_time as capture
-from tests.helpers.weather import NOW, _om_payload
+from tests.helpers.weather import NOW, _om_payload, _warm_coordinator
 from tests.test_capture_lead_time import DAY, PLAN, START
-from tests.test_review_weather_warmstart import _warm_coordinator
 
 
 @pytest.mark.parametrize(("delay_in", "seconds_after_end"), [("executor", 0), ("presenter", 1)])
@@ -25,14 +24,9 @@ async def test_expired_at_publication_discards_candidate_without_mutating_result
     now = start_clock
     monkeypatch.setattr(coord_mod.dt_util, "utcnow", lambda: now)
     weather = coord._cached_weather()
-    coord._last_result = await coord._compute(weather, start_clock)
-    context_names = (
-        "_last_result", "_result_provenance", "_result_reference_context",
-        "_result_inverter_eta", "_result_capture_context", "_correction_source",
-    )
-    previous = {name: getattr(coord, name) for name in context_names}
+    previous = coord._generation = await coord._compute(weather, start_clock)
     audit_calls = []
-    monkeypatch.setattr(coord, "_track_headline_revisions", lambda *args: audit_calls.append(args))
+    monkeypatch.setattr(coord, "_prepare_curve_audit", lambda *args: audit_calls.append(args))
     run = coord.hass.async_add_executor_job
     build = coord._build_data
 
@@ -55,7 +49,7 @@ async def test_expired_at_publication_discards_candidate_without_mutating_result
 
     with pytest.raises(UpdateFailed, match="no usable future intervals"):
         await coord._async_update_data()
-    assert all(getattr(coord, name) is value for name, value in previous.items())
+    assert coord._generation is previous
     assert audit_calls == []
 
 

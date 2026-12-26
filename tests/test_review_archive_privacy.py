@@ -106,8 +106,8 @@ async def test_computation_identity_is_captured_before_executor_state_change(mon
         return run()
     coord.hass.async_add_executor_job = executor
     actual = await coord._compute(weather, at)
-    assert actual is result
-    after = coord._build_data(result, {}, at, 'fresh', timedelta())['provenance']
+    assert actual.result == result
+    after = coord._build_data(actual.result, {}, at, 'fresh', timedelta(), generation=actual)['provenance']
     assert after['learner_sha256'] == before['learner_sha256']
     assert coord._intraday_scalar == .7
 
@@ -115,6 +115,7 @@ async def test_computation_identity_is_captured_before_executor_state_change(mon
 async def test_observer_reference_keeps_theta_from_its_result_generation(monkeypatch):
     from datetime import UTC, datetime
 
+    from custom_components.balcony_solar_forecast._generation import BoundHooks
     from custom_components.balcony_solar_forecast.core.engine import (
         LearnerHooks,
         compute_forecast,
@@ -128,14 +129,13 @@ async def test_observer_reference_keeps_theta_from_its_result_generation(monkeyp
     at = datetime(2026, 6, 21, 10, tzinfo=UTC)
     weather = WeatherSeries((WeatherSlot(at, 800, 850, 100, 20),))
     result = compute_forecast(coord._site, weather, at)
-    def hooks(weather, now, *, physics_only=False):
-        coord._day_factor = {at: 1.2}
-        return LearnerHooks()
+    def hooks(weather, now, *, physics_only=False, scalar=None):
+        return BoundHooks(LearnerHooks(), {at: 1.2}, {})
     coord._build_learner_hooks = hooks
     async def executor(run):
         coord._day_factor = {at: .7}
         return result
     coord.hass.async_add_executor_job = executor
-    await coord._compute(weather, at)
-    reference = coord._intraday_reference(result, at)
+    coord._generation = await coord._compute(weather, at)
+    reference = coord._intraday_reference(coord._last_result, at)
     assert reference == {p.name: p.slow_watts[0]*1.2 for p in result.plane_results}

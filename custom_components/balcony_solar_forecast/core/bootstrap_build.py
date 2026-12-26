@@ -66,6 +66,18 @@ _LOGGER = logging.getLogger(__name__)
 # ===========================================================================
 
 
+BOOTSTRAP_TRAINING_PROVENANCE = "training_provenance"
+BOOTSTRAP_LEARNERS = ("shademap", "bias", "quantile")
+BOOTSTRAP_WEATHER_SOURCES = frozenset({
+    "as_issued", "analysis_fallback", "day1_radiation_unverified_context",
+    "day1_partial_context", "unknown",
+})
+
+
+def _weather_source(record: HourlyWeather) -> str:
+    return record.weather_source if record.weather_source in BOOTSTRAP_WEATHER_SOURCES else "unknown"
+
+
 @dataclass(frozen=True)
 class HourlyWeather:
     """One reconstructed hourly weather record (as-issued or analysis).
@@ -189,6 +201,9 @@ class BootstrapAccumulator:
     bias_samples: int = 0
     quantile_samples: int = 0
     weather_provenance: dict = field(default_factory=dict)
+    training_provenance: dict[str, dict[str, list[str]]] = field(
+        default_factory=lambda: {learner: {} for learner in BOOTSTRAP_LEARNERS}
+    )
 
 
 # ===========================================================================
@@ -251,26 +266,13 @@ def reconstruct_plane_hour(
         beam_gain=beam_gain,
     )
     raw = plane_physics.gate_split(comps, comps.static_tau)
-    beam_poa_ungated = raw.beam_poa_ungated
-    beam_poa_gated = raw.beam_poa
-    diffuse_poa = raw.diffuse_poa
-
-    # DC power is NOT linear in the POA split (Ross cell temperature depends on
-    # the TOTAL incident POA). The panel's real operating point is the GATED
-    # total POA, so we derive a single Wp-per-POA conversion at that cell temp
-    # and apply it to every component (ungated beam, gated beam, diffuse). This
-    # keeps the diffuse floor and the beam on the same temperature regime for a
-    # consistent T = (P_meas - P_diffuse) / P_beam, and makes beam_dc linear in
-    # tau (so the ungated beam is exactly beam_gated / static_tau).
-    gated_total_poa = beam_poa_gated + diffuse_poa
     gated_total_dc = electrical.dc_power(
-        gated_total_poa, plane.wp, wx.temp_c, plane.efficiency,
+        raw.beam_poa + raw.diffuse_poa, plane.wp, wx.temp_c, plane.efficiency,
         ross_coeff=plane.ross_coeff,
     )
-    conv = (gated_total_dc / gated_total_poa) if gated_total_poa > 0.0 else 0.0
-
-    beam_dc_ungated = beam_poa_ungated * conv
-    diffuse_dc = diffuse_poa * conv
+    beam_dc_ungated, diffuse_dc = plane_physics.dc_shade_reference(
+        raw, plane, wx.temp_c, gated_total_dc,
+    )
 
     # beam_share uses the UNGATED beam so a fully-shaded bin still qualifies for
     # training (it is the shade we want to learn); fraction of the plane Wp.
@@ -314,34 +316,30 @@ shademap_bin_key = shademap_mod.shademap_bin_key
 is_quasi_clear = shademap_mod.is_quasi_clear
 
 
+def _shade_cell(values: list) -> ShademapBin:
+    return ShademapBin(float(values[0]), int(values[1]), tuple(values[2]) if len(values) > 2 else ())
+
+
 def _shade_update(
     acc: BootstrapAccumulator,
     channel: str,
     bin_key: str,
     measured_t: float,
-) -> None:
-    """EMA-update one channel/bin with a beam-referenced T (mirrors update_bin).
-
-    New tau = (1-alpha)*old + alpha*clamp(T) with an ADAPTIVE warm-up alpha =
-    max(SHADEMAP_EMA_ALPHA, 1/(n_old+1)); a fresh bin seeds at clamp(T). n
-    incremented (capped at emit time). The alpha formula is byte-identical to
-    shademap.update_bin so the offline bootstrap and live training stay
-    sample-for-sample identical. Input untouched semantics are moot here since
-    we accumulate into the mutable accumulator.
-    """
-    t = _clamp(measured_t, const.SHADEMAP_TAU_MIN, const.SHADEMAP_TAU_MAX)
-    chan = acc.shade.setdefault(channel, {})
-    cell = chan.get(bin_key)
-    if cell is None:
-        chan[bin_key] = [t, 1]
-    else:
-        old_tau, n = cell
-        # n is the stored count BEFORE this sample: young bins are the arithmetic
-        # mean of their samples until the fixed EMA alpha takes over.
-        alpha = max(const.SHADEMAP_EMA_ALPHA, 1.0 / (n + 1))
-        cell[0] = (1.0 - alpha) * old_tau + alpha * t
-        cell[1] = n + 1
+    *,
+    opaque_day: str | None = None,
+) -> bool:
+    """Accumulate the same EMA cells and opaque evidence as live training."""
+    bins = acc.shade.setdefault(channel, {})
+    values = bins.get(bin_key)
+    old = _shade_cell(values) if values is not None else None
+    updated = shademap_mod.update_bin_sample(old, measured_t, opaque_day=opaque_day)
+    if updated is old:
+        return False
+    bins[bin_key] = [updated.tau, updated.n]
+    if updated.opaque_evidence:
+        bins[bin_key].append(updated.opaque_evidence)
     acc.shade_samples += 1
+    return True
 
 
 def _rls_step(cell: BiasCell, modeled: float, measured: float) -> BiasCell:
@@ -431,6 +429,7 @@ def process_day_hourly(
     svf_by_plane: dict[str, float],
     tz: tzinfo | None = None,
     hourly_max_w: dict[str, dict[str, float]] | None = None,
+    forecast_day_verified: bool | None = None,
 ) -> bool:
     """Like :func:`process_day` but with TRUE hourly measured module energy.
 
@@ -448,6 +447,7 @@ def process_day_hourly(
         svf_by_plane=svf_by_plane,
         tz=tz,
         hourly_max_w=hourly_max_w,
+        forecast_day_verified=forecast_day_verified,
     )
 
 
@@ -461,6 +461,7 @@ def _process_day_impl(
     svf_by_plane: dict[str, float],
     tz: tzinfo | None = None,
     hourly_max_w: dict[str, dict[str, float]] | None = None,
+    forecast_day_verified: bool | None = None,
 ) -> bool:
     if not day_weather:
         return False
@@ -550,9 +551,11 @@ def _process_day_impl(
             svf_doy_cache[key] = svf
         return svf
 
+    forecast_wh = 0.0
     for wx in day_weather:
         hkey = wx.start.isoformat()
         doy = _hour_midpoint(wx.start).timetuple().tm_yday
+        raw_dc_by_plane: dict[str, float] = {}
         for plane in planes:
             r = reconstruct_plane_hour(
                 plane, _svf_for(plane, doy), wx,
@@ -561,7 +564,14 @@ def _process_day_impl(
                 beam_gain=getattr(site, "bifacial_beam_gain", None) or 1.0,
             )
             recon[plane.name][hkey] = r
+            raw_dc_by_plane[plane.name] = r.gated_total_wh
             modeled_total_by_plane[plane.name][hkey] = r.gated_total_wh
+        # Unmetered siblings still consume group headroom. Restrict the sum
+        # only after the complete groups have passed through the DC clip.
+        forecast_wh += sum(
+            dc for name, dc in electrical.clamp_groups(raw_dc_by_plane, site.groups).items()
+            if name in metered
+        )
         # kc is GHI/haurwitz at this hour's midpoint sun; reuse any plane's.
         any_r = recon[planes[0].name][hkey] if planes else None
         if any_r is not None:
@@ -574,7 +584,6 @@ def _process_day_impl(
         if any(len(set(actuals_hourly[name]) & daylight_keys) < needed for name in metered):
             return False
 
-    forecast_wh = sum(sum(modeled_total_by_plane[name].values()) for name in metered)
     measured_wh = (sum(sum(actuals_hourly[name].values()) for name in metered)
                    if actuals_hourly is not None else
                    sum((actuals_daily or {}).get(name, 0.0) for name in metered))
@@ -593,7 +602,7 @@ def _process_day_impl(
     pre_day_shademap = ShademapState(
         channels={
             channel: {
-                key: ShademapBin(tau=float(values[0]), n=int(values[1]))
+                key: _shade_cell(values)
                 for key, values in bins.items()
             }
             for channel, bins in acc.shade.items()
@@ -624,6 +633,7 @@ def _process_day_impl(
             tau = shademap_mod.effective_tau_pooled(
                 pre_day_shademap,
                 channels=tuple(pool),
+                channel=plane.name,
                 sun_az=r.sun_az,
                 sun_el=r.sun_el,
                 doy=_doy_of(hkey),
@@ -664,7 +674,14 @@ def _process_day_impl(
     #     never train (snow on the panels is weather, not geometry);
     snow_hours = {wx.start.isoformat() for wx in day_weather
                   if snow_blocks_geometry(wx.snow_depth_m)}
-    starts_by_hour = {wx.start.isoformat(): wx.start for wx in day_weather}
+    if forecast_day_verified is not None:
+        # A neutral default for absent snow context can reconstruct physics,
+        # but cannot establish that the panel was free of snow.
+        snow_hours.update(
+            wx.start.isoformat() for wx in day_weather if "snow_depth" in wx.missing_context
+        )
+    weather_by_hour = {wx.start.isoformat(): wx for wx in day_weather}
+    shade_sources: set[str] = set()
     shademap_day_ok = actuals_hourly is not None and all(
         bool(actuals_hourly.get(name)) for name in metered
     )
@@ -680,24 +697,9 @@ def _process_day_impl(
     censored_hours = shademap_mod.censored_actual_hours(
         site.groups, actuals_hourly or {}, hourly_max_w=peaks_by_plane,
     )
-    if shademap_day_ok:
-        # Match the live measured-clear gate against served RAW energy. Only
-        # this comparison uses the clamp; beam/diffuse references stay unbounded.
-        site_modeled_gated = sum(
-            value for hkey in hours_sorted
-            for name, value in electrical.clamp_groups(
-                {p.name: modeled_total_by_plane[p.name][hkey] for p in planes},
-                site.groups,
-            ).items()
-            if name in metered
-        )
-        site_measured_true = sum(
-            sum(actuals_hourly[name].values()) for name in metered
-        )
-        if site_modeled_gated <= 0.0 or site_measured_true < (
-            const.SHADEMAP_MEASURED_CLEAR_MIN_FRAC * site_modeled_gated
-        ):
-            shademap_day_ok = False
+    shademap_day_ok = shademap_day_ok and shademap_mod.day_energy_supports_geometry(
+        forecast_wh, measured_wh,
+    )
     for plane in (planes if shademap_day_ok else ()):
         chan = plane.name
         # Storage is ALWAYS per plane (SPEC §9.2): the learned samples are stored
@@ -724,7 +726,7 @@ def _process_day_impl(
         blocked = censored_hours.get(chan, set()) | snow_hours
         blocked.update(
             hkey for hkey, r in recon[chan].items() if r.beam_wh > 0.0
-            and hkey not in blocked and hour_crosses_horizon(plane, starts_by_hour[hkey], lat, lon)
+            and hkey not in blocked and hour_crosses_horizon(plane, weather_by_hour[hkey].start, lat, lon)
         )
         for hkey in hours_sorted:
             rr = recon[chan].get(hkey)
@@ -743,20 +745,30 @@ def _process_day_impl(
             if r.beam_wh <= 0.0:
                 continue  # no modeled beam -> transmittance undefined
             neighbour_ratio = ratio_seq[idx - 1] if idx > 0 else None
-            if not is_quasi_clear(
-                kc=r.kc,
-                sun_el=r.sun_el,
-                beam_share=r.beam_share,
-                stability_ratio=ratio_seq[idx],
-                neighbour_ratio=neighbour_ratio,
-            ):
+            prior = r.poa.static_tau
+            measured_t = shademap_mod.geometry_transmittance(
+                measured=p_meas, diffuse=r.diffuse_wh, beam=r.beam_wh,
+                static_prior=prior, kc=r.kc, sun_el=r.sun_el, beam_share=r.beam_share,
+                stability_ratio=ratio_seq[idx], neighbour_ratio=neighbour_ratio,
+            )
+            if measured_t is None:
                 continue
-            # Beam-referenced transmittance (SPEC §9.1): subtract the modeled
-            # diffuse floor, divide by the modeled beam.
-            measured_t = (p_meas - r.diffuse_wh) / r.beam_wh
+            wx = weather_by_hour[hkey]
             bin_key = shademap_bin_key(r.sun_az, r.sun_el, _doy_of(hkey))
-            _shade_update(acc, store_chan, bin_key, measured_t)
-            contributed = True
+            opaque_day = _hour_midpoint(wx.start).astimezone(UTC).date().isoformat() if prior == 0.0 else None
+            if _shade_update(acc, store_chan, bin_key, measured_t, opaque_day=opaque_day):
+                shade_sources.add(_weather_source(wx))
+    if shade_sources:
+        acc.training_provenance["shademap"][iso_date] = sorted(shade_sources)
+        contributed = True
+
+    if iso_date > acc.last_iso_date:
+        acc.last_iso_date = iso_date
+    if forecast_day_verified is False:
+        if contributed:
+            acc.processed_days.add(iso_date)
+        return contributed
+    forecast_sources = ["as_issued" if forecast_day_verified else "unknown"]
 
     # --- 3) DAY-AHEAD BIAS: aggregate site Wh per (cloud class x day part). ---
     # cell_key -> [modeled_wh, measured_wh]
@@ -768,6 +780,8 @@ def _process_day_impl(
     )
     for wx in day_weather:
         hkey = wx.start.isoformat()
+        if forecast_day_verified and el_by_hour.get(hkey, 0.0) <= 0.0:
+            continue
         modeled_site = sum(
             issued_slow_by_plane[p.name].get(hkey, 0.0)
             for p in planes if p.name in metered
@@ -790,6 +804,7 @@ def _process_day_impl(
         if updated != cell:
             acc.bias[key] = updated
             acc.bias_samples += 1
+            acc.training_provenance["bias"][iso_date] = forecast_sources
             contributed = True
 
     # --- 4) QUANTILE SEED (SPEC §12.6): per-hour relerr against the pre-day
@@ -803,12 +818,11 @@ def _process_day_impl(
     # date-window (QUANTILE_RING_DAYS) + count-cap. The per-day-per-bin cap
     # (QUANTILE_MAX_SAMPLES_PER_DAY_PER_BIN) is enforced by the common trainer,
     # for both live and historical samples, including repeated same-day calls.
-    iso_date = day_weather[0].start.astimezone(tz or UTC).date().isoformat()
-    if iso_date > acc.last_iso_date:
-        acc.last_iso_date = iso_date
     q_samples: list[quantiles_mod.QuantileSample] = []
     for wx in day_weather:
         hkey = wx.start.isoformat()
+        if forecast_day_verified and el_by_hour.get(hkey, 0.0) <= 0.0:
+            continue
         modeled_site = sum(
             issued_slow_by_plane[p.name].get(hkey, 0.0)
             for p in planes if p.name in metered
@@ -855,8 +869,11 @@ def _process_day_impl(
             sum(entry[0] == iso_date for entry in ring)
             for ring in acc.quantile_state.bins.values()
         )
-        acc.quantile_samples += current_count - previous_count
-        contributed = True
+        added = current_count - previous_count
+        acc.quantile_samples += added
+        if added > 0:
+            acc.training_provenance["quantile"][iso_date] = forecast_sources
+            contributed = True
 
     if contributed:
         acc.processed_days.add(iso_date)
@@ -1108,7 +1125,8 @@ def accumulate_days(
     no-op.
     Production HA/CLI callers set ``require_complete_day``: every geometric
     daylight hour must have weather, and each channel must meet the full-day
-    label coverage threshold. The default preserves the smaller low-level
+    label coverage threshold. Bias and quantiles additionally need as-issued
+    context and measured labels throughout daylight. The default preserves the smaller low-level
     reconstruction interface for explicit interval studies.
     """
     acc = BootstrapAccumulator()
@@ -1120,11 +1138,20 @@ def accumulate_days(
         day_weather = by_day[dkey]
         day_actuals = _filter_actuals_for_day(hourly_actuals, dkey, tz)
         complete = True
+        forecast_day_verified = None
         if require_complete_day:
             start = datetime.fromisoformat(dkey).replace(tzinfo=tz or UTC)
             end = start+timedelta(days=1)
             expected = daylight_hour_keys(site.latitude, site.longitude, start, end)
             available = {wx.start.isoformat() for wx in day_weather}
+            as_issued = {
+                wx.start.isoformat() for wx in day_weather
+                if wx.weather_source == "as_issued" and not wx.missing_context
+            }
+            forecast_day_verified = bool(expected) and expected.issubset(as_issued) and all(
+                expected.issubset(day_actuals.get(plane.name, {}))
+                for plane in site.planes if plane.actual_entity
+            )
             needed = math.ceil(len(expected)*const.DAY_ACTUALS_MIN_DAYLIGHT_COVERAGE)
             complete = len(available) == len(day_weather) and expected.issubset(available) and all(
                 len(expected & set(day_actuals.get(plane.name, {}))) >= needed
@@ -1137,6 +1164,7 @@ def accumulate_days(
             used = process_day_hourly(
                 acc, site, day_weather, day_actuals,
                 svf_by_plane=svf_by_plane, tz=tz, hourly_max_w=hourly_max_w,
+                forecast_day_verified=forecast_day_verified,
             )
             if used:
                 used_weather.extend(day_weather)
@@ -1178,6 +1206,7 @@ def build_bootstrap_json(
                 bk: ShademapBin(
                     tau=_clamp(vals[0], const.SHADEMAP_TAU_MIN, const.SHADEMAP_TAU_MAX),
                     n=min(int(vals[1]), max_bin_n),
+                    opaque_evidence=_shade_cell(vals).opaque_evidence[:max_bin_n],
                 )
                 for bk, vals in bins.items()
             }
@@ -1201,7 +1230,18 @@ def build_bootstrap_json(
         bins=quant_bins, version=acc.quantile_state.version
     )
 
+    quantile_days = {day for ring in quant_bins.values() for day, _ in ring}
+    provenance = {
+        learner: {
+            day: sources for day, sources in sorted(acc.training_provenance[learner].items())[
+                -const.BOOTSTRAP_MAX_RANGE_DAYS:
+            ]
+            if learner != "quantile" or day in quantile_days
+        }
+        for learner in BOOTSTRAP_LEARNERS
+    }
     return {
+        BOOTSTRAP_TRAINING_PROVENANCE: provenance,
         const.BOOTSTRAP_KEY_SCHEMA: const.BOOTSTRAP_SCHEMA_VERSION,
         const.BOOTSTRAP_KEY_GENERATED_AT: gen.isoformat(),
         **({"weather_provenance": acc.weather_provenance} if acc.weather_provenance else {}),

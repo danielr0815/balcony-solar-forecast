@@ -52,9 +52,10 @@ async def publish(c, now=NOW):
         start = now.replace(hour=0, minute=0) + timedelta(minutes=15*i)
         sun = 6 <= start.hour < 17
         slots.append(WeatherSlot(start, 440 if sun else 0, 790 if sun else 0, 90 if sun else 0, 5))
-    result = await c._compute(WeatherSeries(tuple(slots)), now)
-    c._last_result = result
-    c.data = c._build_data(result, result.hourly_wh, now, 'fresh', timedelta())
+    generation = await c._compute(WeatherSeries(tuple(slots)), now)
+    result = generation.result
+    c._generation = generation
+    c.data = c._build_data(result, result.hourly_wh, now, 'fresh', timedelta(), generation=generation)
     c.data['issued_at'] = now.isoformat()
 
 
@@ -113,7 +114,7 @@ async def test_production_survives_without_candidate(coord, monkeypatch, reason)
     if reason == 'late':
         monkeypatch.setattr(dt_util, 'utcnow', lambda: NOW.replace(hour=9))
     if reason == 'different_generation':
-        coord._last_result = deepcopy(coord._last_result)
+        coord._generation = None
     if reason == 'executor':
         def broken(*args):
             raise RuntimeError('trial unavailable')

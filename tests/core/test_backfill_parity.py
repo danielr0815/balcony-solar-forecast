@@ -67,6 +67,7 @@ def _weather_days(n_days: int = 3) -> list[bb.HourlyWeather]:
                     ghi=780.0 if 3 <= h <= 19 else 0.0,
                     dni=820.0 if 3 <= h <= 19 else 0.0,
                     dhi=120.0 if 3 <= h <= 19 else 0.0, temp_c=24.0,
+                    weather_source="as_issued",
                 )
             )
     return out
@@ -137,7 +138,7 @@ def test_core_and_cli_emit_identical_bootstrap(site, monkeypatch, tmp_path):
     # --- Path A: the pure core module directly. ---
     channel_actuals = bf._entity_to_channel_actuals(site, lts_by_entity)
     acc = bb.accumulate_days(
-        site, weather, channel_actuals, svf_by_plane=svf, tz=None
+        site, weather, channel_actuals, svf_by_plane=svf, tz=None, require_complete_day=True,
     )
     dict_core = bb.build_bootstrap_json(acc, site, generated_at=_FIXED_GEN)
 

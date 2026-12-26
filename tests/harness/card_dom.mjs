@@ -23,6 +23,17 @@ export class Element {
   appendChild(child) { if (child.parentNode) child.parentNode.removeChild(child); this.children.push(child); child.parentNode = this; return child; }
   removeChild(child) { this.children = this.children.filter((c) => c !== child); child.parentNode = null; }
   get firstChild() { return this.children[0]; }
+  querySelectorAll(selector) {
+    const matches = (node) => selector.split(",").some((part) => {
+      if (part === ".table-scroll") return node.classList.contains("table-scroll");
+      if (part === "svg[tabindex]") return node.tagName === "svg" && node.getAttribute("tabindex") !== null;
+      return node.tagName === part;
+    });
+    return this.children.flatMap((child) => elements(child, matches));
+  }
+  querySelector(selector) { return this.querySelectorAll(selector)[0] || null; }
+  getElementById(id) { return elements(this, (node) => node.id === id)[0] || null; }
+
   attachShadow() { this.shadowRoot = new Element("shadow-root"); return this.shadowRoot; }
   focus() {
     let root = this;

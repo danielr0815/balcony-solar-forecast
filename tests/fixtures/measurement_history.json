@@ -1,0 +1,9 @@
+{
+  "sources": ["sensor.module_dc"],
+  "source_names": ["M1"],
+  "source_limits_w": [500.0],
+  "site_comparable": true,
+  "statistics": {
+    "sensor.module_dc": [{"start": 1761480000000, "mean": 125.0}]
+  }
+}

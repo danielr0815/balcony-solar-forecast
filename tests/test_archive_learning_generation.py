@@ -10,6 +10,9 @@ pytest.importorskip("homeassistant")
 from custom_components.balcony_solar_forecast import (
     coordinator as coordinator_mod,  # noqa: E402
 )
+from custom_components.balcony_solar_forecast._generation import (
+    BoundHooks,  # noqa: E402
+)
 from custom_components.balcony_solar_forecast.const import (  # noqa: E402
     CORRECTION_SOURCE_SHADEMAP_DAY_AHEAD,
     DATA_KEY_CORRECTED_HOURLY_WH,
@@ -62,20 +65,20 @@ async def test_archive_uses_published_generation_when_cache_and_eta_advance(monk
     weather_a = WeatherSeries(tuple(WeatherSlot(start, 900, 700, 200, 20) for start in starts))
     weather_b = WeatherSeries(tuple(WeatherSlot(start, 50, 0, 50, 20) for start in starts))
 
-    def hooks(_weather, _now, *, physics_only=False):
-        coord._day_factor = dict.fromkeys(starts, 1.2)
-        return LearnerHooks(
+    def hooks(_weather, _now, *, physics_only=False, scalar=None):
+        return BoundHooks(LearnerHooks(
             beam_tau=lambda _ch, _az, _el, _doy, prior: prior * .7,
             slot_factor=lambda _slot: 1.2,
             correction_source=CORRECTION_SOURCE_SHADEMAP_DAY_AHEAD,
             inverter_efficiency=.93,
-        )
+        ), dict.fromkeys(starts, 1.2), {})
 
     monkeypatch.setattr(coord, "_build_learner_hooks", hooks)
     coord._cached_weather = lambda: weather_a
-    result = await coord._compute(weather_a, now)
-    coord._last_result = result
-    coord.data = coord._build_data(result, result.hourly_wh, now, "fresh", timedelta())
+    generation = await coord._compute(weather_a, now)
+    result = generation.result
+    coord._generation = generation
+    coord.data = coord._build_data(result, result.hourly_wh, now, "fresh", timedelta(), generation=generation)
     expected_slow = result.hourly_wh[at.isoformat()] / 1.2
     assert expected_slow != pytest.approx(result.raw_hourly_wh[at.isoformat()])
 
@@ -241,11 +244,11 @@ async def test_eta_survives_same_source_reload_but_new_curve_after_source_change
     assert coord.inverter_efficiency_learned()["effective"] == pytest.approx(.93)
     at = datetime(2026, 7, 1, 11, tzinfo=UTC)
     weather = WeatherSeries((WeatherSlot(at, 900, 700, 200, 20),))
-    learned = await coord._compute(weather, at)
+    learned = (await coord._compute(weather, at)).result
     assert learned.ac_watts[0] / learned.total_watts[0] == pytest.approx(.93)
 
     coord._site = replace(coord._site, **new_source)
-    fallback = await coord._compute(weather, at)
+    fallback = (await coord._compute(weather, at)).result
     assert fallback.ac_watts[0] / fallback.total_watts[0] == pytest.approx(.90)
     assert coord.inverter_efficiency_learned()["effective"] is None
     assert coord._store.get_inverter_cal_state().n == 20
@@ -320,9 +323,10 @@ async def test_configured_eta_metadata_matches_frozen_ac_calculation(mixed):
     weather = WeatherSeries(tuple(
         WeatherSlot(at + timedelta(minutes=15 * i), 900, 700, 200, 20) for i in range(4)
     ))
-    result = await coord._compute(weather, now)
-    coord._last_result = result
-    coord.data = coord._build_data(result, result.hourly_wh, now, "fresh", timedelta())
+    generation = await coord._compute(weather, now)
+    result = generation.result
+    coord._generation = generation
+    coord.data = coord._build_data(result, result.hourly_wh, now, "fresh", timedelta(), generation=generation)
     await coord._snapshot_issued(at.date())
 
     issued = IssuedSnapshot.from_dict(coord._store.get_issued(at.date().isoformat()))

@@ -9,6 +9,7 @@ from math import fsum, isfinite
 from homeassistant.util import dt as dt_util
 
 from ._actuals import _five_minute_buckets, power_statistics
+from ._meter_bindings import ac_binding, usable_ac_binding
 from .const import SLOT_MINUTES, STATUS_FRESH
 
 _LOGGER = logging.getLogger(__name__)
@@ -37,8 +38,11 @@ async def prefix(coord, now, status, *, diagnostic=None):
     site = coord._site
     if status != STATUS_FRESH:
         return unavailable("weather_not_fresh")
-    if not getattr(site, "ac_actual_entity", None):
+    if not ac_binding(site):
         return unavailable("not_configured")
+    entity = usable_ac_binding(site)
+    if entity is None:
+        return unavailable("measurement_bindings")
     tz = dt_util.get_time_zone(coord.hass.config.time_zone)
     if tz is None:
         return unavailable("invalid_time_zone")
@@ -51,7 +55,7 @@ async def prefix(coord, now, status, *, diagnostic=None):
     source = coord._ac_comparison_source()
     try:
         async with asyncio.timeout(3):
-            bins = await _read(coord.hass, site.ac_actual_entity, start, until)
+            bins = await _read(coord.hass, entity, start, until)
         if source != coord._ac_comparison_source():
             return unavailable("source_changed")
         cursor = start

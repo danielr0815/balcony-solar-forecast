@@ -124,6 +124,11 @@ nur noch Fallback ohne Längengrad-Info; historische Analysen mit dem
 
 ## 4. Wolken-Klassifikation — `bias.classify_cloud`
 
+Seit Klassifikator 3 bezieht sich die Sonnenhöhe auf die Intervallmitte.
+Der Wechsel legt zuerst `classifier_backup` im lokalen Store an, bevor
+Bias und Bänder neu lernen. Die vorherigen Rücksetzpunkte gehören zur
+Sicherung und sind für die reguläre Rollback-Aktion gesperrt (SPEC §8).
+
 1. **Nebel zuerst** (überschreibt alles): `visibility_m < FOG_VISIBILITY_M`
    (1000 m) **oder** (`cloud_low > FOG_CLOUD_LOW_PCT` = 85 % **und** Monat in
    `FOG_MONTHS` = Okt–Feb).
@@ -316,7 +321,7 @@ dadurch leakt das Ziel nicht in seine eigene Prognose. Die Samples laufen durch 
 `quantiles.train_quantiles` — identische Taxonomie, Clamps, Datumsfenster und
 Caps, plus ein Per-Bin-Per-Tag-Deckel von 8. Ohne dieses Seeding war am Tag 0
 nur die Overcast-Bin trainiert und jedes andere Band kollabierte wochenlang auf
-P50. `store.import_bootstrap` übernimmt den Abschnitt **additiv**: fehlt der
+P50. `store.import_bootstrap` ersetzt den zugelassenen Abschnitt vollständig. Fehlt der
 Schlüssel (alte Backfill-Datei), bleibt der Live-Ring unangetastet.
 
 **Ensemble-Fusion (optional, Standard AUS):** ist das Ensemble aktiv, wird pro
@@ -430,7 +435,7 @@ Kurvenbasis gelernt wurden.
 Nicht automatisch angefasst werden Shademap und Scoreboard. Für eine neue
 Shademap ist der Re-Bootstrap gedacht (`run_bootstrap`, `dry_run`
 standardmäßig `true`; `store.import_bootstrap` schreibt genau `bias_state`,
-`shademap_state`, `quantile_state` — letzteres additiv, siehe §7). Der
+`shademap_state`, `quantile_state` — nur zugelassene Bereiche, siehe §7). Der
 **Scoreboard-Ring ist von allen diesen Pfaden ausgenommen** (auch der
 Rollback-Snapshot `LearnerSnapshot` führt nur bias/shademap/quantile) und altert
 nur über sein Fenster aus. Siehe `05-anlage-und-betrieb-runbook.md`,

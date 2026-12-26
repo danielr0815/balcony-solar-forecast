@@ -75,7 +75,10 @@ def test_dashboard_service_registers_through_ha_admin_helper(monkeypatch):
     monkeypatch.setattr(svc, "async_register_admin_service", record, raising=False)
     svc.async_register_services(hass)
     svc.async_register_services(hass)
-    assert captured == ["install_dashboard"]
+    assert captured == [
+        "import_bootstrap", "run_bootstrap", "rollback_learners",
+        "reset_day_ahead_bias", "install_dashboard",
+    ]
 
 
 @pytest.mark.parametrize("version", [{}, {"version": 1}])

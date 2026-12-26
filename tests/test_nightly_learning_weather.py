@@ -36,9 +36,10 @@ async def _publish(coord, hour, *, snow_depth_m=0.0, cloud_transition=False):
         test_slots.get(start, WeatherSlot(start, 0, 0, 0, 20)) for start in starts
     ))
     now = hour.replace(hour=0)
-    result = await coord._compute(weather, now)
-    coord._last_result = result
-    coord.data = coord._build_data(result, result.hourly_wh, now, "fresh", timedelta())
+    generation = await coord._compute(weather, now)
+    result = generation.result
+    coord._generation = generation
+    coord.data = coord._build_data(result, result.hourly_wh, now, "fresh", timedelta(), generation=generation)
     coord.data["issued_at"] = now.isoformat()
     await coord._snapshot_issued(hour.date())
     iso, hkey = hour.date().isoformat(), hour.isoformat()

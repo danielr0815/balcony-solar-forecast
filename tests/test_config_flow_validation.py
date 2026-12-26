@@ -225,10 +225,17 @@ def test_group_inverter_efficiency_override_round_trips() -> None:
     ],
 )
 def test_group_inverter_efficiency_clamped_on_load(raw, expected) -> None:
+    from balcony_solar_forecast.core.types import SiteConfig
+
     site = _site()
     site[CONF_GROUPS][0][CONF_GROUP_INVERTER_EFFICIENCY] = raw
-    result = validate_site(site)
+    result = SiteConfig.from_dict(site)
     assert result.groups[0].inverter_efficiency == pytest.approx(expected)
+
+    with pytest.raises(SiteValidationError) as exc:
+        validate_site(site)
+    assert exc.value.code == "bad_inverter_efficiency"
+    assert exc.value.path == "site.groups[0].inverter_efficiency"
 
 
 def test_ac_actual_entity_absent_is_none_and_round_trips() -> None:
@@ -776,6 +783,11 @@ def test_horizon_points_at_limit_ok() -> None:
 _ALL_ERROR_CODES = {
     "site_not_object",
     "site_malformed",
+    "site_unknown_key",
+    "invalid_sensor_id",
+    "bad_albedo",
+    "bad_beam_gain",
+    "bad_inverter_efficiency",
     "no_planes",
     "plane_no_name",
     "plane_dup_name",

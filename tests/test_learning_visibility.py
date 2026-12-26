@@ -934,12 +934,15 @@ def test_every_dropout_reason_has_a_repair_issue():
 
 def test_nightly_records_the_outcome_of_every_actuals_read(monkeypatch):
     """Wiring guard: the detector is worthless if the nightly never feeds it."""
+    from types import SimpleNamespace
+
     from custom_components.balcony_solar_forecast.core.types import ScoreboardState
 
     calls: list[tuple[date, bool]] = []
 
     class _Coordinator:
         def __init__(self) -> None:
+            self.hass = SimpleNamespace(config=SimpleNamespace(time_zone="UTC"))
             self._store = _NightlyStore()
             self._scoreboard_state = ScoreboardState()
             self._drift_state = DriftState()
@@ -977,6 +980,9 @@ def test_nightly_records_the_outcome_of_every_actuals_read(monkeypatch):
         def __init__(self) -> None:
             self.actuals: dict[str, dict] = {}
             self.hourly: dict[str, dict] = {}
+
+        def has_verified_power(self, iso):
+            return self.has_verified_actuals(iso)
 
         def has_verified_actuals(self, iso):
             return iso in self.actuals
@@ -1234,6 +1240,9 @@ def _patch_recorder_statistics(monkeypatch, stats_by_entity: dict[str, list[dict
     import homeassistant.components.recorder as rec_mod
     import homeassistant.components.recorder.statistics as stats_mod
 
+    from tests.helpers.recorder import power_metadata
+
+    monkeypatch.setattr(stats_mod, "get_metadata", power_metadata)
     monkeypatch.setattr(rec_mod, "get_instance", lambda hass: _FakeRecorderInstance())
 
     def _fake_statistics_during_period(

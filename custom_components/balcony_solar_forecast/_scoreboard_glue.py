@@ -17,8 +17,10 @@ directly).
 from __future__ import annotations
 
 import logging
+from collections.abc import Iterable
 from dataclasses import replace
 from datetime import date, datetime, timedelta
+from enum import Enum
 from math import isclose
 from typing import Any
 
@@ -31,6 +33,7 @@ from ._nightly import (
     daylight_weather_gaps,
     expected_production_hours,
     has_fractional_utc_day_boundary,
+    issue_time_zone_matches,
     metered_local_day_wh,
     metered_modeled_hourly,
 )
@@ -66,17 +69,18 @@ async def score_scoreboard_day(coord, day: date) -> None:
     no-op).
     """
     iso = day.isoformat()
+    issued = coord._store.get_issued(iso)
+    if issued and not issue_time_zone_matches(coord, issued.get("issue_time_zone")):
+        return
     if not coord._scoreboard_enabled and iso not in coord._scoreboard_state.days:
         # A confirmed late issue may already have been withdrawn by the
         # nightly preflight. Keep that verdict for this exact issued version.
         stamp = coord._store.confirmed_late_issued(iso)
-        issued = coord._store.get_issued(iso) if stamp is not None else None
-        if issued:
+        if issued and stamp is not None:
             effective = _effective_issue_time(IssuedSnapshot.from_dict(issued))
             if effective is not None and effective.isoformat() == stamp:
                 return record_scoreboard_check(coord, iso, Exclusion.LATE_ISSUE)
         return record_scoreboard_check(coord, iso, Exclusion.DISABLED)
-    issued = coord._store.get_issued(iso)
     actuals = coord._store.get_actuals(iso)
     # Need both the issued snapshot and the measured actuals to score a day;
     # a day missing either is retried by a later catch-up (like training).
@@ -297,41 +301,38 @@ def _effective_issue_time(snap: IssuedSnapshot) -> datetime | None:
     return max(issued, computed) if computed is not None else issued
 
 
-def _confirmed_late_issue(coord, snap: IssuedSnapshot, day: date, issued_at: datetime) -> bool:
-    iso = day.isoformat()
-    if coord._store.confirmed_late_issued(iso) == issued_at.isoformat():
-        return True
-    start = dt_util.start_of_local_day(datetime(day.year, day.month, day.day))
-    if issued_at <= dt_util.as_utc(start):
-        return False
-    if issued_at > dt_util.as_utc(start + timedelta(hours=_SCOREBOARD_ISSUE_CUTOFF_HOUR)):
-        return True
-    for stamp in (
-        snap.first_local_edge_production,
-        coord._store.first_actuals_edge_production(iso),
-    ):
-        target = dt_util.parse_datetime(stamp or "")
-        if target is not None and dt_util.as_local(target).date() == day and dt_util.as_utc(target) < issued_at:
-            return True
-    # An early hour can have real production even when the model missed it.
-    # One positive metered channel is enough to establish that the hour counts.
-    actuals = coord._store_hourly_actuals(iso) or {}
-    for curve in (snap.raw_hourly_wh, snap.corrected_hourly_wh, *actuals.values()):
-        for key, wh in curve.items():
-            if not dc_power(wh):
-                continue
-            target = dt_util.parse_datetime(key)
-            if target is not None and dt_util.as_local(target).date() == day and dt_util.as_utc(target) < issued_at:
-                return True
-    return False
+class IssueTiming(Enum):
+    ELIGIBLE = "eligible"
+    LATE = "late"
+    UNVERIFIED = "unverified"
+
+
+def publication_timing(
+    ready: datetime | None, *, cutoff: datetime | None = None,
+    first_production: datetime | None = None, possible_production: datetime | None = None,
+) -> IssueTiming:
+    """Compare publication with deterministic deadlines and the earliest possible production."""
+    if ready is None:
+        return IssueTiming.UNVERIFIED
+    if (cutoff is not None and cutoff < ready) or (first_production is not None and first_production < ready):
+        return IssueTiming.LATE
+    if possible_production is not None and possible_production < ready:
+        return IssueTiming.UNVERIFIED
+    return IssueTiming.ELIGIBLE
+
+
+def _positive_starts(curve: dict[str, float]) -> Iterable[datetime]:
+    for key, wh in curve.items():
+        if dc_power(wh) and (stamp := _parse_aware_issue_stamp(key)) is not None:
+            yield stamp
 
 
 def remember_confirmed_late_issue(coord, snap: IssuedSnapshot, day: date) -> bool:
     """Retain proven lateness even if another source replaces the labels."""
-    issued_at = _effective_issue_time(snap)
-    if issued_at is None or not _confirmed_late_issue(coord, snap, day, issued_at):
+    timing, issued = issue_timing(coord, snap, day)
+    if timing is not IssueTiming.LATE or issued is None:
         return False
-    coord._store.record_late_issued(day.isoformat(), issued_at.isoformat())
+    coord._store.record_late_issued(day.isoformat(), issued.isoformat())
     return True
 
 
@@ -375,24 +376,58 @@ def _legacy_leading_edge_known(snap: IssuedSnapshot, start: datetime, edge_end: 
     return start <= first < edge_end and not (first - start) % timedelta(minutes=SLOT_MINUTES)
 
 
-def issued_after_cutoff(coord, snap: IssuedSnapshot, day: date) -> bool:
-    """Reject unproven publication, confirmed lateness and unresolved early edges."""
-    issued_at = _effective_issue_time(snap)
-    if issued_at is None:
-        return True
-    if _confirmed_late_issue(coord, snap, day, issued_at):
-        return True
-    if snap.leading_edge_forecast_known is True:
-        return False
-    start = dt_util.as_utc(dt_util.start_of_local_day(datetime.combine(day, datetime.min.time())))
+def issue_timing(
+    coord, snap: IssuedSnapshot, day: date, *,
+    candidate_at: str | None = None, additional_curves: Iterable[dict[str, float]] = (),
+) -> tuple[IssueTiming, datetime | None]:
+    """Apply the same forecast and metering chronology to both archived legs."""
+    if not issue_time_zone_matches(coord, snap.issue_time_zone):
+        return IssueTiming.UNVERIFIED, None
+    issued = _effective_issue_time(snap)
+    if issued is None:
+        return IssueTiming.UNVERIFIED, None
+    ready = issued
+    if candidate_at is not None:
+        candidate_ready = _parse_aware_issue_stamp(candidate_at)
+        if candidate_ready is None:
+            return IssueTiming.UNVERIFIED, None
+        ready = max(issued, candidate_ready)
+
+    iso = day.isoformat()
+    if coord._store.confirmed_late_issued(iso) == issued.isoformat():
+        return IssueTiming.LATE, ready
+    local_start = dt_util.start_of_local_day(datetime.combine(day, datetime.min.time()))
+    start = dt_util.as_utc(local_start)
+    cutoff = dt_util.as_utc(local_start + timedelta(hours=_SCOREBOARD_ISSUE_CUTOFF_HOUR))
+    deadline = publication_timing(ready, cutoff=cutoff)
+    if ready <= start or deadline is IssueTiming.LATE:
+        return deadline, ready
+
+    trusted = coord._store.has_verified_power(iso)
+    actuals = (coord._store_hourly_actuals(iso) or {}) if trusted else {}
+    first_edge = (
+        snap.first_local_edge_production,
+        coord._store.first_actuals_edge_production(iso) if trusted else None,
+    )
+    starts = [parsed for stamp in first_edge if (parsed := _parse_aware_issue_stamp(stamp))]
+    for curve in (snap.raw_hourly_wh, snap.corrected_hourly_wh, *additional_curves, *actuals.values()):
+        starts.extend(_positive_starts(curve))
+    first = min((stamp for stamp in starts if dt_util.as_local(stamp).date() == day), default=None)
     edge_end = _next_utc_hour_boundary(start)
-    if start >= min(edge_end, issued_at):
-        return False
-    # Diffuse irradiance can yield energy even below the twilight threshold.
-    return not (
-        _legacy_leading_edge_known(snap, start, edge_end)
+    edge_unknown = start < edge_end and not (
+        snap.leading_edge_forecast_known is True
+        or _legacy_leading_edge_known(snap, start, edge_end)
         or _proved_zero_local_edges(snap, start, day)
     )
+    return publication_timing(
+        ready, first_production=first, possible_production=start if edge_unknown else None,
+    ), ready
+
+
+def issued_after_cutoff(coord, snap: IssuedSnapshot, day: date) -> bool:
+    """Reject unproven publication, confirmed lateness and unresolved early edges."""
+    timing, _ = issue_timing(coord, snap, day)
+    return timing is not IssueTiming.ELIGIBLE
 
 
 def dominant_weather_class(coord, snap: IssuedSnapshot, iso: str) -> str:

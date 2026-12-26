@@ -18,7 +18,6 @@ pytest.importorskip("homeassistant")
 from homeassistant.core import State  # noqa: E402
 
 from custom_components.balcony_solar_forecast.const import (  # noqa: E402
-    CORRECTION_SOURCE_NONE,
     INTRADAY_NEUTRAL,
     LEARNER_SNAPSHOT_RING,
 )
@@ -81,6 +80,15 @@ class _FakeStore:
         self.actuals: dict[str, dict] = {}
         self.hourly_actuals: dict[str, dict[str, dict[str, float]]] = {}
 
+    async def async_checkpoint(self) -> None:
+        """In-memory writes are already available to all readers."""
+
+    async def async_close(self, *, failed_setup=False):
+        await self.async_flush()
+
+    async def async_flush(self) -> None:
+        """There is no disk I/O in this stand-in."""
+
     # v2 learner state
     def get_bias_state(self) -> BiasState:
         return BiasState.from_dict(self.bias)
@@ -137,6 +145,9 @@ class _FakeStore:
         self.inverter_cal = state.to_dict()
 
     # config fingerprint the day-ahead bias was learned against (A4)
+    async def async_upgrade_classifier(self, fingerprint):
+        return False
+
     def get_config_fingerprint(self):
         return getattr(self, "config_fingerprint", None)
 
@@ -148,6 +159,18 @@ class _FakeStore:
         if previous is not None and isinstance(fp, str) and previous != fp:
             self.config_fingerprint_changed = True
         self.config_fingerprint = fp
+
+    def get_bootstrap_provenance(self) -> dict:
+        return copy.deepcopy(getattr(self, "bootstrap_provenance", {}))
+
+    def restore_bootstrap_provenance(self, snapshot, *learners: str) -> None:
+        restored = snapshot.bootstrap_provenance or {}
+        self.bootstrap_provenance = self.get_bootstrap_provenance()
+        for learner in learners or ("bias", "shademap", "quantile"):
+            if learner in restored:
+                self.bootstrap_provenance[learner] = copy.deepcopy(restored[learner])
+            else:
+                self.bootstrap_provenance.pop(learner, None)
 
     # rollback ring (real ForecastStore API)
     def get_snapshots(self):
@@ -180,6 +203,9 @@ class _FakeStore:
 
     def has_actuals(self, iso):
         return iso in self.actuals
+
+    def has_verified_power(self, iso):
+        return self.has_verified_actuals(iso)
 
     def has_verified_actuals(self, iso):
         # Existing coordinator fixtures inject trusted measurement labels.
@@ -311,8 +337,7 @@ def _make_coordinator(store: _FakeStore | None = None) -> BalconySolarCoordinato
     from collections import deque
 
     c._intraday_samples = deque()
-    c._correction_source = CORRECTION_SOURCE_NONE
-    c._last_result = None
+    c._generation = None
     # Shade-profile diagram selection + memo (normally set in __init__).
     c._shade_profile_module = None
     c._shade_profile_date = None
@@ -335,3 +360,19 @@ def _make_coordinator(store: _FakeStore | None = None) -> BalconySolarCoordinato
     # AC-side Phase 3 inverter calibration: neutral (untrusted) by default.
     c._inverter_cal_state = InverterCalState()
     return c
+
+
+def _set_test_result(coord, result, *, weather=None):
+    """Attach an authored engine result for tests of isolated forecast consumers."""
+    from types import SimpleNamespace
+
+    from custom_components.balcony_solar_forecast.coordinator import dt_util
+
+    now = dt_util.utcnow()
+    time_zone = coord.hass.config.time_zone
+    coord._generation = None if result is None else SimpleNamespace(
+        result=result, weather=weather, site=coord._site, now=now, time_zone=time_zone,
+        local_tz=dt_util.as_local(now).tzinfo, tz=dt_util.get_time_zone(time_zone),
+        day_factor=getattr(coord, "_day_factor", {}), provenance={},
+        inverter_eta=coord._configured_inverter_eta(), shademap=None,
+    )

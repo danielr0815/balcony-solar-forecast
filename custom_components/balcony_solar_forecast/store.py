@@ -71,10 +71,8 @@ clamps every factor into its legal band and yields a neutral state on
 garbage), so a corrupt learner blob degrades to neutral factors (1.0 / empty
 bins), logging a warning rather than raising.
 
-**Writes** are bundled via ``async_delay_save`` (eMMC-friendly, ≤ a few
-writes/day) with an explicit flush on unload / HA stop. The last-good payload
-write is additionally time-gated (``PAYLOAD_MIN_SAVE_INTERVAL_SECONDS``) so
-the 30-min fetch cadence cannot rewrite the multi-hundred-KB store ~48x/day.
+**Routine writes** share a six-hour cadence via ``async_delay_save``.
+Nightly checkpoints, learner actions, unload and HA stop can flush separately.
 
 All state here is plain JSON-serialisable dicts; the learner dataclasses live
 in ``core/types.py`` and are (de)serialised only at the section boundaries.
@@ -84,12 +82,21 @@ as module-level functions so it is testable without a running ``hass``.
 
 from __future__ import annotations
 
+import asyncio
 import logging
 import time
+from collections.abc import Callable
+from copy import deepcopy
+from dataclasses import dataclass, replace
+from datetime import date
 from typing import Any
 
-from homeassistant.core import HomeAssistant
+from homeassistant.core import CoreState, HomeAssistant
+from homeassistant.exceptions import HomeAssistantError
+from homeassistant.helpers.json import json_bytes
 from homeassistant.helpers.storage import Store
+from homeassistant.util.file import WriteError
+from homeassistant.util.json import SerializationError
 
 from .const import (
     BOOTSTRAP_KEY_BIAS,
@@ -98,14 +105,17 @@ from .const import (
     BOOTSTRAP_KEY_SHADEMAP,
     BOOTSTRAP_KEY_SITE_SIGNATURE,
     BOOTSTRAP_MAX_BIN_N,
+    BOOTSTRAP_MAX_RANGE_DAYS,
     BOOTSTRAP_SCHEMA_VERSION,
+    CLASSIFIER_VERSION,
+    DAY_AHEAD_BIAS_RESEED_N,
     DROPOUT_REASONS,
     HOURLY_ACTUALS_RING_DAYS,
     LEARNER_SNAPSHOT_RING,
-    PAYLOAD_MIN_SAVE_INTERVAL_SECONDS,
     STORAGE_DATA_VERSION,
     STORAGE_DATA_VERSION_V2,
     STORAGE_DATA_VERSION_V3,
+    STORAGE_MIN_SAVE_INTERVAL_SECONDS,
     STORAGE_SAVE_DELAY_SECONDS,
     STORAGE_VERSION,
     STORE_KEY_ACTUALS_LOG,
@@ -126,6 +136,11 @@ from .const import (
     STORE_KEY_TRAINED_DAYS,
     TRAINED_DAYS_RING,
 )
+from .core.bootstrap_build import (
+    BOOTSTRAP_LEARNERS,
+    BOOTSTRAP_TRAINING_PROVENANCE,
+    BOOTSTRAP_WEATHER_SOURCES,
+)
 from .core.types import (
     BiasState,
     DriftState,
@@ -133,11 +148,14 @@ from .core.types import (
     LearnerSnapshot,
     QuantileState,
     ScoreboardState,
+    ShademapBin,
     ShademapState,
     _finite_json_float,
     _safe_int,
 )
 
+_BOOTSTRAP_PROVENANCE = "bootstrap_provenance"
+_LAST_ROUTINE_WRITE = "last_routine_write"
 _INVERTER_TRAINED_DAYS = "inverter_cal_trained_days"
 _UNVERIFIED_INVERTER_CAL = "inverter_cal_unverified_legacy"
 _VERIFIED_ACTUALS = "verified_five_minute_actuals"
@@ -145,6 +163,16 @@ _VERIFIED_LOCAL_EDGES = "verified_local_day_edges"
 _ACTUALS_CONTEXT = "verified_actuals_context"
 _LATE_ISSUED = "confirmed_late_issued"
 _CONFIG_FINGERPRINT_CHANGED = "config_fingerprint_changed"
+_CLASSIFIER = "classifier_version"
+_CLASSIFIER_BACKUP = "classifier_backup"
+# Separate from the rolling undo list. The former learner state must not
+# age out or re-enter the active classifier through an ordinary rollback.
+_CLASSIFIER_SECTIONS = (
+    STORE_KEY_CONFIG_FINGERPRINT, STORE_KEY_BIAS_STATE, STORE_KEY_SHADEMAP_STATE,
+    STORE_KEY_QUANTILE_STATE, STORE_KEY_DRIFT_STATE, STORE_KEY_LEARNER_SNAPSHOTS,
+    STORE_KEY_TRAINED_DAYS, STORE_KEY_INVERTER_CAL_STATE, _INVERTER_TRAINED_DAYS,
+    _BOOTSTRAP_PROVENANCE,
+)
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -447,9 +475,12 @@ def _coerce_snapshots(raw: Any) -> list[dict[str, Any]]:
     """
     if not isinstance(raw, list):
         return []
-    snaps = [LearnerSnapshot.from_dict(e).to_dict() for e in raw]
-    if len(snaps) > LEARNER_SNAPSHOT_RING:
-        snaps = snaps[-LEARNER_SNAPSHOT_RING:]
+    snaps = []
+    for entry in raw[-LEARNER_SNAPSHOT_RING:]:
+        snapshot = LearnerSnapshot.from_dict(entry).to_dict()
+        if provenance := _coerce_bootstrap_provenance(snapshot.pop(_BOOTSTRAP_PROVENANCE, None)):
+            snapshot[_BOOTSTRAP_PROVENANCE] = provenance
+        snaps.append(snapshot)
     return snaps
 
 
@@ -579,6 +610,8 @@ def _validate_learner_sections(
                     bindings = evidence.get("bindings")
                     first = evidence.get("first_edge_production")
                     entry: dict[str, object] = {}
+                    if evidence.get("power_verified") is True:
+                        entry["power_verified"] = True
                     if (isinstance(bindings, dict) and bindings.keys() == state[STORE_KEY_ACTUALS_LOG][day].keys()
                             and all(isinstance(value, str) and value for value in bindings.values())):
                         entry["bindings"] = dict(bindings)
@@ -602,6 +635,11 @@ def _validate_learner_sections(
     state[STORE_KEY_DRIFT_STATE] = DriftState.from_dict(
         raw.get(STORE_KEY_DRIFT_STATE, {})
     ).to_dict()
+    if provenance := _coerce_bootstrap_provenance(raw.get(_BOOTSTRAP_PROVENANCE)):
+        state[_BOOTSTRAP_PROVENANCE] = provenance
+    last_write = _finite_json_float(raw.get(_LAST_ROUTINE_WRITE))
+    if last_write is not None and last_write > 0:
+        state[_LAST_ROUTINE_WRITE] = last_write
     state[STORE_KEY_LEARNER_SNAPSHOTS] = _coerce_snapshots(
         raw.get(STORE_KEY_LEARNER_SNAPSHOTS)
     )
@@ -631,6 +669,15 @@ def _validate_learner_sections(
     # the coordinator treats as "first start, just record").
     raw_fp = raw.get(STORE_KEY_CONFIG_FINGERPRINT)
     state[STORE_KEY_CONFIG_FINGERPRINT] = raw_fp if isinstance(raw_fp, str) else None
+    version = raw.get(_CLASSIFIER)
+    if type(version) is int and 0 < version <= CLASSIFIER_VERSION:
+        state[_CLASSIFIER] = version
+    backup = raw.get(_CLASSIFIER_BACKUP)
+    if isinstance(backup, dict) and isinstance(backup.get(STORE_KEY_BIAS_STATE), dict):
+        # The backup is opaque historical evidence. Never convert or activate it.
+        state[_CLASSIFIER_BACKUP] = {
+            key: backup[key] for key in (*_CLASSIFIER_SECTIONS, _CLASSIFIER, "taken_at") if key in backup
+        }
     if raw.get(_CONFIG_FINGERPRINT_CHANGED) is True:
         state[_CONFIG_FINGERPRINT_CHANGED] = True
     # Learning health (0.23.1): same additive contract — a store predating the
@@ -716,6 +763,137 @@ def _validate_v3(raw: dict[str, Any]) -> dict[str, Any]:
     return state
 
 
+def _bootstrap_mapping(raw: Any, label: str) -> dict:
+    if not isinstance(raw, dict) or any(not isinstance(key, str) or not key for key in raw):
+        raise ValueError(f"{label} must be an object with nonempty string keys")
+    return raw
+
+
+def _bootstrap_section(payload: dict, section: str, member: str) -> dict:
+    raw = _bootstrap_mapping(payload.get(section), section)
+    version = raw.get("version", 1)
+    if type(version) is not int or version != 1:
+        raise ValueError(f"unsupported {section} version {version!r}")
+    return _bootstrap_mapping(raw.get(member), f"{section}.{member}")
+
+
+def _require_bootstrap_sample(raw: Any, label: str, *fields: str) -> None:
+    sample = _bootstrap_mapping(raw, label)
+    if type(sample.get("n")) is not int or any(
+        _finite_json_float(sample.get(field)) is None for field in fields
+    ):
+        raise ValueError(f"{label} must contain numeric values for n, {', '.join(fields)}")
+
+
+def _bootstrap_date(value: Any) -> bool:
+    if not isinstance(value, str) or len(value) != 10:
+        return False
+    try:
+        return date.fromisoformat(value).isoformat() == value
+    except ValueError:
+        return False
+
+
+def _bootstrap_training_days(raw: Any) -> dict[str, list[str]]:
+    days = _bootstrap_mapping(raw, "bootstrap training days")
+    if len(days) > BOOTSTRAP_MAX_RANGE_DAYS:
+        raise ValueError("too many bootstrap training days")
+    if any(
+        not _bootstrap_date(day)
+        or not isinstance(sources, list)
+        or not 1 <= len(sources) <= len(BOOTSTRAP_WEATHER_SOURCES)
+        or any(not isinstance(source, str) or source not in BOOTSTRAP_WEATHER_SOURCES
+               for source in sources)
+        for day, sources in days.items()
+    ):
+        raise ValueError("invalid bootstrap training date or weather source")
+    return {day: sorted(set(sources)) for day, sources in days.items()}
+
+
+def _coerce_bootstrap_provenance(raw: Any) -> dict:
+    """Tolerate damaged local provenance without touching learner states."""
+    if not isinstance(raw, dict):
+        return {}
+    clean = {}
+    for learner in BOOTSTRAP_LEARNERS:
+        entry = raw.get(learner)
+        if not isinstance(entry, dict):
+            continue
+        status = entry.get("status")
+        if status not in ("verified", "geometry", "unverified"):
+            continue
+        try:
+            days = _bootstrap_training_days(entry.get("days"))
+        except ValueError:
+            continue
+        clean[learner] = {"status": status, "days": days}
+    return clean
+
+
+def _legacy_forecast_origin_unknown(payload: dict) -> bool:
+    """Previous exports report weather in aggregate, without proofs per day."""
+    weather = payload.get("weather_provenance")
+    if not isinstance(weather, dict):
+        return True
+    ineligible = BOOTSTRAP_WEATHER_SOURCES - {"as_issued", "unknown"}
+    if weather.get("weather_source") in (*ineligible, "mixed"):
+        return False
+    counts = weather.get("hours_by_weather_source")
+    return not isinstance(counts, dict) or not ineligible.intersection(counts)
+
+
+def _validate_bootstrap_training(
+    payload: dict,
+    training: dict[str, dict[str, list[str]]],
+    shade: ShademapState,
+    bias: BiasState,
+    quantile: QuantileState | None,
+) -> None:
+    """Reject inconsistent evidence without changing any learner or snapshot."""
+    if training["shademap"] and not any(
+        sample.n > 0 for bins in shade.channels.values() for sample in bins.values()
+    ):
+        raise ValueError("bootstrap shademap training days require learned bins")
+    if training["bias"] and not any(cell.n > 0 for cell in bias.cells.values()):
+        raise ValueError("bootstrap bias training days require learned cells")
+    if training["quantile"]:
+        quantile_days = {
+            day for ring in quantile.bins.values() for day, _ in ring
+        } if quantile is not None else set()
+        if training["quantile"].keys() != quantile_days:
+            raise ValueError("bootstrap quantile training days do not match the sample dates")
+
+    issued_days = {
+        day for learner in ("bias", "quantile")
+        for day, sources in training[learner].items()
+        if sources == ["as_issued"]
+    }
+    if any(
+        training[learner][day] != ["as_issued"]
+        for learner in BOOTSTRAP_LEARNERS
+        for day in issued_days.intersection(training[learner])
+    ):
+        raise ValueError("bootstrap learners disagree on the weather for an as-issued day")
+
+    weather = payload.get("weather_provenance")
+    if not isinstance(weather, dict):
+        return
+    sources_claimed = {
+        source for sources in training["shademap"].values() for source in sources
+    }
+    if issued_days:
+        sources_claimed.add("as_issued")
+    if not sources_claimed:
+        return
+    reported = weather.get("weather_source")
+    if reported in (*BOOTSTRAP_WEATHER_SOURCES, "none") and sources_claimed != {reported}:
+        raise ValueError("bootstrap training sources conflict with the range weather source")
+    if "hours_by_weather_source" in weather:
+        counts = _bootstrap_mapping(weather["hours_by_weather_source"], "bootstrap weather hour counts")
+        if any((_finite_json_float(counts.get(source)) or 0) <= 0 for source in sources_claimed):
+            raise ValueError("bootstrap training sources are missing from the range weather hours")
+
+
 def ingest_bootstrap(
     current_shademap: ShademapState,
     current_bias: BiasState,
@@ -723,56 +901,63 @@ def ingest_bootstrap(
     *,
     expected_signature: str | None = None,
 ) -> tuple[ShademapState, BiasState]:
-    """Validate + clamp a backfill bootstrap payload into learner states.
+    """Strictly validate the import structure, then clamp its numeric values.
 
-    Returns the ``(shademap, bias)`` to persist. Raises ``ValueError`` ONLY on
-    a schema mismatch / non-dict payload / site-signature mismatch (the import
-    service surfaces that to the operator); every value inside a well-formed
-    payload is clamped, never rejected. The backfilled shademap bins have their
-    sample count ``n`` capped at ``BOOTSTRAP_MAX_BIN_N`` so live 15-min data
-    overrides the hourly-smeared backfill quickly (SPEC §12.5).
-
-    When ``expected_signature`` is given, the payload's
-    ``BOOTSTRAP_KEY_SITE_SIGNATURE`` MUST match it (a bootstrap built for a
-    different site — wrong coordinates / renamed planes — would replace the
-    learner state with geometrically wrong bins, SPEC §12.5). A payload with no
-    signature is accepted (older backfill files) but logged.
-
-    Ingestion is a REPLACE of the learner state from the (trusted, offline-
-    generated) bootstrap, not a merge: the backfill job produces a complete
-    cold-start map, and merging partial bins with capped credit would be
-    ambiguous. Callers snapshot the prior state first (rollback ring).
+    Local store loading remains tolerant. The import needs explicit bias and
+    shademap sections, and validates any optional quantile section before a
+    caller can snapshot or replace anything (SPEC §12.5).
     """
     if not isinstance(payload, dict):
         raise ValueError("bootstrap payload is not an object")
+    # Python's JSON reader accepts arbitrary integers and lone surrogates.
+    # HA cannot persist them. Check the original file, including keys, before
+    # either preview or apply can create a rollback point.
+    try:
+        json_bytes(payload)
+    except (TypeError, ValueError):
+        raise ValueError("bootstrap data cannot be serialized by Home Assistant") from None
     schema = payload.get(BOOTSTRAP_KEY_SCHEMA)
-    if schema != BOOTSTRAP_SCHEMA_VERSION:
+    if type(schema) is not int or schema != BOOTSTRAP_SCHEMA_VERSION:
         raise ValueError(
             f"unsupported bootstrap schema {schema!r} "
             f"(expected {BOOTSTRAP_SCHEMA_VERSION})"
         )
-    if expected_signature is not None:
-        got_sig = payload.get(BOOTSTRAP_KEY_SITE_SIGNATURE)
-        if got_sig is None:
-            _LOGGER.warning(
-                "Bootstrap has no site signature; importing without the site "
-                "sanity check"
-            )
-        elif got_sig != expected_signature:
-            raise ValueError(
-                f"bootstrap site signature {got_sig!r} does not match this "
-                f"site ({expected_signature!r}); it was built for a different "
-                "configuration"
-            )
+    if BOOTSTRAP_KEY_SITE_SIGNATURE in payload:
+        got_sig = payload[BOOTSTRAP_KEY_SITE_SIGNATURE]
+        if not isinstance(got_sig, str) or not got_sig:
+            raise ValueError("bootstrap site signature must be a nonempty string")
+        if expected_signature is not None and got_sig != expected_signature:
+            raise ValueError("bootstrap site signature does not match this site configuration")
+    elif expected_signature is not None:
+        _LOGGER.warning("Bootstrap has no site signature; site compatibility cannot be verified")
 
-    # Shademap: validate/clamp via the dataclass, then cap every bin's n.
-    shademap = ShademapState.from_dict(payload.get(BOOTSTRAP_KEY_SHADEMAP, {}))
-    shademap = _cap_shademap_credit(shademap, BOOTSTRAP_MAX_BIN_N)
+    cells = _bootstrap_section(payload, BOOTSTRAP_KEY_BIAS, "cells")
+    for cell in cells.values():
+        _require_bootstrap_sample(cell, "bias cell", "theta", "covariance")
+    channels = _bootstrap_section(payload, BOOTSTRAP_KEY_SHADEMAP, "channels")
+    for bins in channels.values():
+        for sample in _bootstrap_mapping(bins, "shademap channel").values():
+            _require_bootstrap_sample(sample, "shademap bin", "tau")
+            if "opaque_evidence" in sample and not ShademapBin.valid_opaque_evidence(
+                sample["opaque_evidence"], sample["n"],
+            ):
+                raise ValueError("shademap opaque_evidence must contain distinct ISO dates within the bin credit")
+    if BOOTSTRAP_KEY_QUANTILE in payload:
+        bins = _bootstrap_section(payload, BOOTSTRAP_KEY_QUANTILE, "bins")
+        for ring in bins.values():
+            if not isinstance(ring, list):
+                raise ValueError("quantile bin must contain a list of samples")
+            for sample in ring:
+                if isinstance(sample, (list, tuple)):
+                    if len(sample) != 2 or (sample[0] != "" and not _bootstrap_date(sample[0])):
+                        raise ValueError("quantile sample must contain an ISO date and a number")
+                    sample = sample[1]
+                if _finite_json_float(sample) is None:
+                    raise ValueError("quantile sample must contain a finite number")
 
-    # Day-ahead bias: validate/clamp via the dataclass (already band-clamped).
-    bias = BiasState.from_dict(payload.get(BOOTSTRAP_KEY_BIAS, {}))
-
-    return shademap, bias
+    shade = ShademapState.from_dict(payload[BOOTSTRAP_KEY_SHADEMAP])
+    bias = BiasState.from_dict(payload[BOOTSTRAP_KEY_BIAS])
+    return _cap_shademap_credit(shade, BOOTSTRAP_MAX_BIN_N), bias
 
 
 def _cap_shademap_credit(state: ShademapState, max_n: int) -> ShademapState:
@@ -781,14 +966,12 @@ def _cap_shademap_credit(state: ShademapState, max_n: int) -> ShademapState:
     Uses the dataclass round-trip so tau stays clamped; only the sample count
     is reduced (never raised). A bin already below the cap is untouched.
     """
-    from dataclasses import replace
-
-    from .core.types import ShademapBin
 
     capped: dict[str, dict[str, ShademapBin]] = {}
     for chan, bins in state.channels.items():
         capped[chan] = {
-            bk: replace(b, n=min(int(b.n), int(max_n))) for bk, b in bins.items()
+            bk: replace(b, n=min(int(b.n), int(max_n)), opaque_evidence=b.opaque_evidence[:max_n])
+            for bk, b in bins.items()
         }
     return ShademapState(channels=capped, version=state.version)
 
@@ -798,13 +981,113 @@ def _cap_shademap_credit(state: ShademapState, max_n: int) -> ShademapState:
 # ===========================================================================
 
 
-def _build_store(hass: HomeAssistant, entry_id: str) -> Store[dict[str, Any]]:
-    """Build the HA ``Store`` (seam: tests may inject a fake instead)."""
-    return Store(
-        hass,
-        STORAGE_VERSION,
-        f"balcony_solar_forecast.{entry_id}",
-    )
+@dataclass(frozen=True)
+class BootstrapPlan:
+    """Validated replacements and the same before/after view for preview and apply."""
+
+    updates: dict[str, tuple[str, dict]]
+    provenance: dict
+    counts_before: dict[str, dict[str, int]]
+    counts_after: dict[str, dict[str, int]]
+    date_range: dict[str, str] | None
+
+    def summary(self) -> dict[str, Any]:
+        def flat(counts: dict[str, dict[str, int]]) -> dict[str, int]:
+            return {
+                f"{learner}_{name}": count
+                for learner, section in counts.items() for name, count in section.items()
+            }
+
+        return {
+            **flat(self.counts_after),
+            "previous": flat(self.counts_before),
+            "date_range": self.date_range,
+            "sections": {
+                learner: {
+                    "action": "replace" if learner in self.updates else "preserve",
+                    "before": self.counts_before[learner],
+                    "after": self.counts_after[learner],
+                }
+                for learner in BOOTSTRAP_LEARNERS
+            },
+            "replaced_learners": list(self.updates),
+            "bootstrap_provenance": _coerce_bootstrap_provenance(self.provenance),
+        }
+
+
+def _learner_counts(
+    shade: ShademapState, bias: BiasState, quantile: QuantileState,
+) -> dict[str, dict[str, int]]:
+    return {
+        "bias": {"cells": len(bias.cells)},
+        "shademap": {
+            "channels": len(shade.channels),
+            "bins": sum(len(bins) for bins in shade.channels.values()),
+            "samples": sum(sample.n for bins in shade.channels.values() for sample in bins.values()),
+        },
+        "quantile": {
+            "bins": len(quantile.bins),
+            "samples": sum(len(ring) for ring in quantile.bins.values()),
+        },
+    }
+
+
+class _CheckpointWriteError(HomeAssistantError):
+    """A forecast store checkpoint could not be confirmed."""
+
+
+@dataclass
+class _CheckpointAttempt:
+    data: dict[str, Any]
+    deferred: bool
+    written: bool = False
+    error: SerializationError | WriteError | None = None
+
+
+class _ForecastStorage(Store[dict[str, Any]]):
+    """Keep HA's delayed/final writer and observe its actual write outcome."""
+
+    def __init__(
+        self, hass: HomeAssistant, entry_id: str, on_write_failure: Callable[[], None],
+    ) -> None:
+        super().__init__(
+            hass, STORAGE_VERSION, f"balcony_solar_forecast.{entry_id}", atomic_writes=True,
+        )
+        self._on_write_failure = on_write_failure
+        self._checkpoint: _CheckpointAttempt | None = None
+
+    async def async_save_checked(self, data: dict[str, Any]) -> bool:
+        """Return False when HA queues the write for its final-write event."""
+        attempt = _CheckpointAttempt(dict(data), self.hass.state is CoreState.stopping)
+        self._checkpoint = attempt
+        try:
+            await self.async_save(attempt.data)
+            if attempt.error is not None or (not attempt.written and not attempt.deferred):
+                raise _CheckpointWriteError("Could not write forecast store checkpoint.") from attempt.error
+            return attempt.written
+        finally:
+            if self._checkpoint is attempt and not attempt.deferred:
+                self._checkpoint = None
+
+    async def _async_write_data(self, data: dict) -> None:
+        # HA consumes this envelope under its write lock and logs these
+        # errors one level up. Observe the outcome without changing that path.
+        attempt = self._checkpoint
+        if attempt is not None and data.get("data") is not attempt.data:
+            attempt = None
+        try:
+            await super()._async_write_data(data)
+        except (SerializationError, WriteError) as err:
+            if attempt is not None:
+                attempt.error = err
+            self._on_write_failure()
+            raise
+        else:
+            if attempt is not None:
+                attempt.written = True
+        finally:
+            if attempt is not None and self._checkpoint is attempt:
+                self._checkpoint = None
 
 
 class ForecastStore:
@@ -820,14 +1103,15 @@ class ForecastStore:
         # ``store`` is an injection seam for tests (a fake exposing the four
         # async_* methods); production callers pass only (hass, entry_id).
         self._store: Store[dict[str, Any]] = (
-            store if store is not None else _build_store(hass, entry_id)
+            store if store is not None else _ForecastStorage(hass, entry_id, self._schedule_save)
         )
         self._data: dict[str, Any] = _empty_state()
-        # Monotonic timestamp of the last time the last-good payload was
-        # scheduled for disk write; None until the first payload persist.
-        # Used to time-gate payload writes (eMMC-wear budget, SPEC §16.3).
-        self._last_payload_save_at: float | None = None
-        self._scheduled_since_flush = False
+        self._next_routine_write: float | None = None
+        self._dirty = False
+        self._changed_since_checkpoint = False
+        self._delay_scheduled = False
+        self._flush_lock = asyncio.Lock()
+        self._closing = False
 
     # ------------------------------------------------------------------
     # Load / persist
@@ -843,6 +1127,11 @@ class ForecastStore:
         raw = await self._store.async_load()
         prior_version = raw.get(_SCHEMA_KEY) if isinstance(raw, dict) else None
         self._data = validate_state(raw)
+        if stamp := self._data.get(_LAST_ROUTINE_WRITE):
+            elapsed = max(0.0, time.time() - stamp)
+            self._next_routine_write = time.monotonic() + max(
+                0.0, STORAGE_MIN_SAVE_INTERVAL_SECONDS - elapsed,
+            )
         # Persist a migration/repair so the on-disk schema advances. Only when
         # there WAS something on disk that differed from the current schema —
         # a first-ever empty load stays lazy (nothing to write yet).
@@ -850,30 +1139,101 @@ class ForecastStore:
             self._schedule_save()
 
     def _schedule_save(self) -> None:
-        """Bundle a delayed write (eMMC-friendly)."""
-        self._scheduled_since_flush = True
-        self._store.async_delay_save(lambda: self._data, STORAGE_SAVE_DELAY_SECONDS)
+        """Bundle all routine changes behind a single, fixed deadline."""
+        self._dirty = True
+        self._changed_since_checkpoint = True
+        if self._closing or self._delay_scheduled or self._flush_lock.locked():
+            return
+        if isinstance(self._store, _ForecastStorage) and self._store.hass.state in (
+            CoreState.stopping, CoreState.final_write,
+        ):
+            return  # Keep HA's queued final checkpoint intact.
+        delay: float = STORAGE_SAVE_DELAY_SECONDS
+        if self._next_routine_write is not None:
+            delay = max(delay, self._next_routine_write - time.monotonic())
+        self._delay_scheduled = True
+        # HA moves the deadline on repeated registrations. Keep the existing
+        # deadline and read all intervening changes when HA serializes the data.
+        self._store.async_delay_save(self._routine_snapshot, delay)
 
-    async def async_flush_pending(self) -> None:
-        """Join a writer created by this setup attempt before a retry or removal."""
-        if self._scheduled_since_flush:
+    def _routine_snapshot(self) -> dict[str, Any]:
+        """Charge the cadence when HA takes the data for a routine write."""
+        self._delay_scheduled = False
+        self._dirty = False
+        self._data[_LAST_ROUTINE_WRITE] = time.time()
+        self._next_routine_write = time.monotonic() + STORAGE_MIN_SAVE_INTERVAL_SECONDS
+        return self._data
+
+    async def async_close(self, *, failed_setup: bool = False) -> None:
+        """A retired writer must never retry over a replacement entry."""
+        self._closing = True
+        if failed_setup:
+            await self.async_flush_pending()
+        else:
             await self.async_flush()
 
-    async def async_flush(self) -> None:
-        """Write immediately, cancelling any pending delayed save.
+    async def async_flush_pending(self) -> None:
+        """Join any writer started by this failed setup before a retry/removal."""
+        if self._changed_since_checkpoint:
+            await self.async_flush()
 
-        Called on unload / HA stop so a reload cannot beat the delayed write
-        and read back a stale last-good cache (cf. battery_manager review).
-        Resets the payload write-gate: the in-memory payload is now on disk.
-        """
-        # Clear before the await so a new writer scheduled during I/O stays visible.
-        self._scheduled_since_flush = False
+    async def async_checkpoint(self) -> None:
+        """Checkpoint unwritten changes after the nightly sweep."""
+        if self._dirty:
+            await self.async_flush()
+
+    async def async_flush(self, *, updates: dict[str, Any] | None = None) -> bool:
+        """Checkpoint the store and publish optional updates after confirmation."""
         try:
-            await self._store.async_save(self._data)
+            async with self._flush_lock:
+                # Changes arriving while HA is waiting on I/O may queue
+                # another routine save, but must not replace this checkpoint.
+                self._dirty = False
+                self._changed_since_checkpoint = False
+                save = asyncio.create_task(self._async_save_confirmed(updates))
+                try:
+                    cancellation = None
+                    while not save.done():
+                        try:
+                            await asyncio.shield(save)
+                        except asyncio.CancelledError as err:
+                            # Unload can cancel an already cancelled caller.
+                            # Keep the executor joined before releasing the lock.
+                            cancellation = err
+                    written = save.result()
+                    if cancellation is not None:
+                        raise cancellation
+                    return written
+                finally:
+                    self._delay_scheduled = False
+        finally:
+            if self._dirty:
+                self._schedule_save()
+
+    async def _async_save_confirmed(self, updates: dict[str, Any] | None) -> bool:
+        """Write staged updates while the live store continues to serve the old state."""
+        reject_updates = updates is not None and isinstance(self._store, _ForecastStorage) and (
+            self._store.hass.state in (CoreState.stopping, CoreState.final_write)
+        )
+        # HA may queue an ordinary checkpoint for final_write. Never give that
+        # queue an import whose caller cannot receive a confirmed result.
+        data = {**self._data, **updates} if updates is not None and not reject_updates else self._data
+        try:
+            if isinstance(self._store, _ForecastStorage):
+                written = await self._store.async_save_checked(data)
+            else:
+                await self._store.async_save(data)
+                written = True
         except BaseException:
-            self._scheduled_since_flush = True
+            self._schedule_save()
             raise
-        self._last_payload_save_at = time.monotonic()
+        if not written:
+            self._schedule_save()
+        if written and updates is not None and not reject_updates:
+            # Commit inside the shielded task, even if the caller was cancelled
+            # after HA started writing. Preserve concurrent changes to other keys.
+            self._data.update(updates)
+        return written and not reject_updates
 
     async def async_remove(self) -> None:
         """Delete the persisted file (entry removal)."""
@@ -886,30 +1246,13 @@ class ForecastStore:
     def set_last_payload(
         self, payload: dict[str, Any], fetched_at: str, *, request_key: dict | None = None,
     ) -> None:
-        """Record the freshest good Open-Meteo payload and its fetch time.
-
-        The in-memory copy is always updated (so the degradation ladder and a
-        clean unload/HA-stop flush see the latest weather), but a disk write is
-        *time-gated*: it is only scheduled at most every
-        ``PAYLOAD_MIN_SAVE_INTERVAL_SECONDS`` (SPEC §16.3 eMMC-wear budget). The
-        nightly job and the unload/HA-stop flush guarantee eventual persistence.
-        """
+        """Record the freshest weather and bundle its persistence with other changes."""
         self._data[STORE_KEY_LAST_PAYLOAD] = {
             "fetched_at": fetched_at,
             "payload": payload,
         }
         if request_key is not None:
             self._data[STORE_KEY_LAST_PAYLOAD]["request_key"] = request_key
-        now = time.monotonic()
-        if (
-            self._last_payload_save_at is not None
-            and now - self._last_payload_save_at < PAYLOAD_MIN_SAVE_INTERVAL_SECONDS
-        ):
-            # Too soon since the last disk write: keep the fresh in-memory copy
-            # but do not touch the disk (a later ring write, the nightly job, or
-            # the unload flush will persist it).
-            return
-        self._last_payload_save_at = now
         self._schedule_save()
 
     def get_last_payload(self) -> dict[str, Any] | None:
@@ -1015,6 +1358,11 @@ class ForecastStore:
         return (iso_date in self._data.get(_VERIFIED_ACTUALS, ())
                 and bool(self.get_actuals(iso_date)) and bool(self.get_hourly_actuals(iso_date)))
 
+    def has_verified_power(self, iso_date: str) -> bool:
+        """Coverage alone in legacy files does not establish a power unit."""
+        context = self._data.get(_ACTUALS_CONTEXT, {}).get(iso_date, {})
+        return context.get("power_verified") is True and self.has_verified_actuals(iso_date)
+
     def has_verified_local_day_edges(self, iso_date: str) -> bool:
         """Whether the two local midnight fragments carry adequate evidence."""
         return iso_date in self._data.get(_VERIFIED_LOCAL_EDGES, ()) and self.has_verified_actuals(iso_date)
@@ -1040,8 +1388,9 @@ class ForecastStore:
         previous = self.get_hourly_actuals(iso_date) if self.has_verified_actuals(iso_date) else None
         previous_edges = self.has_verified_local_day_edges(iso_date)
         previous_bindings = self.actuals_bindings(iso_date)
-        old_first = self.first_actuals_edge_production(iso_date)
-        old_clipped = self.actuals_shademap_clip_hours(iso_date)
+        trusted = self.has_verified_power(iso_date)
+        old_first = self.first_actuals_edge_production(iso_date) if trusted else None
+        old_clipped = self.actuals_shademap_clip_hours(iso_date) if trusted else {}
         clipped = _retain_shademap_clip_hours(shademap_clip_hours, hourly)
         if previous is not None and not replace_binding:
             if previous_bindings is not None and bindings is not None and previous_bindings != bindings:
@@ -1058,6 +1407,8 @@ class ForecastStore:
                 # A temporary recorder outage or expiry cannot erase evidence
                 # that earlier runs already proved. An independently valid
                 # positive edge interval can still establish issue leakage.
+                if not trusted:
+                    return False
                 extra_clipped = _retain_shademap_clip_hours(clipped, previous) if same_bindings else {}
                 combined_clipped = _merge_shademap_clip_hours(old_clipped, extra_clipped)
                 updated_context: dict[str, object] = {}
@@ -1074,7 +1425,7 @@ class ForecastStore:
                 clipped = _merge_shademap_clip_hours(old_clipped, clipped)
             elif unbound_retry:
                 clipped = old_clipped
-            if (previous == hourly and daily == self.get_actuals(iso_date)
+            if (trusted and previous == hourly and daily == self.get_actuals(iso_date)
                     and previous_edges == local_day_edges_complete and previous_bindings == bindings
                     and first_edge_production == old_first and clipped == old_clipped):
                 return False
@@ -1091,19 +1442,17 @@ class ForecastStore:
         if edges:
             self._data[_VERIFIED_LOCAL_EDGES] = sorted(set(edges).intersection(self._data[_VERIFIED_ACTUALS]))
         context = self._data.get(_ACTUALS_CONTEXT, {})
-        evidence: dict[str, object] = {}
+        evidence: dict[str, object] = {"power_verified": True}
         if bindings is not None:
             evidence["bindings"] = dict(bindings)
         if first_edge_production is not None:
             evidence["first_edge_production"] = first_edge_production
         if clipped:
             evidence["shademap_clip_hours"] = clipped
-        if evidence:
-            context[iso_date] = evidence
-        if context:
-            self._data[_ACTUALS_CONTEXT] = {
-                day: context[day] for day in self._data[_VERIFIED_ACTUALS] if day in context
-            }
+        context[iso_date] = evidence
+        self._data[_ACTUALS_CONTEXT] = {
+            day: context[day] for day in self._data[_VERIFIED_ACTUALS] if day in context
+        }
         self._schedule_save()
         return True
 
@@ -1128,6 +1477,8 @@ class ForecastStore:
     def set_bias_state(self, state: BiasState) -> None:
         """Persist the day-ahead RLS bias (schedules a bundled write)."""
         self._data[STORE_KEY_BIAS_STATE] = state.to_dict()
+        if not state.cells:
+            self._data.get(_BOOTSTRAP_PROVENANCE, {}).pop("bias", None)
         self._schedule_save()
 
     # ------------------------------------------------------------------
@@ -1141,6 +1492,8 @@ class ForecastStore:
     def set_shademap_state(self, state: ShademapState) -> None:
         """Persist the shademap (schedules a bundled write)."""
         self._data[STORE_KEY_SHADEMAP_STATE] = state.to_dict()
+        if not state.channels:
+            self._data.get(_BOOTSTRAP_PROVENANCE, {}).pop("shademap", None)
         self._schedule_save()
 
     # ------------------------------------------------------------------
@@ -1216,6 +1569,61 @@ class ForecastStore:
     # Config fingerprint the day-ahead bias was learned against (A4)
     # ------------------------------------------------------------------
 
+    async def async_upgrade_classifier(self, fingerprint: str) -> bool:
+        """Save the pre-midpoint learners before changing any active state."""
+        from homeassistant.util import dt as dt_util
+
+        from .core.bias import reseed_day_ahead_bias
+        from .core.config_fingerprint import reset_drift_evidence
+
+        if self._data.get(_CLASSIFIER) == CLASSIFIER_VERSION:
+            return False
+        previous = self.get_config_fingerprint()
+        if previous == fingerprint or not (
+            previous or self.get_bias_state().cells or self.get_quantile_state().bins
+            or self.get_shademap_state().channels or self.get_snapshots()
+            or self._data[STORE_KEY_ISSUED_LOG] or self._data[STORE_KEY_TRAINED_DAYS]
+            or replace(self.get_drift_state(), version=2) != DriftState()
+        ):
+            # First setup. The normal configuration write persists this marker.
+            self._data[_CLASSIFIER] = CLASSIFIER_VERSION
+            return False
+
+        # Always confirm a complete copy of the active pre-cutover model. A
+        # stale or truncated backup cannot authorize resetting the live bands.
+        backup = {
+            **{key: deepcopy(self._data[key]) for key in _CLASSIFIER_SECTIONS if key in self._data},
+            _CLASSIFIER: self._data.get(_CLASSIFIER),
+            "taken_at": dt_util.utcnow().isoformat(),
+        }
+        if not await self.async_flush(updates={_CLASSIFIER_BACKUP: backup}):
+            raise _CheckpointWriteError("Classifier backup interrupted by shutdown.")
+
+        # A retry after the first checkpoint resumes here with the old model
+        # still active. Reuse theta and the independent geometric map. Retain
+        # issued curves, scores, measurements and per-date idempotence markers.
+        reseeded = reseed_day_ahead_bias(self.get_bias_state(), n_cap=DAY_AHEAD_BIAS_RESEED_N)
+        provenance = self.get_bootstrap_provenance()
+        updates = {
+            _CLASSIFIER: CLASSIFIER_VERSION,
+            _CONFIG_FINGERPRINT_CHANGED: True,
+            STORE_KEY_CONFIG_FINGERPRINT: fingerprint,
+            STORE_KEY_BIAS_STATE: reseeded.to_dict(),
+            STORE_KEY_QUANTILE_STATE: QuantileState().to_dict(),
+            STORE_KEY_DRIFT_STATE: reset_drift_evidence(self.get_drift_state()).to_dict(),
+            STORE_KEY_LEARNER_SNAPSHOTS: [],
+            _BOOTSTRAP_PROVENANCE: {k: v for k, v in provenance.items() if k == "shademap"},
+        }
+        if not await self.async_flush(updates=updates):
+            raise _CheckpointWriteError("Classifier migration interrupted by shutdown.")
+        return True
+
+    def classifier_backup_time(self) -> str | None:
+        """Expose the recovery point without copying learner history to diagnostics."""
+        backup = self._data.get(_CLASSIFIER_BACKUP)
+        stamp = backup.get("taken_at") if isinstance(backup, dict) else None
+        return stamp if isinstance(stamp, str) else None
+
     def get_config_fingerprint(self) -> str | None:
         """Return the stored config fingerprint, or None (fresh/pre-fingerprint)."""
         fp = self._data.get(STORE_KEY_CONFIG_FINGERPRINT)
@@ -1262,8 +1670,16 @@ class ForecastStore:
 
     def set_curve_audit(self, audit: dict[str, Any]) -> None:
         """Persist the curve-audit section (schedules a bundled write)."""
-        self._data[STORE_KEY_CURVE_AUDIT] = _coerce_curve_audit(audit)
-        self._schedule_save()
+        snapshot = _coerce_curve_audit(audit)
+        # Scheduling a delayed write may fail. Its callback reads the latest
+        # state when it runs, so replace the section only after scheduling.
+        was_scheduled = self._delay_scheduled
+        try:
+            self._schedule_save()
+        except BaseException:
+            self._delay_scheduled = was_scheduled
+            raise
+        self._data[STORE_KEY_CURVE_AUDIT] = snapshot
 
     # ------------------------------------------------------------------
     # Learner state: rollback snapshot ring
@@ -1277,10 +1693,16 @@ class ForecastStore:
         entry is last; the oldest is dropped when the ring overflows (SPEC §16.2).
         """
         ring: list[dict[str, Any]] = self._data[STORE_KEY_LEARNER_SNAPSHOTS]
-        ring.append(snapshot.to_dict())
+        ring.append(self._snapshot_data(snapshot))
         if len(ring) > LEARNER_SNAPSHOT_RING:
             del ring[: len(ring) - LEARNER_SNAPSHOT_RING]
         self._schedule_save()
+
+    def _snapshot_data(self, snapshot: LearnerSnapshot) -> dict[str, Any]:
+        saved = snapshot.to_dict()
+        if snapshot.bootstrap_provenance is None and (provenance := self.get_bootstrap_provenance()):
+            saved[_BOOTSTRAP_PROVENANCE] = provenance
+        return saved
 
     def get_snapshots(self) -> list[LearnerSnapshot]:
         """Return the rollback ring, oldest first (validated/clamped)."""
@@ -1334,42 +1756,128 @@ class ForecastStore:
     # Bootstrap import (backfill JSON -> learner state)
     # ------------------------------------------------------------------
 
-    def import_bootstrap(
-        self, payload: Any, *, expected_signature: str | None = None
+    def get_bootstrap_provenance(self) -> dict:
+        """Return the retained bootstrap origins of the current learner sections."""
+        return _coerce_bootstrap_provenance(self._data.get(_BOOTSTRAP_PROVENANCE))
+
+    def restore_bootstrap_provenance(
+        self, snapshot: LearnerSnapshot, *learners: str,
     ) -> None:
-        """Validate + clamp a backfill bootstrap and REPLACE the learner state.
+        provenance = self.get_bootstrap_provenance()
+        restored = _coerce_bootstrap_provenance(snapshot.bootstrap_provenance)
+        for learner in learners or BOOTSTRAP_LEARNERS:
+            if learner in restored:
+                provenance[learner] = restored[learner]
+            else:
+                provenance.pop(learner, None)
+        self._data[_BOOTSTRAP_PROVENANCE] = provenance
+        self._schedule_save()
 
-        Snapshots the prior (bias, shademap, quantile) into the rollback ring
-        first, so an unwanted import can be rolled back, then swaps in the
-        clamped, n-capped bootstrap. Raises ``ValueError`` on a schema mismatch /
-        non-dict payload / site-signature mismatch (the import service surfaces it
-        to the operator); all values inside a well-formed payload are clamped,
-        never rejected (SPEC §12.5).
-
-        The quantile ring is handled ADDITIVELY: a payload carrying
-        ``BOOTSTRAP_KEY_QUANTILE`` (a v0.20.7+ seeding backfill) REPLACES the ring
-        like the other two learners; a payload WITHOUT it (an older backfill file)
-        leaves the live quantile ring untouched — never wipe learned bands.
-        """
-        from homeassistant.util import dt as dt_util
-
-        shademap, bias = ingest_bootstrap(
-            self.get_shademap_state(),
-            self.get_bias_state(),
+    def import_bootstrap(
+        self,
+        payload: Any,
+        *,
+        expected_signature: str | None = None,
+        allow_unverified_training: bool = False,
+    ) -> list[str]:
+        """Replace eligible learners and capture one pre-import rollback point."""
+        plan = self.plan_bootstrap(
             payload,
             expected_signature=expected_signature,
+            allow_unverified_training=allow_unverified_training,
         )
-        # Quantile ring: additive + backward-compatible (payload already
-        # validated as a dict by ingest_bootstrap above). Absent key -> keep the
-        # live ring; present key -> validate/clamp via the dataclass and replace.
-        if isinstance(payload, dict) and BOOTSTRAP_KEY_QUANTILE in payload:
-            quantile = QuantileState.from_dict(
-                payload.get(BOOTSTRAP_KEY_QUANTILE) or {}
+        self.apply_bootstrap(plan)
+        return list(plan.updates)
+
+    def plan_bootstrap(
+        self,
+        payload: Any,
+        *,
+        expected_signature: str | None = None,
+        allow_unverified_training: bool = False,
+    ) -> BootstrapPlan:
+        """Validate and resolve what would be replaced, without touching the store."""
+        current_shade = self.get_shademap_state()
+        current_bias = self.get_bias_state()
+        current_quantile = self.get_quantile_state()
+        shade, bias = ingest_bootstrap(
+            current_shade, current_bias, payload, expected_signature=expected_signature,
+        )
+        training: dict[str, dict[str, list[str]]] = {}
+        if BOOTSTRAP_TRAINING_PROVENANCE in payload:
+            raw = _bootstrap_mapping(payload[BOOTSTRAP_TRAINING_PROVENANCE], "training provenance")
+            if set(raw) != set(BOOTSTRAP_LEARNERS):
+                raise ValueError("training provenance must identify all three learners")
+            training = {learner: _bootstrap_training_days(days) for learner, days in raw.items()}
+        legacy_override = (
+            not training and allow_unverified_training is True
+            and _legacy_forecast_origin_unknown(payload)
+        )
+        has_site_signature = BOOTSTRAP_KEY_SITE_SIGNATURE in payload
+        quantile = (
+            QuantileState.from_dict(payload[BOOTSTRAP_KEY_QUANTILE])
+            if BOOTSTRAP_KEY_QUANTILE in payload else None
+        )
+        if training:
+            _validate_bootstrap_training(payload, training, shade, bias, quantile)
+
+        updates: dict[str, tuple[str, dict]] = {}
+        provenance = self.get_bootstrap_provenance()
+        if not training or (shade.channels and training["shademap"]):
+            updates["shademap"] = (STORE_KEY_SHADEMAP_STATE, shade.to_dict())
+            provenance["shademap"] = {
+                "status": "geometry" if training else "unverified",
+                "days": training.get("shademap", {}),
+            }
+        for learner, state, key in (
+            ("bias", bias, STORE_KEY_BIAS_STATE),
+            ("quantile", quantile, STORE_KEY_QUANTILE_STATE),
+        ):
+            if state is None:
+                continue
+            days = training.get(learner, {})
+            verified = has_site_signature and bool(days) and all(
+                sources == ["as_issued"] for sources in days.values()
             )
-        else:
-            quantile = self.get_quantile_state()
-        # Rollback point BEFORE the swap (captures all three learner states).
-        self.push_snapshot(
+            if verified or legacy_override:
+                updates[learner] = (key, state.to_dict())
+                provenance[learner] = {
+                    "status": "verified" if verified else "unverified",
+                    "days": days,
+                }
+        # Older files may not have training provenance. Dated quantile samples
+        # then provide the only available evidence of the input's time span.
+        dates = {day for days in training.values() for day in days}
+        if quantile is not None:
+            dates.update(day for ring in quantile.bins.values() for day, _ in ring if _bootstrap_date(day))
+        return BootstrapPlan(
+            updates=updates,
+            provenance=provenance,
+            counts_before=_learner_counts(current_shade, current_bias, current_quantile),
+            counts_after=_learner_counts(
+                shade if "shademap" in updates else current_shade,
+                bias if "bias" in updates else current_bias,
+                quantile if "quantile" in updates and quantile is not None else current_quantile,
+            ),
+            date_range={"start": min(dates), "end": max(dates)} if dates else None,
+        )
+
+    async def async_apply_bootstrap(self, plan: BootstrapPlan) -> None:
+        """Commit the learner transaction only after its checkpoint was written."""
+        if plan.updates and not await self.async_flush(updates=self._bootstrap_replacements(plan)):
+            raise _CheckpointWriteError("Cannot confirm import checkpoint during shutdown.")
+
+    def apply_bootstrap(self, plan: BootstrapPlan) -> None:
+        """Apply a plan under the same learner lock in which it was built."""
+        if plan.updates:
+            self._data.update(self._bootstrap_replacements(plan))
+            self._schedule_save()
+
+    def _bootstrap_replacements(self, plan: BootstrapPlan) -> dict[str, Any]:
+        """Build the learner and rollback updates without mutating live state."""
+        from homeassistant.util import dt as dt_util
+
+        snapshot = self._snapshot_data(
             LearnerSnapshot(
                 taken_at=dt_util.utcnow().isoformat(),
                 bias=self.get_bias_state(),
@@ -1377,10 +1885,13 @@ class ForecastStore:
                 quantile=self.get_quantile_state(),
             )
         )
-        self._data[STORE_KEY_BIAS_STATE] = bias.to_dict()
-        self._data[STORE_KEY_SHADEMAP_STATE] = shademap.to_dict()
-        self._data[STORE_KEY_QUANTILE_STATE] = quantile.to_dict()
-        self._schedule_save()
+        return {
+            **dict(plan.updates.values()),
+            STORE_KEY_LEARNER_SNAPSHOTS: [
+                *self._data[STORE_KEY_LEARNER_SNAPSHOTS], snapshot,
+            ][-LEARNER_SNAPSHOT_RING:],
+            _BOOTSTRAP_PROVENANCE: plan.provenance,
+        }
 
     # ------------------------------------------------------------------
     # v3: quantile state (SPEC §11.1) — owner: quantiles/store
@@ -1393,6 +1904,8 @@ class ForecastStore:
     def set_quantile_state(self, state: QuantileState) -> None:
         """Persist the quantile ring (schedules a bundled write)."""
         self._data[STORE_KEY_QUANTILE_STATE] = state.to_dict()
+        if not state.bins:
+            self._data.get(_BOOTSTRAP_PROVENANCE, {}).pop("quantile", None)
         self._schedule_save()
 
     # ------------------------------------------------------------------

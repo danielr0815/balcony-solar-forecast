@@ -6,11 +6,8 @@ produce the same structural data, with HA location and neutral open-sky
 defaults. Every plane, horizon table and inverter group remains editable
 and generic (SPEC §2, §7.8); nothing is persisted until final submission.
 
-The submitted ``site`` object is validated by round-tripping it through
-``SiteConfig.from_dict`` plus explicit range checks (azimuth 0..360, tilt
-0..90, wp > 0, tau 0..1, horizon rows sorted by ascending azimuth). Any
-violation is surfaced as a field error on the ``site`` key so the operator
-sees it inline.
+The submitted site draft is validated before ``SiteConfig.from_dict`` normalizes
+it. Invalid object fields report the location inside the draft.
 
 Structural setup — location, the fetch/recompute cadences and the full ``site``
 object — lives in ``entry.data`` and is edited AFTER setup through the
@@ -39,6 +36,7 @@ conventions (SPEC §20.1).
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from copy import deepcopy
 from typing import Any
 
@@ -52,6 +50,7 @@ from homeassistant.config_entries import (
 from homeassistant.core import callback
 from homeassistant.helpers import selector
 
+from ._meter_bindings import meter_id
 from ._site_validation import SiteValidationError, validate_site
 from .const import (
     CONF_AC_ACTUAL_ENTITY,
@@ -86,6 +85,7 @@ from .const import (
     SITE_BEAM_GAIN_MIN,
     SITE_MAX_PLANES,
 )
+from .core.measurement_quality import power_source_problem
 from .core.types import SiteConfig
 
 # Re-export so consumers/tests can import the validation surface from here too.
@@ -117,6 +117,11 @@ _STRUCTURAL_OPTION_KEYS = frozenset(
         CONF_SITE,
     }
 )
+
+
+# The separate selectors own these values. The object editor omits their
+# copies, and omission on submit explicitly clears the corresponding value.
+_SITE_FORM_FIELDS = (CONF_AC_ACTUAL_ENTITY, CONF_AC_ACTUAL_INVERT, CONF_SITE_ALBEDO, CONF_SITE_BEAM_GAIN)
 
 
 def _interval_selector(minimum: int, maximum: int) -> selector.Selector:
@@ -151,20 +156,70 @@ def _guided_number(minimum: float, maximum: float, unit: str | None = None) -> s
     return selector.NumberSelector(config)
 
 
-def _guided_panel_schema(values: dict[str, Any]) -> vol.Schema:
-    return vol.Schema({
+def _guided_select(
+    options: list[str] | list[selector.SelectOptionDict], *, translation_key: str | None = None,
+) -> selector.SelectSelector:
+    config = selector.SelectSelectorConfig(options=options, mode=selector.SelectSelectorMode.DROPDOWN)
+    if translation_key:
+        config["translation_key"] = translation_key
+    return selector.SelectSelector(config)
+
+
+def _guided_panel_schema(values: dict[str, Any], groups: list[dict[str, Any]], *, editing: bool) -> vol.Schema:
+    fields = {
         vol.Required("name", default=values["name"]): str,
         vol.Required("azimuth_deg", default=values.get("azimuth_deg", 180)): _guided_number(0, 360, "°"),
         vol.Required("tilt_deg", default=values.get("tilt_deg", 30)): _guided_number(0, 90, "°"),
         vol.Required("wp", default=values.get("wp", 400)): _guided_number(.1, 100000, "Wp"),
         vol.Optional("actual_entity", description={"suggested_value": values.get("actual_entity")}):
             selector.EntitySelector(selector.EntitySelectorConfig(domain="sensor")),
-        vol.Required("group_name", default=values.get("group_name", "Inverter 1")): str,
+    }
+    if groups:
+        # Selector values are positions within this private draft, with "0"
+        # reserved for a new group so no user-defined name can collide with it.
+        # The frontend prefers a translated key when available, otherwise the
+        # operator's actual group label is used.
+        fields[vol.Required("group", default=values.get("group", "1"))] = _guided_select([
+            selector.SelectOptionDict(value="0", label="New inverter"),
+            *(selector.SelectOptionDict(value=str(i), label=g["name"]) for i, g in enumerate(groups, 1)),
+        ], translation_key="guided_group")
+    if not editing:
+        fields[vol.Required("add_panel", default=values.get("add_panel", False))] = _bool_selector()
+    return vol.Schema(fields)
+
+
+def _guided_group_schema(values: dict[str, Any]) -> vol.Schema:
+    return vol.Schema({
+        vol.Required("name", default=values["name"]): str,
         vol.Required("ac_limit_w", default=values.get("ac_limit_w", 800)): _guided_number(.1, 100000, "W"),
         vol.Required("inverter_efficiency", default=values.get("inverter_efficiency", DEFAULT_INVERTER_EFFICIENCY)):
             _guided_number(INVERTER_EFFICIENCY_MIN, INVERTER_EFFICIENCY_MAX),
-        vol.Required("add_panel", default=False): _bool_selector(),
     })
+
+
+def _next_guided_name(prefix: str, items: list[dict[str, Any]]) -> str:
+    used = {item["name"] for item in items}
+    return next(name for n in range(1, len(used) + 2) if (name := f"{prefix} {n}") not in used)
+
+
+def _guided_replace_panel(
+    site: dict[str, Any], index: int | None, plane: dict[str, Any] | None, group: dict[str, Any] | None,
+) -> dict[str, Any]:
+    """Change one panel and rebuild the affected memberships in panel order."""
+    proposed = deepcopy(site)
+    memberships = {name: g["name"] for g in site["groups"] for name in g["plane_names"]}
+    panels = proposed["planes"]
+    if index is not None:
+        memberships.pop(panels.pop(index)["name"])
+    if plane is not None and group is not None:
+        panels.insert(len(panels) if index is None else index, plane)
+        memberships[plane["name"]] = group["name"]
+        if all(g["name"] != group["name"] for g in proposed["groups"]):
+            proposed["groups"].append(dict(group))
+    for candidate in proposed["groups"]:
+        candidate["plane_names"] = [p["name"] for p in panels if memberships[p["name"]] == candidate["name"]]
+    proposed["groups"] = [g for g in proposed["groups"] if g["plane_names"]]
+    return proposed
 
 
 def _user_schema(
@@ -174,8 +229,8 @@ def _user_schema(
     longitude: float,
     fetch_interval: int,
     recompute_interval: int,
-    site: dict[str, Any],
-    ac_actual_entity: str = "",
+    site: Any,
+    ac_actual_entity: str | None = None,
     ac_actual_invert: bool = False,
     albedo: float | None = None,
     beam_gain: float | None = None,
@@ -190,12 +245,9 @@ def _user_schema(
 
     ``ac_actual_entity`` / ``ac_actual_invert`` are the site-level TOTAL-AC meter
     picker (AC-side Phase 4): both OPTIONAL, shown just above the site object.
-    They are NOT part of the object selector — they are separate first-class
-    fields so the operator sets the AC calibration target without editing raw
-    JSON — and get merged INTO the site dict in ``_structural_data`` so they
-    round-trip through ``SiteConfig`` exactly like lat/lon. The entity uses a
-    ``suggested_value`` (not a ``default``) so a cleared field stays cleared
-    (an EntitySelector default would silently re-apply on clear).
+    Like albedo and beam gain, they are merged into the submitted site draft.
+    The use of ``suggested_value`` keeps Voluptuous from re-inserting an old
+    value when an optional selector is omitted.
     """
     fields: dict[Any, Any] = {}
     if include_name:
@@ -233,7 +285,8 @@ def _user_schema(
                 selector.EntitySelectorConfig(domain="sensor")
             ),
             vol.Optional(
-                CONF_AC_ACTUAL_INVERT, default=bool(ac_actual_invert)
+                CONF_AC_ACTUAL_INVERT,
+                description={"suggested_value": ac_actual_invert},
             ): _bool_selector(),
             # Optional site ground albedo (v0.20) — same suggested_value pattern
             # as the AC meter so a cleared field stays cleared (=> shipped
@@ -305,98 +358,48 @@ def _options_schema(
     )
 
 
-def _structural_data(site: SiteConfig, user_input: dict[str, Any]) -> dict[str, Any]:
-    """Build the structural (``entry.data``) dict from validated input.
+def _site_editor_object(raw: Any) -> Any:
+    if isinstance(raw, dict):
+        return {key: value for key, value in raw.items() if key not in _SITE_FORM_FIELDS}
+    return raw
 
-    Shared by the user AND reconfigure steps so the load-bearing lat/lon→site
-    merge can never diverge between the two entry points: the coordinator reads
-    ONLY the site-embedded coordinates (fetch + sun position), so the visible
-    lat/lon fields MUST be merged into the site dict — otherwise they are stored
-    but silently ignored and every off-reference user forecasts for the shipped
-    reference-site default. Returns the five structural keys; the user step
-    layers ``CONF_NAME`` on top.
-    """
-    lat = float(user_input[CONF_LATITUDE])
-    lon = float(user_input[CONF_LONGITUDE])
-    # Store the normalised (round-tripped) site so downstream readers get a
-    # canonical dict regardless of the input shape.
-    site_dict = site.to_dict()
-    site_dict[CONF_LATITUDE] = lat
-    site_dict[CONF_LONGITUDE] = lon
-    # Merge the site-level AC-meter picker (Phase 4) INTO the site dict, exactly
-    # like lat/lon, so it round-trips through SiteConfig (the coordinator reads
-    # the meter only from the site-embedded config). The two visible form fields
-    # are AUTHORITATIVE: an empty/absent entity clears any value the site object
-    # carried (stored as absent → None), and the invert flag is written only when
-    # True (mirrors SiteConfig.to_dict's only-when-set convention).
-    ac_entity_raw = user_input.get(CONF_AC_ACTUAL_ENTITY)
-    ac_entity = (
-        ac_entity_raw.strip() if isinstance(ac_entity_raw, str) else ""
-    )
-    if ac_entity:
-        site_dict[CONF_AC_ACTUAL_ENTITY] = ac_entity
-    else:
-        site_dict.pop(CONF_AC_ACTUAL_ENTITY, None)
-    if bool(user_input.get(CONF_AC_ACTUAL_INVERT, False)):
-        site_dict[CONF_AC_ACTUAL_INVERT] = True
-    else:
-        site_dict.pop(CONF_AC_ACTUAL_INVERT, None)
-    # Optional site albedo (v0.20): same authoritative-field convention — a
-    # filled field is merged into the site dict, a cleared field removes any
-    # stored value so the shipped default applies again.
-    albedo_raw = user_input.get(CONF_SITE_ALBEDO)
-    albedo: float | None
-    try:
-        albedo = float(albedo_raw) if albedo_raw is not None else None
-    except (TypeError, ValueError):
-        albedo = None
-    if albedo is not None:
-        site_dict[CONF_SITE_ALBEDO] = albedo
-    else:
-        site_dict.pop(CONF_SITE_ALBEDO, None)
-    # Optional bifacial beam gain (forensik T6): same authoritative-field
-    # convention — a filled field is merged into the site dict, a cleared field
-    # removes any stored value so the identity default (1.0) applies again.
-    beam_gain_raw = user_input.get(CONF_SITE_BEAM_GAIN)
-    beam_gain: float | None
-    try:
-        beam_gain = float(beam_gain_raw) if beam_gain_raw is not None else None
-    except (TypeError, ValueError):
-        beam_gain = None
-    if beam_gain is not None:
-        site_dict[CONF_SITE_BEAM_GAIN] = beam_gain
-    else:
-        site_dict.pop(CONF_SITE_BEAM_GAIN, None)
+
+def _structural_data(hass, user_input: dict[str, Any]) -> dict[str, Any]:
+    """Validate and serialize the same draft, with the separate selectors applied."""
+    raw = _site_editor_object(user_input.get(CONF_SITE))
+    if isinstance(raw, dict):
+        raw.update({key: user_input[key] for key in (CONF_LATITUDE, CONF_LONGITUDE, *_SITE_FORM_FIELDS)
+                    if key in user_input})
+    site = validate_site(raw)
+    _validate_measurement_sources(hass, site)
     return {
-        CONF_LATITUDE: lat,
-        CONF_LONGITUDE: lon,
+        CONF_LATITUDE: site.latitude,
+        CONF_LONGITUDE: site.longitude,
         CONF_FETCH_INTERVAL: int(user_input[CONF_FETCH_INTERVAL]),
         CONF_RECOMPUTE_INTERVAL: int(user_input[CONF_RECOMPUTE_INTERVAL]),
-        CONF_SITE: site_dict,
+        CONF_SITE: site.to_dict(),
     }
 
 
-
-def _validate_measurement_sources(hass, site, user_input):
+def _validate_measurement_sources(hass, site: SiteConfig) -> None:
     """Check configured power roles while keeping unavailable sources usable."""
-    from collections.abc import Mapping
+    sources = [(p.actual_entity, f"site.planes[{i}].actual_entity") for i, p in enumerate(site.planes)]
+    sources.append((site.ac_actual_entity, "site.ac_actual_entity"))
+    for entity_id, path in sources:
+        _validate_measurement_source(hass, entity_id, path)
 
-    from .core.measurement_quality import power_source_problem
 
-    dc = {p.actual_entity for p in site.planes if p.actual_entity}
-    ac = user_input.get(CONF_AC_ACTUAL_ENTITY) or site.ac_actual_entity
-    if ac in dc:
-        raise SiteValidationError("measurement_role_collision")
+def _validate_measurement_source(hass, entity_id, path) -> None:
     states = getattr(hass, "states", None)
-    if states is None:
+    if states is None or entity_id is None:
         return
-    for entity_id in dc | ({ac} if ac else set()):
-        state = states.get(entity_id)
-        attrs = getattr(state, "attributes", None)
-        if isinstance(attrs, Mapping):
-            problem = power_source_problem(dict(attrs))
-            if problem is not None:
-                raise SiteValidationError(problem)
+    state = states.get(entity_id)
+    attrs = getattr(state, "attributes", None)
+    if isinstance(attrs, Mapping):
+        problem = power_source_problem(dict(attrs))
+        if problem is not None:
+            raise SiteValidationError(problem, path)
+
 
 class BalconySolarForecastConfigFlow(ConfigFlow, domain=DOMAIN):
     """Initial setup and later reconfiguration of the structural site data."""
@@ -415,11 +418,14 @@ class BalconySolarForecastConfigFlow(ConfigFlow, domain=DOMAIN):
         self, user_input: dict[str, Any] | None = None
     ) -> ConfigFlowResult:
         if user_input is None and not getattr(self, "_advanced_mode", False):
-            return self.async_show_menu(step_id="user", menu_options=["guided", "advanced"])
+            return self.async_show_menu(step_id="user", menu_options=["guided", "advanced"],
+                                        description_placeholders={"validation_path": ""})
         errors: dict[str, str] = {}
+        validation_path = ""
 
         if user_input is not None:
-            name = str(user_input[CONF_NAME]).strip()
+            raw_name = user_input.get(CONF_NAME)
+            name = raw_name.strip() if isinstance(raw_name, str) else ""
             if not name:
                 errors[CONF_NAME] = "name_required"
             else:
@@ -429,17 +435,17 @@ class BalconySolarForecastConfigFlow(ConfigFlow, domain=DOMAIN):
 
             if not errors:
                 try:
-                    site = validate_site(user_input.get(CONF_SITE))
-                    _validate_measurement_sources(self.hass, site, user_input)
+                    data = _structural_data(self.hass, user_input)
                 except SiteValidationError as err:
                     errors[CONF_SITE] = err.code
+                    validation_path = err.path
                 else:
-                    data = {CONF_NAME: name, **_structural_data(site, user_input)}
-                    return self.async_create_entry(title=name, data=data)
+                    return self.async_create_entry(title=name, data={CONF_NAME: name, **data})
 
         # First render (or re-render after an error): default location from
         # hass.config, default site from const, keep just-entered values.
-        defaults = _current_values(user_input or getattr(self, "_setup_draft", None), hass_config=self.hass.config)
+        defaults = _current_values(user_input, existing=getattr(self, "_setup_draft", None),
+                                   hass_config=self.hass.config)
         return self.async_show_form(
             step_id="user",
             data_schema=_user_schema(
@@ -455,6 +461,7 @@ class BalconySolarForecastConfigFlow(ConfigFlow, domain=DOMAIN):
                 beam_gain=defaults["beam_gain"],
             ),
             errors=errors,
+            description_placeholders={"validation_path": validation_path},
         )
 
     async def async_step_advanced(self, user_input=None) -> ConfigFlowResult:
@@ -468,80 +475,208 @@ class BalconySolarForecastConfigFlow(ConfigFlow, domain=DOMAIN):
         if user_input is not None:
             if not str(user_input.get(CONF_NAME, "")).strip():
                 errors[CONF_NAME] = "name_required"
-            else:
+            entity_id = defaults[CONF_AC_ACTUAL_ENTITY]
+            try:
+                _validate_measurement_source(self.hass, entity_id, "site.ac_actual_entity")
+            except SiteValidationError as err:
+                errors[CONF_AC_ACTUAL_ENTITY] = err.code
+            if not errors:
                 self._setup_draft = {**user_input, CONF_FETCH_INTERVAL: defaults["fetch_interval"],
                                      CONF_RECOMPUTE_INTERVAL: defaults["recompute_interval"]}
                 self._setup_draft[CONF_SITE] = {
                     "latitude": float(user_input[CONF_LATITUDE]), "longitude": float(user_input[CONF_LONGITUDE]),
                     "planes": [], "groups": [],
+                    **{key: user_input[key] for key in (CONF_AC_ACTUAL_ENTITY, CONF_AC_ACTUAL_INVERT)
+                       if key in user_input},
                 }
+                self._guided_panel_index = None
+                self._guided_group_index = None
+                self._guided_new_group = None
+                self._guided_panel_defaults = {}
                 return await self.async_step_guided_panel()
         return self.async_show_form(step_id="guided", errors=errors, data_schema=vol.Schema({
             vol.Required(CONF_NAME, default=defaults[CONF_NAME]): str,
             vol.Required(CONF_LATITUDE, default=defaults[CONF_LATITUDE]): _guided_number(-90, 90),
             vol.Required(CONF_LONGITUDE, default=defaults[CONF_LONGITUDE]): _guided_number(-180, 180),
+            vol.Optional(CONF_AC_ACTUAL_ENTITY, description={"suggested_value": defaults[CONF_AC_ACTUAL_ENTITY]}):
+                selector.EntitySelector(selector.EntitySelectorConfig(domain="sensor")),
+            vol.Optional(CONF_AC_ACTUAL_INVERT, description={"suggested_value": defaults[CONF_AC_ACTUAL_INVERT]}):
+                _bool_selector(),
         }))
 
     async def async_step_guided_panel(self, user_input=None) -> ConfigFlowResult:
-        errors = {}
         draft = getattr(self, "_setup_draft", None)
         if draft is None:
             return await self.async_step_guided()
+        site = draft[CONF_SITE]
+        groups = site["groups"]
+        index = getattr(self, "_guided_panel_index", None)
         defaults = {**getattr(self, "_guided_panel_defaults", {}),
-                    "name": f"Panel {len(draft[CONF_SITE]['planes'])+1}"}
+                    "name": _next_guided_name("Panel", site["planes"])}
+        if index is not None:
+            plane = site["planes"][index]
+            defaults.update(plane)
+            defaults["group"] = next(str(i) for i, g in enumerate(groups, 1)
+                                     if plane["name"] in g["plane_names"])
+        errors = {}
+        validation_path = ""
         if user_input is not None:
             defaults.update(user_input)
-            proposed = deepcopy(draft[CONF_SITE])
+            defaults["actual_entity"] = user_input.get("actual_entity")
             plane = {key: user_input[key] for key in ("name", "azimuth_deg", "tilt_deg", "wp")}
-            plane["name"] = str(plane["name"]).strip()
+            plane["name"] = plane["name"].strip()
             plane["horizon"] = []
             if user_input.get("actual_entity"):
                 plane["actual_entity"] = user_input["actual_entity"]
-            proposed["planes"].append(plane)
-            group_name = str(user_input.get("group_name", "")).strip()
-            group = next((g for g in proposed["groups"] if g["name"] == group_name), None)
-            if not group_name:
-                errors["group_name"] = "name_required"
-            elif group is not None and (
-                group["ac_limit_w"] != user_input["ac_limit_w"]
-                or group.get("inverter_efficiency", DEFAULT_INVERTER_EFFICIENCY) != user_input["inverter_efficiency"]
-            ):
-                errors["group_name"] = "guided_group_conflict"
+            choice = user_input.get("group", "0" if not groups else "1")
+            by_choice = {str(i): group for i, group in enumerate(groups, 1)}
+            new_group = {"name": _next_guided_name("Inverter", groups), "ac_limit_w": 800}
+            group = new_group if choice == "0" else by_choice.get(choice)
+            if group is None:
+                errors["group"] = "guided_selection_required"
             else:
-                if group is None:
-                    group = {"name": group_name, "plane_names": [], "ac_limit_w": user_input["ac_limit_w"],
-                             "inverter_efficiency": user_input["inverter_efficiency"]}
-                    proposed["groups"].append(group)
-                group["plane_names"].append(plane["name"])
+                proposed = _guided_replace_panel(site, index, plane, group)
                 try:
-                    site = validate_site(proposed)
-                    _validate_measurement_sources(self.hass, site, {})
+                    validated = validate_site(proposed)
+                    _validate_measurement_sources(self.hass, validated)
                 except SiteValidationError as err:
                     errors["base"] = err.code
+                    validation_path = err.path
                 else:
-                    draft[CONF_SITE] = site.to_dict()
-                    self._guided_panel_defaults = {key: user_input[key] for key in
-                        ("azimuth_deg", "tilt_deg", "wp", "group_name", "ac_limit_w", "inverter_efficiency")}
-                    if user_input.get("add_panel") and len(site.planes) < SITE_MAX_PLANES:
-                        return await self.async_step_guided_panel()
-                    return await self.async_step_guided_review()
+                    add_panel = index is None and bool(user_input.get("add_panel"))
+                    if choice == "0":
+                        self._guided_new_group = (plane, add_panel)
+                        self._guided_group_index = None
+                        return await self.async_step_guided_group()
+                    return await self._finish_guided_panel(validated, plane, group["name"], add_panel)
         return self.async_show_form(step_id="guided_panel", errors=errors,
-                                    data_schema=_guided_panel_schema(defaults))
+                                    data_schema=_guided_panel_schema(defaults, groups, editing=index is not None),
+                                    description_placeholders={"validation_path": validation_path})
+
+    async def _finish_guided_panel(self, site, plane, group_name, add_panel) -> ConfigFlowResult:
+        saved = site.to_dict()
+        self._setup_draft[CONF_SITE] = saved
+        self._guided_panel_index = None
+        self._guided_new_group = None
+        self._guided_panel_defaults = {k: plane[k] for k in ("azimuth_deg", "tilt_deg", "wp")}
+        self._guided_panel_defaults["group"] = next(
+            str(i) for i, group in enumerate(saved["groups"], 1) if group["name"] == group_name
+        )
+        if add_panel and len(site.planes) < SITE_MAX_PLANES:
+            return await self.async_step_guided_panel()
+        return await self.async_step_guided_review()
+
+    async def async_step_guided_group(self, user_input=None) -> ConfigFlowResult:
+        draft = getattr(self, "_setup_draft", None)
+        if draft is None:
+            return await self.async_step_guided()
+        site = draft[CONF_SITE]
+        pending = getattr(self, "_guided_new_group", None)
+        index = getattr(self, "_guided_group_index", None)
+        if pending is None and index is None:
+            return await self.async_step_guided_review()
+        original = None if index is None else site["groups"][index]
+        defaults = original or {"name": _next_guided_name("Inverter", site["groups"])}
+        errors = {}
+        validation_path = ""
+        if user_input is not None:
+            defaults = {**defaults, **user_input}
+            group = {k: user_input[k] for k in ("name", "ac_limit_w", "inverter_efficiency")}
+            group["name"] = group["name"].strip()
+            if not group["name"]:
+                errors["name"] = "name_required"
+            elif any(g is not original and g["name"] == group["name"] for g in site["groups"]):
+                errors["name"] = "guided_group_conflict"
+            else:
+                if pending is None:
+                    proposed = deepcopy(site)
+                    proposed["groups"][index].update(group)
+                else:
+                    plane, add_panel = pending
+                    proposed = _guided_replace_panel(site, self._guided_panel_index, plane, group)
+                try:
+                    validated = validate_site(proposed)
+                    _validate_measurement_sources(self.hass, validated)
+                except SiteValidationError as err:
+                    errors["base"] = err.code
+                    validation_path = err.path
+                else:
+                    if pending is not None:
+                        return await self._finish_guided_panel(validated, plane, group["name"], add_panel)
+                    draft[CONF_SITE] = validated.to_dict()
+                    self._guided_group_index = None
+                    return await self.async_step_guided_review()
+        return self.async_show_form(step_id="guided_group", errors=errors,
+                                    data_schema=_guided_group_schema(defaults),
+                                    description_placeholders={"validation_path": validation_path})
 
     async def async_step_guided_review(self, user_input=None) -> ConfigFlowResult:
         draft = getattr(self, "_setup_draft", None)
-        if draft is None or not draft[CONF_SITE]["planes"]:
+        if draft is None:
             return await self.async_step_guided()
         site = draft[CONF_SITE]
-        summary = "; ".join(f"{p['name']}: {p['wp']} Wp, {p['azimuth_deg']}° / {p['tilt_deg']}°" for p in site['planes'])
-        groups = "; ".join(f"{g['name']}: {', '.join(g['plane_names'])}, {g['ac_limit_w']} W" for g in site['groups'])
+        panels = site["planes"]
+        groups = site["groups"]
+        if not panels:
+            return await self.async_step_guided_panel()
+        actions = ["create", "edit_panel", "remove_panel", "edit_group", "advanced"]
+        if len(panels) < SITE_MAX_PLANES:
+            actions.insert(1, "add_panel")
+        errors = {}
         if user_input is not None:
-            if user_input.get("advanced"):
+            action = user_input.get("action")
+            if action == "create":
+                return await self.async_step_user(draft)
+            if action == "advanced":
                 return await self.async_step_advanced()
-            return await self.async_step_user(draft)
-        return self.async_show_form(step_id="guided_review", data_schema=vol.Schema({
-            vol.Required("advanced", default=False): _bool_selector(),
-        }), description_placeholders={"panels": summary, "groups": groups})
+            if action == "add_panel" and action in actions:
+                return await self.async_step_guided_panel()
+            if action in ("edit_panel", "remove_panel", "edit_group"):
+                self._guided_action = action
+                return await self.async_step_guided_choose()
+            errors["action"] = "guided_selection_required"
+        summary = "\n".join(
+            f"- {p['name']}: {p['wp']:g} Wp · {p['azimuth_deg']:g}° / {p['tilt_deg']:g}°"
+            + (f" · {p['actual_entity']}" if p.get("actual_entity") else "")
+            for p in panels
+        )
+        group_summary = "\n".join(
+            f"- {g['name']}: {', '.join(g['plane_names'])} · {g['ac_limit_w']:g} W"
+            f" · {g.get('inverter_efficiency', DEFAULT_INVERTER_EFFICIENCY):.1%}"
+            for g in groups
+        )
+        return self.async_show_form(step_id="guided_review", errors=errors, data_schema=vol.Schema({
+            vol.Required("action", default="create"): _guided_select(actions, translation_key="guided_action"),
+        }), description_placeholders={"panels": summary, "groups": group_summary,
+                                      "ac_source": site.get(CONF_AC_ACTUAL_ENTITY) or "—"})
+
+    async def async_step_guided_choose(self, user_input=None) -> ConfigFlowResult:
+        if not (draft := getattr(self, "_setup_draft", None)):
+            return await self.async_step_guided()
+        action = getattr(self, "_guided_action", None)
+        site = draft[CONF_SITE]
+        editing_group = action == "edit_group"
+        items = site["groups"] if editing_group else site["planes"]
+        choices = [item["name"] for item in items]
+        errors = {}
+        if user_input is not None:
+            name = user_input.get("name")
+            if name in choices:
+                index = choices.index(name)
+                if editing_group:
+                    self._guided_group_index = index
+                    return await self.async_step_guided_group()
+                if action == "edit_panel":
+                    self._guided_panel_index = index
+                    return await self.async_step_guided_panel()
+                if action == "remove_panel":
+                    draft[CONF_SITE] = _guided_replace_panel(site, index, None, None)
+                    self._guided_panel_defaults.pop("group", None)
+                    return await self.async_step_guided_review()
+            errors["name"] = "guided_selection_required"
+        return self.async_show_form(step_id="guided_choose", errors=errors, data_schema=vol.Schema({
+            vol.Required("name"): _guided_select(choices),
+        }))
 
     async def async_step_reconfigure(
         self, user_input: dict[str, Any] | None = None
@@ -552,29 +687,38 @@ class BalconySolarForecastConfigFlow(ConfigFlow, domain=DOMAIN):
         site object) belongs in ``entry.data``, not ``entry.options`` — editing
         it into options permanently shadows ``entry.data`` through the
         ``{**data, **options}`` merge. Uses the SAME site validation and the SAME
-        lat/lon→site merge as the user step (shared ``_structural_data``); the
-        name is immutable so there is no name field and no learner switches here.
+        draft as the user step (shared ``_structural_data``). The name and
+        learner switches are outside the structural form.
         """
         entry = self._get_reconfigure_entry()
         errors: dict[str, str] = {}
+        validation_path = ""
 
         if user_input is not None:
             try:
-                site = validate_site(user_input.get(CONF_SITE))
-                _validate_measurement_sources(self.hass, site, user_input)
+                data = _structural_data(self.hass, user_input)
             except SiteValidationError as err:
                 errors[CONF_SITE] = err.code
+                validation_path = err.path
             else:
-                proposed = {**entry.data, **_structural_data(site, user_input)}
+                proposed = {**entry.data, **data}
                 previous = {**entry.data, **entry.options}
                 from .core.config_changes import site_changes
-                from .core.types import SiteConfig
 
                 old_site = dict(previous[CONF_SITE])
                 for key in (CONF_LATITUDE, CONF_LONGITUDE):
                     if key in previous:
                         old_site[key] = previous[key]
-                changes = site_changes(SiteConfig.from_dict(old_site), SiteConfig.from_dict(proposed[CONF_SITE]))
+                before = SiteConfig.from_dict(old_site)
+                after = SiteConfig.from_dict(proposed[CONF_SITE])
+                # Keep the byte-identical spelling used by the existing AC
+                # evidence digest when the meter and polarity are unchanged.
+                # Operational lookups always canonicalize this entity ID.
+                if (before.ac_actual_entity and meter_id(before.ac_actual_entity) == after.ac_actual_entity
+                        and before.ac_actual_invert == after.ac_actual_invert):
+                    proposed[CONF_SITE][CONF_AC_ACTUAL_ENTITY] = before.ac_actual_entity
+                    after = SiteConfig.from_dict(proposed[CONF_SITE])
+                changes = site_changes(before, after)
                 self._pending_reconfigure = (proposed, dict(entry.data), dict(entry.options), changes)
                 return await self.async_step_confirm_changes()
 
@@ -596,8 +740,8 @@ class BalconySolarForecastConfigFlow(ConfigFlow, domain=DOMAIN):
                 include_name=False,
             ),
             errors=errors,
+            description_placeholders={"validation_path": validation_path},
         )
-
 
     async def async_step_confirm_changes(
         self, user_input: dict[str, Any] | None = None
@@ -740,7 +884,7 @@ def _current_values(
     structural values (user/reconfigure steps) and the runtime tunables (options
     step); each caller reads only the subset its schema renders.
     """
-    src = user_input or existing or {}
+    src = user_input if user_input is not None else existing or {}
 
     if existing is not None:
         default_lat = existing.get(CONF_LATITUDE, 0.0)
@@ -763,30 +907,9 @@ def _current_values(
         }
     )
 
-    # AC-meter picker defaults (Phase 4): the meter lives INSIDE the site dict
-    # (merged there by _structural_data), so pull the pre-fill from the resolved
-    # site — unless a just-submitted top-level value is present (error re-render
-    # keeps the operator's in-progress edit).
-    site_ac_entity = ""
-    site_ac_invert = False
-    site_albedo: float | None = None
-    site_beam_gain: float | None = None
-    if isinstance(default_site, dict):
-        raw_ac = default_site.get(CONF_AC_ACTUAL_ENTITY)
-        site_ac_entity = raw_ac if isinstance(raw_ac, str) else ""
-        site_ac_invert = bool(default_site.get(CONF_AC_ACTUAL_INVERT, False))
-        raw_albedo = default_site.get(CONF_SITE_ALBEDO)
-        try:
-            site_albedo = float(raw_albedo) if raw_albedo is not None else None
-        except (TypeError, ValueError):
-            site_albedo = None
-        raw_beam_gain = default_site.get(CONF_SITE_BEAM_GAIN)
-        try:
-            site_beam_gain = (
-                float(raw_beam_gain) if raw_beam_gain is not None else None
-            )
-        except (TypeError, ValueError):
-            site_beam_gain = None
+    # On a submitted form, missing optional selectors represent deliberate
+    # clears. Only the initial view takes suggestions from the persisted site.
+    saved_site = default_site if user_input is None and isinstance(default_site, dict) else {}
 
     def _bool_default(key: str, fallback: bool) -> bool:
         # Precedence mirrors the other fields: just-submitted edit > existing
@@ -813,13 +936,11 @@ def _current_values(
             if existing
             else RECOMPUTE_INTERVAL_SECONDS,
         ),
-        "site": src.get(CONF_SITE, default_site),
-        "ac_actual_entity": src.get(CONF_AC_ACTUAL_ENTITY, site_ac_entity),
-        "ac_actual_invert": bool(
-            src.get(CONF_AC_ACTUAL_INVERT, site_ac_invert)
-        ),
-        "albedo": src.get(CONF_SITE_ALBEDO, site_albedo),
-        "beam_gain": src.get(CONF_SITE_BEAM_GAIN, site_beam_gain),
+        "site": _site_editor_object(src.get(CONF_SITE, default_site)),
+        "ac_actual_entity": src.get(CONF_AC_ACTUAL_ENTITY, saved_site.get(CONF_AC_ACTUAL_ENTITY)),
+        "ac_actual_invert": src.get(CONF_AC_ACTUAL_INVERT, saved_site.get(CONF_AC_ACTUAL_INVERT, False)),
+        "albedo": src.get(CONF_SITE_ALBEDO, saved_site.get(CONF_SITE_ALBEDO)),
+        "beam_gain": src.get(CONF_SITE_BEAM_GAIN, saved_site.get(CONF_SITE_BEAM_GAIN)),
         "fast_learner_enabled": _bool_default(
             CONF_FAST_LEARNER_ENABLED, DEFAULT_FAST_LEARNER_ENABLED
         ),

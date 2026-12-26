@@ -22,17 +22,25 @@ from __future__ import annotations
 import logging
 from collections.abc import Iterator
 from contextlib import suppress
-from datetime import UTC, date, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta, tzinfo
 
 from homeassistant.util import dt as dt_util
 
 from . import _channel_health
 from ._actuals import _daylight_hour_keys_in_local_day, _next_utc_hour_boundary
+from ._generation import generation_for, has_current_time_zone, time_zone_state
 from ._glue_util import (
     _complete_local_days,
     _filter_hourly_to_local_day,
     _hour_key,
+    _is_on_local_day,
     _replace_drift,
+)
+from ._meter_bindings import (
+    conflicting_meters,
+    dc_bindings,
+    meter_id,
+    usable_ac_binding,
 )
 from .const import (
     CORRECTION_SOURCE_ALL,
@@ -55,7 +63,6 @@ from .const import (
     LEARNER_LAYER_FAST,
     LEARNER_LAYER_SLOW,
     NIGHTLY_CATCHUP_MAX_DAYS,
-    SHADEMAP_MEASURED_CLEAR_MIN_FRAC,
     SLOT_HOURS,
     SLOT_MINUTES,
 )
@@ -118,14 +125,17 @@ async def async_nightly_job(coord, now: datetime | None = None) -> None:
         remember_confirmed_late_issue,
     )
 
-    local_now = dt_util.as_local(now or dt_util.utcnow())
-    today = local_now.date()
+    stamp = now or dt_util.utcnow()
+    zone = time_zone_state(coord, stamp)
+    today = dt_util.as_local(stamp).date()
 
     coord._load_learner_states()
     reconcile_drift_learning_basis(coord)
 
     # 1) Snapshot the forecast we are issuing today (v2 dual-curve).
     await coord._snapshot_issued(today)
+    if time_zone_state(coord, stamp) != zone:
+        return
 
     # 2-6) Catch-up sweep: run the actuals-read + training/guard logic for
     # every closed day back to the last one we processed, bounded to a few
@@ -135,11 +145,27 @@ async def async_nightly_job(coord, now: datetime | None = None) -> None:
     yesterday = today - timedelta(days=1)
     coord._counter_checks = {}
     for day in coord._catchup_days(yesterday):
+        if time_zone_state(coord, stamp) != zone:
+            return
         iso = day.isoformat()
+        if not archived_day_matches_time_zone(coord, iso):
+            continue
+        if conflicting_meters(coord._site):
+            # A DC binding conflict disqualifies whole-site DC evidence,
+            # including old verified labels. An independent AC meter can score.
+            if usable_ac_binding(coord._site):
+                from ._ac_score import assess_ac_day
+
+                try:
+                    await assess_ac_day(coord, day)
+                except Exception:
+                    _LOGGER.warning("AC comparison failed for %s", day, exc_info=True)
+            continue
         verified = coord._store.has_verified_actuals(iso)
         trained = coord._store.is_day_trained(iso)
         confirmed_late = False
-        if verified:
+        needs_units = verified and not coord._store.has_verified_power(iso)
+        if verified and not needs_units:
             _shadow_trial.assess(coord, day, before_refresh=True)
             # Preserve the chronology established by the stored readings
             # before a reread can replace them. Old verified labels can prove
@@ -149,20 +175,23 @@ async def async_nightly_job(coord, now: datetime | None = None) -> None:
                 confirmed_late = True
                 discard_scoreboard_day(coord, iso)
                 _discard_drift_day(coord, iso)
-        changed_binding = verified and not actuals_match_metering(coord, iso)
+        changed_binding = verified and not _bindings_match(coord, iso)
+        recorded_bindings = coord._store.actuals_bindings(iso) if verified else None
         preserve_dc = verified and iso in coord._scoreboard_state.days and (
-            changed_binding or coord._store.actuals_bindings(iso) is None
+            needs_units or changed_binding or recorded_bindings is None
         )
         refreshed = False
         actuals_reason = Exclusion.MISSING_ACTUALS
         missing_hours = None
         if not preserve_dc and (
-            changed_binding or (verified and _actuals_need_refresh(coord, day)) or (not verified and not trained)
+            needs_units or changed_binding or (verified and _actuals_need_refresh(coord, day)) or (not verified and not trained)
         ):
             coord._last_actuals_local_edges_complete = False
             coord._last_actuals_first_edge_production = None
             coord._last_actuals_shademap_clip_hours = {}
             read = await coord._read_actuals_safe(day)
+            if time_zone_state(coord, stamp) != zone:
+                return
             if read is None:
                 actuals_reason = Exclusion.ACTUALS_READ_FAILED
             else:
@@ -175,7 +204,10 @@ async def async_nightly_job(coord, now: datetime | None = None) -> None:
                         local_day_edges_complete=coord._last_actuals_local_edges_complete,
                         first_edge_production=coord._last_actuals_first_edge_production,
                         shademap_clip_hours=coord._last_actuals_shademap_clip_hours,
-                        bindings=actual_meter_bindings(coord),
+                        # The Store compares the retained binding exactly. A
+                        # legacy spelling of the same ID still names this port.
+                        bindings=(recorded_bindings if recorded_bindings and not changed_binding
+                                  else actual_meter_bindings(coord)),
                         replace_binding=changed_binding,
                     )
                 elif (dropout := getattr(coord, "_last_actuals_dropout", None)):
@@ -200,14 +232,18 @@ async def async_nightly_job(coord, now: datetime | None = None) -> None:
                 ac_read = await assess_ac_day(coord, day)
             except Exception:
                 _LOGGER.warning("AC comparison failed for %s", iso, exc_info=True)
+        if time_zone_state(coord, stamp) != zone:
+            return
         _shadow_trial.assess(coord, day)
         await _shadow_trial.check_counters(coord, day)
+        if time_zone_state(coord, stamp) != zone:
+            return
         if preserve_dc:
             # Preserve a scored day's original common forecast/measurement basis.
             reason = Exclusion.METER_BINDING_CHANGED if changed_binding else Exclusion.UNKNOWN_METER_BINDING
             record_scoreboard_check(coord, iso, reason)
             continue
-        if not coord._store.has_verified_actuals(iso):
+        if not coord._store.has_verified_power(iso):
             if not confirmed_late:
                 record_scoreboard_check(coord, iso, actuals_reason, missing_hours)
             continue
@@ -240,11 +276,29 @@ async def async_nightly_job(coord, now: datetime | None = None) -> None:
     # Older retained counter days need a preceding day for the lifetime
     # baseline. Never replay learning, calibration or AC scoring here.
     for age in range(9, NIGHTLY_CATCHUP_MAX_DAYS, -1):
+        if time_zone_state(coord, stamp) != zone:
+            return
         await _shadow_trial.check_counters(coord, today - timedelta(days=age), backfill=True)
 
 
+def issue_time_zone_matches(coord, issue_time_zone: object) -> bool:
+    """An explicitly zoned issue belongs to its original local-day boundaries."""
+    if issue_time_zone is None:
+        return True
+    configured, local_tz = time_zone_state(coord, dt_util.utcnow())
+    return issue_time_zone == configured == str(local_tz)
+
+
+def archived_day_matches_time_zone(coord, iso: str) -> bool:
+    issued = coord._store.get_issued(iso)
+    return not issued or issue_time_zone_matches(coord, issued.get("issue_time_zone"))
+
+
 def _actuals_need_refresh(coord, day: date) -> bool:
-    hourly = coord._store.get_hourly_actuals(day.isoformat()) or {}
+    iso = day.isoformat()
+    if not archived_day_matches_time_zone(coord, iso):
+        return False
+    hourly = coord._store.get_hourly_actuals(iso) or {}
     expected = _local_day_hour_keys(day)
     if has_fractional_utc_day_boundary(day):
         # The leading local-day segment belongs to the previous UTC hour and
@@ -256,12 +310,27 @@ def _actuals_need_refresh(coord, day: date) -> bool:
     )
 
 
+def learning_basis_digest(coord, *, frozen: bool = False, physics_only: bool = False) -> str:
+    """Identify the DC correction policy independently of evolving fitted values."""
+    config = coord._learner_config
+    drift = coord._drift_state
+    return digest({
+        "slow": config.slow_enabled and not drift.slow_disabled and not frozen and not physics_only,
+        "day_ahead": config.day_ahead_enabled and not drift.day_ahead_disabled
+        and not drift.fast_disabled and not frozen and not physics_only,
+        "intraday": config.fast_enabled and not physics_only,
+        "physics_only": physics_only,
+    })
+
+
 def _issued_matches_learning_basis(coord, issued: dict) -> bool:
     """Check whether an archived curve can update the current learners."""
     # Check the stored evidence before the display parser drops malformed
     # values. Only genuinely absent identities get legacy treatment.
     provenance = issued.get("provenance", {})
     if not isinstance(provenance, dict) or provenance.get("model_contract", MODEL_CONTRACT) != MODEL_CONTRACT:
+        return False
+    if "learning_basis_sha256" in provenance and provenance["learning_basis_sha256"] != learning_basis_digest(coord):
         return False
     if "config_sha256" not in provenance:
         # After an observed change legacy curves cannot be attributed to the
@@ -276,6 +345,8 @@ async def _train_and_score_day(coord, day: date, *, reevaluate_drift: bool = Fal
     try:
         iso = day.isoformat()
         issued = coord._store.get_issued(iso)
+        if issued and not issue_time_zone_matches(coord, issued.get("issue_time_zone")):
+            return
         snap = IssuedSnapshot.from_dict(issued) if issued else None
         if snap and coord._issued_after_cutoff(snap, day):
             _withdraw_if_confirmed_late(coord, iso, snap, day)
@@ -320,6 +391,11 @@ async def snapshot_issued(coord, today: date) -> None:
     iso = today.isoformat()
     data = coord.data
     generation = getattr(coord, "_last_result", None)
+    context = generation_for(coord, generation)
+    if context is not None and not has_current_time_zone(coord, context):
+        return
+    time_zone = context.time_zone if context is not None else coord.hass.config.time_zone
+    tz = (context.tz if context is not None else dt_util.get_time_zone(time_zone)) or UTC
     raw_hourly = _filter_hourly_to_local_day(
         data.get(DATA_KEY_RAW_HOURLY_WH, {}), iso)
     corrected_hourly = _filter_hourly_to_local_day(
@@ -336,10 +412,9 @@ async def snapshot_issued(coord, today: date) -> None:
     corrected_daily: dict[str, float] = {}
     plane_daily = None
     if generation is not None:
-        hours = _issued_weather_hours(generation, iso)
+        hours = _issued_weather_hours(generation, iso, tz)
         complete_hours = tuple(sorted(hours))
-        invalid_weather_hours = tuple(sorted(_local_day_hour_keys(today) - hours))
-        tz = dt_util.get_time_zone(coord.hass.config.time_zone) or UTC
+        invalid_weather_hours = tuple(sorted(_local_day_hour_keys(today, tz=tz) - hours))
         complete_day = iso in _complete_local_days(
             generation.slot_starts, generation.invalid_weather_slots, tz,
         )
@@ -377,7 +452,7 @@ async def snapshot_issued(coord, today: date) -> None:
         issued_at=issued if isinstance(issued, str) else "",
         computed_at=computed if isinstance(computed, str) else None,
         archived_at=archived,
-        issue_time_zone=coord.hass.config.time_zone,
+        issue_time_zone=time_zone,
         ac_meter_source=data.get("ac_meter_source"),
         corrected_ac_hourly_wh=(
             _filter_hourly_to_local_day(data["hourly_wh_ac"], iso)
@@ -405,7 +480,7 @@ async def snapshot_issued(coord, today: date) -> None:
         complete_weather_hours=complete_hours,
         weather_day_complete=complete_day,
         per_plane_daily_wh=plane_daily,
-        first_local_edge_production=_first_modeled_local_edge(generation, today),
+        first_local_edge_production=_first_modeled_local_edge(generation, today, tz),
         leading_edge_forecast_known=True if complete_day else None,
     )
     raw = snapshot.to_dict()
@@ -419,10 +494,10 @@ async def snapshot_issued(coord, today: date) -> None:
         _LOGGER.warning("Shadow calculation failed for %s", iso, exc_info=True)
 
 
-def _first_modeled_local_edge(generation, day: date) -> str | None:
+def _first_modeled_local_edge(generation, day: date, tz: tzinfo) -> str | None:
     if generation is None:
         return None
-    start = dt_util.as_utc(_local_day_bounds(day)[0])
+    start = datetime.combine(day, datetime.min.time(), tz).astimezone(UTC)
     cutoff = _next_utc_hour_boundary(start)
     if start == cutoff:
         return None
@@ -438,11 +513,11 @@ def _first_modeled_local_edge(generation, day: date) -> str | None:
     return None
 
 
-def _issued_weather_hours(generation, iso: str) -> set[str]:
+def _issued_weather_hours(generation, iso: str, tz: tzinfo) -> set[str]:
     return {
         hour.isoformat()
         for hour in complete_utc_hours(generation.slot_starts, generation.invalid_weather_slots)
-        if dt_util.as_local(hour).date().isoformat() == iso
+        if hour.astimezone(tz).date().isoformat() == iso
     }
 
 
@@ -470,26 +545,34 @@ def cloud_class_by_hour(coord, iso: str) -> dict[str, str]:
 def _hourly_learning_weather(
     coord, iso: str,
 ) -> tuple[dict[str, str], tuple[str, ...], tuple[str, ...]]:
-    context = getattr(coord, "_result_reference_context", None)
-    if context is None or context[0] is not getattr(coord, "_last_result", None):
+    generation = generation_for(coord, getattr(coord, "_last_result", None))
+    if generation is None or not has_current_time_zone(coord, generation):
         return {}, (), ()
-    tz = dt_util.get_time_zone(coord.hass.config.time_zone) or UTC
-    return learning_inputs.hourly_learning_weather(coord._site, context[2], context[0], iso, tz)
+    return learning_inputs.hourly_learning_weather(
+        generation.site, generation.weather, generation.result, iso, generation.tz or UTC,
+    )
 
 
 def per_plane_modeled(
     coord, iso: str, *, covered_hours: set[str] | None = None,
 ) -> dict[str, PlaneHourlyModeled]:
     """Bind the timezone and the archive's optional UTC-hour coverage."""
-    tz = dt_util.get_time_zone(coord.hass.config.time_zone) or UTC
-    return learning_inputs.per_plane_modeled(
-        coord._site, getattr(coord, "_last_result", None), iso, tz, covered_hours=covered_hours,
-    )
+    result = getattr(coord, "_last_result", None)
+    generation = generation_for(coord, result)
+    if generation is not None and not has_current_time_zone(coord, generation):
+        return {}
+    site = generation.site if generation is not None else coord._site
+    tz = generation.tz if generation is not None else dt_util.get_time_zone(coord.hass.config.time_zone)
+    return learning_inputs.per_plane_modeled(site, result, iso, tz or UTC, covered_hours=covered_hours)
 
 
 async def train_and_guard(coord, day: date) -> None:
     """Steps 3-6 of the nightly job for a closed calendar ``day``."""
+    if conflicting_meters(coord._site):
+        return
     iso = day.isoformat()
+    if needs_power_verification(coord, iso):
+        return
     # Idempotence guard (verify finding 2026-07-06): the startup catch-up
     # re-sweeps the last processed day on EVERY restart / options reload,
     # and neither the RLS update nor the drift-streak counters are
@@ -578,7 +661,7 @@ def train_quantiles_day(coord, day: date) -> None:
         return
     iso = day.isoformat()
     issued = coord._store.get_issued(iso)
-    if not issued:
+    if not issued or not _issued_matches_learning_basis(coord, issued):
         return
     snap = IssuedSnapshot.from_dict(issued)
     if coord._issued_after_cutoff(snap, day):
@@ -652,12 +735,20 @@ async def train_inverter_cal(
     the state is persisted only when it actually changed. A day with 0 eligible
     (or only out-of-band) hours leaves the calibration untouched.
     """
+    iso = day.isoformat()
+    if not archived_day_matches_time_zone(coord, iso):
+        return
+    stamp = dt_util.utcnow()
+    zone = time_zone_state(coord, stamp)
     site = coord._site
+    if conflicting_meters(site):
+        return
     source = coord._inverter_cal_source()
     if source is None:
         _channel_health.reconcile_eta_source(coord, source)
         return  # no whole-site AC meter -> calibration is a pure no-op
-    iso = day.isoformat()
+    if needs_power_verification(coord, iso):
+        return
     if (coord._inverter_cal_state.source == source
             and coord._store.is_inverter_day_trained(iso)):
         return
@@ -697,7 +788,7 @@ async def train_inverter_cal(
             iso, exc_info=True,
         )
         return
-    if not ac_by_hour or coord._inverter_cal_source() != source:
+    if not ac_by_hour or coord._inverter_cal_source() != source or time_zone_state(coord, stamp) != zone:
         return
     # An overlapping invocation may have folded this date during the meter read.
     if (coord._inverter_cal_state.source == source
@@ -782,8 +873,12 @@ def _local_day_bounds(day: date) -> tuple[datetime, datetime]:
     return start, end
 
 
-def _local_day_hour_keys(day: date) -> set[str]:
-    start, end = _local_day_bounds(day)
+def _local_day_hour_keys(day: date, *, tz: tzinfo | None = None) -> set[str]:
+    if tz is None:
+        start, end = _local_day_bounds(day)
+    else:
+        start = datetime.combine(day, datetime.min.time(), tz)
+        end = datetime.combine(day + timedelta(days=1), datetime.min.time(), tz)
     hour = _next_utc_hour_boundary(start)
     last = _next_utc_hour_boundary(end)
     keys: set[str] = set()
@@ -802,18 +897,29 @@ def has_fractional_utc_day_boundary(day: date) -> bool:
 
 
 def actual_meter_bindings(coord) -> dict[str, str]:
-    return {plane.name: plane.actual_entity for plane in coord._site.planes if plane.actual_entity}
+    return dc_bindings(coord._site)
+
+
+def needs_power_verification(coord, iso: str) -> bool:
+    """Earlier releases proved interval coverage but did not check units."""
+    return coord._store.has_verified_actuals(iso) and not coord._store.has_verified_power(iso)
 
 
 def actuals_match_metering(coord, iso: str) -> bool:
-    """Compare current bindings to retained Recorder evidence before reuse."""
+    """New scores require both compatible meter bindings and power evidence."""
+    return not needs_power_verification(coord, iso) and _bindings_match(coord, iso)
+
+
+def _bindings_match(coord, iso: str) -> bool:
+    if conflicting_meters(coord._site):
+        return False
     if not coord._store.has_verified_actuals(iso):
         return True  # historical, non-Recorder call paths retain their legacy contract
     active = actual_meter_bindings(coord)
     recorded = coord._store.actuals_bindings(iso)
     return (
         active.keys() == (coord._store.get_actuals(iso) or {}).keys()
-        and (recorded is None or recorded == active)
+        and (recorded is None or {name: meter_id(value) for name, value in recorded.items()} == active)
     )
 
 
@@ -1123,17 +1229,19 @@ def day_is_measured_clear(
     if metered_hourly is None:
         return False
     modeled = sum(metered_hourly.values())
-    if modeled <= 0.0:
-        return False
     measured = 0.0
-    for hours in hourly_actuals.values():
-        for hkey, wh in hours.items():
-            dt = dt_util.parse_datetime(hkey)
-            if dt is None:
-                continue
-            if dt_util.as_local(dt_util.as_utc(dt)).date().isoformat() == iso:
+    metered = {plane.name for plane in coord._site.planes if plane.actual_entity}
+    for channel in metered:
+        for hkey, wh in hourly_actuals.get(channel, {}).items():
+            if modeled <= 0.0:
+                # A physically dark RAW forecast can still carry ungated beam
+                # evidence. Require its hour to have a positive real DC label.
+                plane = snap.per_plane.get(channel)
+                if hkey not in modeled_hourly or plane is None or plane.beam_wh.get(hkey, 0.0) <= 0.0:
+                    continue
+            if _is_on_local_day(hkey, iso):
                 measured += float(wh)
-    return measured >= SHADEMAP_MEASURED_CLEAR_MIN_FRAC * modeled
+    return shademap_mod.day_energy_supports_geometry(modeled, measured)
 
 
 def train_channel(coord, state: ShademapState, channel: str, modeled: PlaneHourlyModeled,
@@ -1165,6 +1273,8 @@ def is_collapse_day(
     side, not a collapse (can't tell).
     """
     if not issued or not actuals or not actuals_match_metering(coord, iso):
+        return False
+    if not issue_time_zone_matches(coord, issued.get("issue_time_zone")):
         return False
     snap = IssuedSnapshot.from_dict(issued)
     day = date.fromisoformat(iso)
@@ -1239,6 +1349,7 @@ def reconcile_drift_learning_basis(coord) -> None:
     stale = {
         day for day in days
         if (issued := coord._store.get_issued(day)) is not None
+        and issue_time_zone_matches(coord, issued.get("issue_time_zone"))
         and not _issued_matches_learning_basis(coord, issued)
     }
     _discard_drift_days(coord, stale, clear_freeze=freeze_source in stale)
@@ -1313,6 +1424,8 @@ def update_drift(
     day = date.fromisoformat(iso)
     if coord._issued_after_cutoff(snap, day):
         _withdraw_if_confirmed_late(coord, iso, snap, day)
+        return
+    if not _issued_matches_learning_basis(coord, issued):
         return
     measured_wh = sum(
         float(v) for v in actuals.values() if isinstance(v, (int, float))
@@ -1560,9 +1673,11 @@ def restore_layer_snapshot(coord, layer: str, first_loss: date) -> str | None:
     if layer in (LEARNER_LAYER_FAST, LEARNER_LAYER_DAY_AHEAD):
         coord._bias_state = snap.bias
         coord._persist_bias_state()
+        coord._store.restore_bootstrap_provenance(snap, "bias")
     else:
         coord._shademap_state = snap.shademap
         coord._persist_shademap_state()
+        coord._store.restore_bootstrap_provenance(snap, "shademap")
     _LOGGER.warning(
         "Rolled %s learner state back to pre-streak snapshot %s",
         layer, snap.taken_at,

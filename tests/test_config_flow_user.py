@@ -80,7 +80,7 @@ def _flow(monkeypatch, *, abort_duplicate: bool = False):
         captured["entry"] = {"title": title, "data": data}
         return {"type": "create_entry", "title": title, "data": data}
 
-    def _show_form(*, step_id, data_schema, errors=None):
+    def _show_form(*, step_id, data_schema, errors=None, description_placeholders=None):
         captured["form"] = {"step_id": step_id, "errors": dict(errors or {})}
         return {"type": "form", "step_id": step_id, "errors": errors}
 

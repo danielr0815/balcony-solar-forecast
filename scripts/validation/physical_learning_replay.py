@@ -23,6 +23,7 @@ from zoneinfo import ZoneInfo
 from .model_contract_impact import kernel
 from .replay_benchmark import (
     compare,
+    issue_period,
     load_verified,
     local_day_bounds,
     number,
@@ -34,7 +35,8 @@ from .replay_benchmark import (
 @cache
 def _core():
     types, engine, _horizon, digest = kernel(Path(__file__).resolve().parents[2])
-    names = ('bias', 'shademap', 'quantiles', 'solpos', 'learning_inputs', 'daylight', 'measurement_quality')
+    names = ('bias', 'shademap', 'quantiles', 'solpos', 'learning_inputs', 'daylight',
+             'measurement_quality', 'time_axis')
     modules = {name: importlib.import_module(types.__package__+'.'+name) for name in names}
     package = types.__package__.rsplit('.', 1)[0]
     return SimpleNamespace(types=types, engine=engine, digest=digest, **modules,
@@ -51,8 +53,14 @@ def _classes(core, site, weather, tz):
         slot.start: core.bias.classify_forecast_slot(
             slot, latitude=site.latitude, longitude=site.longitude, month=slot.start.astimezone(tz).month,
         )
-        for slot in weather.slots
+        for slot in weather.slots if slot.usable
     }
+
+
+def _usable_hours(core, weather):
+    return {hour.isoformat() for hour in core.time_axis.complete_utc_hours(
+        slot.start for slot in weather.slots if slot.usable
+    )}
 
 
 def _predict(core, site, weather, issue, tz, state, flags):
@@ -61,15 +69,18 @@ def _predict(core, site, weather, issue, tz, state, flags):
               + ((p.shade_group,) if p.shade_group in state['shade'].channels else ())
               if p.shade_group else (p.name,) for p in site.planes}
     def beam(channel, az, el, doy, prior):
-        return core.shademap.effective_tau_pooled(state['shade'], channels=groups[channel],
+        return core.shademap.effective_tau_pooled(state['shade'], channels=groups[channel], channel=channel,
                                                  sun_az=az, sun_el=el, doy=doy, static_prior=prior)
     classes = _classes(core, site, weather, tz)
     factors = {slot.start: core.bias.day_ahead_factor_solar(state['bias'], cloud_class=classes[slot.start],
-                hours_from_noon=core.solpos.hours_from_solar_noon(slot.start, site.longitude)) for slot in weather.slots}
+                hours_from_noon=core.solpos.hours_from_solar_noon(slot.start, site.longitude))
+               for slot in weather.slots if slot.usable}
     bands = {}
     trained_by_hour = Counter()
     if quantile:
         for slot in weather.slots:
+            if not slot.usable:
+                continue
             band = core.quantiles.bands_for_bin(
                 state['quantile'], cloud_class=classes[slot.start],
                 day_part=core.bias.day_part_for_solar(
@@ -95,9 +106,9 @@ def _predict(core, site, weather, issue, tz, state, flags):
     for start, watts in zip(result.slot_starts, plane_watts, strict=True):
         hour = start.replace(minute=0, second=0, microsecond=0).isoformat()
         slow_curve[hour] = slow_curve.get(hour, 0.0) + sum(watts) * core.const.SLOT_HOURS
-    # The engine omits zero-radiation night slots. This input axis was verified
-    # complete and finite, so those omissions are confirmed zeros, not gaps.
-    hours = {slot.start.replace(minute=0, second=0, microsecond=0).isoformat() for slot in weather.slots}
+    # Only an hour with four usable slots can supply an hourly forecast. A
+    # dense engine placeholder and a documented zero night hour differ here.
+    hours = _usable_hours(core, weather)
     def complete(curve):
         return {hour:curve.get(hour,0.0) for hour in sorted(hours)}
     slot_bands = {
@@ -116,14 +127,14 @@ def _predict(core, site, weather, issue, tz, state, flags):
         cell_transition_hours=transitions, snow_hours=snow, bands=slot_bands or None)
     # These emitted hourly energy bounds sum the corresponding 15-minute
     # DC bounds. The replay pairs them with closed hourly recorder values.
-    hourly_bands = {name: curve for name, curve in (
+    hourly_bands = {name: {hour: value for hour, value in curve.items() if hour in hours} for name, curve in (
         ('p10', result.p10_hourly_wh), ('p50', result.p50_hourly_wh),
         ('p90', result.p90_hourly_wh),
     ) if curve}
     band_status = {
         hour: ('trained' if trained_by_hour[hour] == 4 else
                'mixed' if trained_by_hour[hour] else 'neutral')
-        for hour in result.p10_hourly_wh
+        for hour in result.p10_hourly_wh if hour in hours
     }
     return snapshot, hourly_bands, band_status
 
@@ -208,12 +219,19 @@ def _weather(core, row, start, end, issue):
     for weather in weather_rows:
         values = {key: weather.get(key, default) for key, default in [('ghi',None),('dni',None),('dhi',None),('temp_c',None),
             ('cloud_low',0),('cloud_mid',0),('cloud_high',0),('visibility_m',None),('snow_depth_m',0)]}
+        radiation_complete = weather.get('radiation_complete', True)
+        if type(radiation_complete) is not bool:
+            raise ValueError('Radiation completeness must be boolean')
         for key, value in values.items():
-            if key == 'visibility_m' and value is None:
+            if key in ('visibility_m', 'temp_c') and value is None:
+                continue
+            if key in ('ghi', 'dni', 'dhi') and value is None:
+                values[key] = 0.0
+                radiation_complete = False
                 continue
             if isinstance(value, bool) or not isinstance(value, (int,float)) or not math.isfinite(value) or key != 'temp_c' and value < 0:
                 raise ValueError('Weather needs finite numeric irradiance/temperature')
-        slots.append(core.types.WeatherSlot(timestamp(weather['start']), **values))
+        slots.append(core.types.WeatherSlot(timestamp(weather['start']), radiation_complete=radiation_complete, **values))
     return core.types.WeatherSeries(tuple(slots))
 
 
@@ -290,6 +308,8 @@ def replay_physical_days(bundle: dict) -> dict:
             actuals, reason = _labels(core, site, event['row'], event['start'], event['end'])
             if event['row'].get('quality', 'valid') != 'valid':
                 actuals, reason = None, 'declared_bad_quality'
+            elif not event['complete_weather']:
+                actuals, reason = None, 'incomplete_forecast_weather'
             if actuals is None:
                 skipped[reason] += 1
             else:
@@ -319,7 +339,9 @@ def replay_physical_days(bundle: dict) -> dict:
         baseline = next((snapshots[name] for name in presets if sites[name] == site and name not in overrides), None)
         if baseline is None:
             baseline, _, _ = _predict(core, site, weather, issue, tz, deepcopy(states[presets[0]]), (False,False,False))
-        pending.append({'baseline':baseline, 'iso': iso, 'start': start, 'end': end, 'available': available, 'row': row, 'snapshots': snapshots})
+        complete_weather = all(slot.usable for series in (weather, *weather_by_variant.values()) for slot in series.slots)
+        pending.append({'baseline':baseline, 'iso': iso, 'start': start, 'end': end, 'available': available,
+                        'row': row, 'snapshots': snapshots, 'complete_weather': complete_weather})
     return {'kind': 'physical_persisted_learning_replay', 'basis':'DC', 'timezone':bundle['timezone'],
             'kernel_sha256':core.digest, 'initial_state':'cold' if all(origin['source']=='cold' for origin in origins.values()) else 'provided_or_cold',
             'state_origins':origins, 'state_load_contract':'production_validate_and_clamp',
@@ -333,6 +355,15 @@ def replay_physical_days(bundle: dict) -> dict:
             'states': {name:{key:value.to_dict() for key,value in state.items()} for name,state in states.items()},
             'trained_days':trained, 'training_day_semantics':'eligible consumed labels; raw never updates', 'skipped_days':dict(skipped), 'pending_days':len(pending),
             'excluded_layers':['intraday','drift_auto_disable','collapse_next_day_freeze','eta_calibration','ensemble'], 'activation':'never_automatic'}
+
+
+def _full_hour_targets(start, end):
+    """UTC recorder hours fully contained between the two local midnights."""
+    first_hour = start.replace(minute=0, second=0, microsecond=0)
+    step = timedelta(hours=1)
+    if first_hour < start:
+        first_hour += step
+    return (first_hour + i * step for i in range((end - first_hour) // step))
 
 
 def score_physical_replay(bundle: dict, replay: dict) -> dict:
@@ -355,12 +386,29 @@ def score_physical_replay(bundle: dict, replay: dict) -> dict:
     inputs = {date.fromisoformat(row['local_day']): row for row in bundle['days']}
     if len(inputs) != len(bundle['days']):
         raise ValueError('Duplicate local day identity')
+    planned_targets = []
+    for day, row in inputs.items():
+        issue = timestamp(row['issued_at'])
+        for target in _full_hour_targets(*local_day_bounds(day, tz)):
+            planned_targets.append({'target_start': target.isoformat(),
+                                    'target_end': (target + timedelta(hours=1)).isoformat(),
+                                    'issue_periods': [issue_period(issue, target, tz)]})
     records = []
     invalid = Counter()
     for output in replay['records']:
         local_day = date.fromisoformat(output['local_day'])
         row = inputs[local_day]
         start, end = local_day_bounds(local_day, tz)
+        issue = timestamp(output['issued_at'])
+        if issue != timestamp(row['issued_at']):
+            raise ValueError('Replay issue must match the original input')
+        original_hours = _usable_hours(core, _weather(core, row, start, end, issue))
+        overrides = row.get('variant_weather', {})
+        model_hours = {
+            name: _usable_hours(core, _weather(core, overrides[name], start, end, issue))
+            if name in overrides else original_hours
+            for name in models
+        }
         actuals, reason = _labels(core, site, row, start, end)
         if actuals is None or row.get('quality', 'valid') != 'valid':
             invalid[reason if actuals is None else 'declared_bad_quality'] += 1
@@ -372,17 +420,13 @@ def score_physical_replay(bundle: dict, replay: dict) -> dict:
             curves[name] = core.learning_inputs.metered_modeled_hourly(
                 sites[name], snapshot, snapshot.corrected_hourly_wh, layer='corrected'
             )
-        # The planned axis derives from the local calendar, independent of
-        # recorder coverage. Partial hours at a local midnight have no label.
-        first_hour = start.replace(minute=0, second=0, microsecond=0)
-        step = timedelta(hours=1)
-        if first_hour < start:
-            first_hour += step
-        for i in range((end - first_hour) // step):
-            target = first_hour + i * step
+        baseline_classes = output['forecasts'][models[0]].get('cloud_class_by_hour', {})
+        for target in _full_hour_targets(start, end):
             hour = target.isoformat()
             values, intervals, band_status = {}, {}, {}
             for name in models:
+                if hour not in model_hours[name]:
+                    continue
                 curve = curves[name]
                 snapshot = output['forecasts'][name]
                 value = curve.get(hour) if curve is not None else None
@@ -403,9 +447,12 @@ def score_physical_replay(bundle: dict, replay: dict) -> dict:
                             'target_start':hour,'target_end':(target+timedelta(hours=1)).isoformat(),
                             'actual_available_at':row['actuals_available_at'],
                             'actual_wh':sum(hours[hour] for hours in actuals.values()) if hour in common else None,
-                            'forecasts':values, 'intervals':intervals, 'band_status':band_status})
+                            'forecasts':values, 'intervals':intervals, 'band_status':band_status,
+                            'regime': {'forecast_weather': baseline_classes.get(hour)}})
     scored = compare({'schema_version':1,'basis':'DC','timezone':bundle['timezone'], 'models':models,
-                      'development_end':bundle['development_end'],'selection_end':bundle['selection_end'],'records':records})
+                      'development_end':bundle['development_end'],'selection_end':bundle['selection_end'],
+                      'records':records, **({'planned_targets': planned_targets} if planned_targets else {}),
+                      **{key: bundle[key] for key in ('minimum_test_days', 'minimum_relative_gain') if key in bundle}})
     scored['ablation'] = 'independent_physical_learning'
     scored['measurement_scope'] = scope
     scored['interval_scope'] = {

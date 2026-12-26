@@ -55,6 +55,7 @@ from custom_components.balcony_solar_forecast.fetcher import (  # noqa: E402
 from tests.helpers.coordinator import (  # noqa: E402
     _FakeStore,
     _make_coordinator,
+    _set_test_result,
 )
 from tests.test_fetcher_shapes import (  # noqa: E402
     _hourly_block,
@@ -130,7 +131,7 @@ def _weather_series(day: date = _DAY, n_slots: int = 20):
 
 def test_cloud_class_by_hour_maps_every_slot_hour_once():
     c = _make_coordinator()
-    c._result_reference_context = (c._last_result, {}, _weather_series())
+    _set_test_result(c, ForecastResult((), (), (), {}), weather=_weather_series())
     out = c._cloud_class_by_hour(_ISO)
     # 20 slots across the hours 08..12 (UTC == local in the test harness),
     # four identically classified slots per hour yield five hourly labels.
@@ -164,10 +165,10 @@ def test_per_plane_modeled_slices_to_day_and_skips_planes_without_ref():
         kc=(0.8,) * 12, beam_ref_watts=(400.0,) * 12, diffuse_ref_watts=(100.0,) * 12,
     )
     no_ref = PlaneResult(name="M2", watts=(1.0,) * 12)
-    c._last_result = ForecastResult(
+    _set_test_result(c, ForecastResult(
         slot_starts=starts, total_watts=(401.0,) * 12,
         plane_results=(with_ref, no_ref), hourly_wh={},
-    )
+    ))
     out = c._per_plane_modeled(_ISO)
     # The no-reference plane is NOT trained (no fallback to the gated series).
     assert list(out) == ["M1"]
@@ -182,7 +183,7 @@ def test_per_plane_modeled_slices_to_day_and_skips_planes_without_ref():
 
 def test_per_plane_modeled_without_result_is_empty():
     c = _make_coordinator()
-    c._last_result = None
+    _set_test_result(c, None)
     assert c._per_plane_modeled(_ISO) == {}
 
 
@@ -810,19 +811,6 @@ def test_reconcile_fingerprint_without_store_accessors_is_a_noop():
     assert c._bias_state.cells == {}
 
 
-def test_measured_total_stat_id_resolves_via_entity_registry(monkeypatch):
-    from homeassistant.helpers import entity_registry as er
-
-    class _Registry:
-        def async_get_entity_id(self, domain, platform, unique_id):
-            assert unique_id == "e1_measured_dc_power_total"
-            return "sensor.balcony_measured_dc_total"
-
-    monkeypatch.setattr(er, "async_get", lambda hass: _Registry())
-    c = _make_coordinator()
-    assert c._measured_total_stat_id() == "sensor.balcony_measured_dc_total"
-
-
 def test_quantile_curves_convert_band_watts_to_slot_wh():
     c = _make_coordinator()
     start = datetime(2026, 7, 1, 10, 0, tzinfo=UTC)
@@ -872,3 +860,18 @@ async def test_async_read_actuals_delegates_to_actuals_module(monkeypatch):
 async def test_async_read_ac_actuals_without_meter_is_empty():
     c = _make_coordinator()  # the learning-test site has no AC meter
     assert await c._async_read_ac_actuals(_DAY) == {}
+
+
+def test_review_physics_c_dark_raw_day_needs_matched_positive_beam_evidence():
+    c = _make_coordinator()
+    c._site = SiteConfig(
+        48.5, 12.2, (PlaneConfig("M1", 180.0, 0.0, 400.0, actual_entity="sensor.m1"),), (),
+    )
+    hour = _h(10)
+    snap = IssuedSnapshot.from_dict(_issued(
+        raw={hour: 0.0},
+        per_plane={"M1": PlaneHourlyModeled(beam_wh={hour: 150.0}, raw_wh={hour: 0.0})},
+    ))
+    assert c._day_is_measured_clear(_ISO, snap, {"M1": {hour: 70.0}}) is True
+    assert c._day_is_measured_clear(_ISO, snap, {"M1": {hour: 0.0}}) is False
+    assert c._day_is_measured_clear(_ISO, snap, {"M1": {_h(11): 70.0}}) is False

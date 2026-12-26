@@ -13,7 +13,6 @@ package), so HA must be installed; the whole module is skipped otherwise.
 
 from __future__ import annotations
 
-import asyncio
 from dataclasses import replace
 from datetime import UTC, date, datetime, timedelta
 
@@ -40,7 +39,6 @@ from custom_components.balcony_solar_forecast.const import (  # noqa: E402
     DAY_PART_MORNING,
     DEFAULT_INVERTER_EFFICIENCY,
     DRIFT_LOSS_STREAK_DAYS,
-    INTRADAY_MIN_TRAILING_MINUTES,
     INTRADAY_NEUTRAL,
     INTRADAY_TRAILING_WINDOW_MINUTES,
     INVERTER_CAL_MIN_SAMPLES,
@@ -61,7 +59,6 @@ from custom_components.balcony_solar_forecast.const import (  # noqa: E402
 from custom_components.balcony_solar_forecast.coordinator import (  # noqa: E402
     BalconySolarCoordinator,
     _is_frozen_channel,
-    _measured_power_rows,
     _usable_power,
 )
 from custom_components.balcony_solar_forecast.core import (  # noqa: E402
@@ -106,6 +103,7 @@ from tests.helpers.coordinator import (
 from tests.helpers.coordinator import (
     _make_coordinator as _make_coordinator,
 )
+from tests.helpers.coordinator import _set_test_result
 from tests.helpers.coordinator import (
     _site as _site,
 )
@@ -820,7 +818,13 @@ def test_config_fingerprint_legacy_config_is_byte_stable():
     """
     c = _make_coordinator()
     c._site = _legacy_v021_site()
-    assert c._config_fingerprint() == "fb486cb07f574334"
+    from custom_components.balcony_solar_forecast.core.config_fingerprint import (
+        site_fingerprint,
+    )
+
+    assert site_fingerprint(c._site, classifier_version=2) == "fb486cb07f574334"
+    # The v3 midpoint is an intentional feature change, even for this v0.21 site.
+    assert c._config_fingerprint() == "50756238dbf34bfa"
 
 
 def test_config_fingerprint_legacy_bytes_ignore_v022_none_fields():
@@ -1304,12 +1308,18 @@ def test_build_intraday_sample_none_below_min_modeled():
     assert c._build_intraday_sample(result, start) is None
 
 
+def _advance_intraday(c, now):
+    tick = coord_mod._IntradayTick(c._intraday_scalar, c._intraday_samples, False)
+    c._advance_intraday_tick(now, tick)
+    c._intraday_scalar = tick.scalar
+
+
 def test_update_intraday_scalar_neutral_when_disabled():
     c = _make_coordinator()
     c._learner_config = LearnerConfig(fast_enabled=False)
     now = datetime(2026, 7, 1, 12, 0, tzinfo=UTC)
     c._intraday_scalar = 0.5  # stale
-    c._update_intraday_scalar(now)
+    _advance_intraday(c, now)
     assert c._intraday_scalar == INTRADAY_NEUTRAL
 
 
@@ -1317,14 +1327,14 @@ def test_update_intraday_scalar_neutral_when_drift_disabled():
     c = _make_coordinator()
     c._drift_state = DriftState(fast_disabled=True)
     now = datetime(2026, 7, 1, 12, 0, tzinfo=UTC)
-    c._update_intraday_scalar(now)
+    _advance_intraday(c, now)
     assert c._intraday_scalar == INTRADAY_NEUTRAL
 
 
 def test_update_intraday_scalar_survives_notimplemented(monkeypatch):
     c = _make_coordinator()
     result, start = _forecast_at_noon(400.0)
-    c._last_result = result
+    _set_test_result(c, result)
     c.hass.states.set("sensor.m1", 200.0, last_updated=start)
     c.hass.states.set("sensor.m2", 0.0, last_updated=start)
 
@@ -1332,7 +1342,7 @@ def test_update_intraday_scalar_survives_notimplemented(monkeypatch):
         raise NotImplementedError
 
     monkeypatch.setattr(coord_mod.bias_mod, "compute_intraday_scalar", _boom)
-    c._update_intraday_scalar(start)
+    _advance_intraday(c, start)
     assert c._intraday_scalar == INTRADAY_NEUTRAL
 
 
@@ -1349,7 +1359,7 @@ def _low_sun_slot_start(c) -> datetime:
     convention matches the coordinator's clear-sky reference.
     """
     day = datetime(2026, 7, 1, tzinfo=UTC)
-    for minute in range(24 * 60):
+    for minute in range(0, 24 * 60, 15):
         cand = day + timedelta(minutes=minute)
         _az, el = solpos.sun_position(
             cand + timedelta(minutes=7, seconds=30),
@@ -1406,7 +1416,7 @@ def test_update_intraday_scalar_rate_limited_from_neutral_start():
     assert c._intraday_scalar == INTRADAY_NEUTRAL  # neutral start after reload
     now = datetime(2026, 7, 1, 12, 0, tzinfo=UTC)
     _prefill_intraday_ring(c, now, ratio=1.5)
-    c._update_intraday_scalar(now)  # _last_result is None -> no new sample
+    _advance_intraday(c, now)  # _last_result is None -> no new sample
     assert c._intraday_scalar == pytest.approx(1.15, rel=1e-9)
 
 
@@ -1415,7 +1425,7 @@ def test_update_intraday_scalar_rate_limited_down_step():
     c._intraday_scalar = 1.5  # served scalar from earlier ticks
     now = datetime(2026, 7, 1, 12, 0, tzinfo=UTC)
     _prefill_intraday_ring(c, now, ratio=1.0)
-    c._update_intraday_scalar(now)
+    _advance_intraday(c, now)
     assert c._intraday_scalar == pytest.approx(1.35, rel=1e-9)
 
 
@@ -1427,7 +1437,7 @@ def test_update_intraday_scalar_rate_limit_step_sequence():
     _prefill_intraday_ring(c, now, ratio=1.5)
     seen = []
     for _ in range(4):
-        c._update_intraday_scalar(now)
+        _advance_intraday(c, now)
         seen.append(c._intraday_scalar)
     assert seen == pytest.approx([1.15, 1.30, 1.45, 1.5])
 
@@ -1438,7 +1448,7 @@ def test_update_intraday_scalar_small_delta_not_clipped():
     c = _make_coordinator()
     now = datetime(2026, 7, 1, 12, 0, tzinfo=UTC)
     _prefill_intraday_ring(c, now, ratio=1.1)
-    c._update_intraday_scalar(now)
+    _advance_intraday(c, now)
     assert c._intraday_scalar == pytest.approx(1.1, rel=1e-9)
 
 
@@ -1461,8 +1471,8 @@ def _forecast_window(now: datetime, n_slots: int, raw_w_per_plane: float):
         slot_starts=starts,
         total_watts=total,
         plane_results=(
-            PlaneResult(name="M1", watts=m1, raw_watts=m1),
-            PlaneResult(name="M2", watts=m2, raw_watts=m2),
+            PlaneResult(name="M1", watts=m1, raw_watts=m1, slow_watts=m1),
+            PlaneResult(name="M2", watts=m2, raw_watts=m2, slow_watts=m2),
         ),
         hourly_wh={},
         raw_total_watts=total,
@@ -1472,270 +1482,85 @@ def _forecast_window(now: datetime, n_slots: int, raw_w_per_plane: float):
 
 
 def _stat_rows_seconds_epoch(start: datetime, end: datetime, mean_w: float):
-    """Synthetic 5-min recorder stat rows with SECONDS-epoch ``start`` floats —
-    exactly what the in-process ``statistics_during_period`` API returns (the
-    historical epoch bug is seconds vs. milliseconds)."""
-    rows = []
-    step = timedelta(minutes=5)
-    t = start
-    while t < end:
-        rows.append({"start": t.timestamp(), "mean": mean_w})  # epoch SECONDS
-        t += step
-    return rows
-
-
-def test_measured_power_rows_parses_seconds_epoch():
-    """The re-arm stat parser must read epoch SECONDS (not treat them as ms)."""
-    t0 = datetime(2026, 7, 1, 9, 0, tzinfo=UTC)
-    rows = _stat_rows_seconds_epoch(t0, t0 + timedelta(minutes=15), 500.0)
-    parsed = _measured_power_rows(rows)
-    assert [w for _, w in parsed] == [500.0, 500.0, 500.0]
-    # Timestamps land in 2026, not 1970 (the seconds-as-ms collapse bug).
-    assert parsed[0][0] == t0
-    assert all(dt.year == 2026 for dt, _ in parsed)
-
-
-def test_measured_power_rows_skips_unusable():
-    t0 = datetime(2026, 7, 1, 9, 0, tzinfo=UTC)
-    rows = [
-        {"start": t0.timestamp(), "mean": None},          # no mean
-        {"start": None, "mean": 100.0},                    # unparseable start
-        {"start": t0.timestamp(), "mean": 250.0},          # good
+    """Five-minute Recorder rows use epoch seconds in the in-process API."""
+    return [
+        {"start": (start + timedelta(minutes=5 * idx)).timestamp(),
+         "min": mean_w, "mean": mean_w, "max": mean_w}
+        for idx in range(int((end - start).total_seconds() // 300))
     ]
-    assert _measured_power_rows(rows) == [(t0, 250.0)]
 
 
-def test_rearm_samples_from_seconds_epoch_rows_fill_ring_nonneutral():
-    """Reconstruction from synthetic SECONDS-epoch stat rows fills the ring and
-    yields an immediate NON-neutral scalar (measured == 1.5 × modeled)."""
-    c = _make_coordinator()
-    now = datetime(2026, 7, 1, 11, 0, tzinfo=UTC)
-    # 17 slots => 08:00..11:00; modeled site total per slot = 2 × 400 = 800 W.
-    result = _forecast_window(now, n_slots=17, raw_w_per_plane=400.0)
-    c._last_result = result
-    # Measured site total = 1200 W == 1.5 × 800 across the whole window.
-    stat_rows = _stat_rows_seconds_epoch(
-        now - timedelta(minutes=INTRADAY_TRAILING_WINDOW_MINUTES), now, 1200.0,
-    )
-    rows = _measured_power_rows(stat_rows)
-    samples = c._rearm_samples_from_rows(result, rows, now)
-    assert samples, "expected reconstructed samples"
-    # Coverage spans at least the minimum trailing window (else scalar is gated).
-    span = (max(s.at for s in samples) - min(s.at for s in samples))
-    assert span.total_seconds() / 60.0 >= INTRADAY_MIN_TRAILING_MINUTES
-    for s in samples:
-        c._intraday_samples.append(s)
-    scalar = compute_intraday_scalar(list(c._intraday_samples), now=now)
-    assert scalar != INTRADAY_NEUTRAL
-    assert scalar == pytest.approx(1.5, rel=1e-6)
+def _port_rows(now, watts):
+    start = now - timedelta(minutes=INTRADAY_TRAILING_WINDOW_MINUTES)
+    return {f"sensor.m{index}": _stat_rows_seconds_epoch(start, now, value)
+            for index, value in enumerate(watts, 1)}
 
 
-def test_rearm_discards_single_impossible_five_minute_mean():
+def test_rearm_discards_single_impossible_duplicate_bin():
     c = _make_coordinator()
     now = datetime(2026, 7, 1, 11, 0, tzinfo=UTC)
     result = _forecast_window(now, n_slots=17, raw_w_per_plane=400.0)
-    rows = _measured_power_rows(
-        _stat_rows_seconds_epoch(
-            now - timedelta(minutes=INTRADAY_TRAILING_WINDOW_MINUTES),
-            now,
-            1200.0,
-        )
-    )
+    rows = _port_rows(now, (600.0, 600.0))
     poison_at = now - timedelta(minutes=30)
-    rows.append((poison_at, 27_061_504.1))
+    rows["sensor.m1"].append({"start": poison_at.timestamp(), "mean": 27_061_504.1})
     samples = c._rearm_samples_from_rows(result, rows, now)
-    scalar = compute_intraday_scalar(samples, now=now)
-    assert scalar == pytest.approx(1.5, rel=1e-6)
+    assert len(samples) == 16
+    assert next(s for s in samples if s.at == poison_at).modeled_wh == pytest.approx(100.0)
+    assert compute_intraday_scalar(samples, now=now) == pytest.approx(1.5)
 
 
 def test_rearm_samples_drop_low_elevation_slots():
-    """The re-arm mirrors the live elevation gate: the sub-5-deg slot never
-    enters the ring, the later above-gate slots of the same morning do."""
     c = _make_coordinator()
     low = _low_sun_slot_start(c)
     now = low + timedelta(minutes=90)
-    # 8 slots ending at ``now``: low-15 .. low+90, modeled site 2 x 400 W.
     result = _forecast_window(now, n_slots=8, raw_w_per_plane=400.0)
-    c._last_result = result
-    rows = _measured_power_rows(
-        _stat_rows_seconds_epoch(
-            now - timedelta(minutes=INTRADAY_TRAILING_WINDOW_MINUTES), now, 800.0,
-        )
-    )
-    samples = c._rearm_samples_from_rows(result, rows, now)
-    assert samples, "expected the above-gate morning slots to be reconstructed"
+    samples = c._rearm_samples_from_rows(result, _port_rows(now, (400.0, 400.0)), now)
+    assert samples
     assert low not in {s.at for s in samples}
 
 
 def test_rearm_skips_current_slot_no_double_sample():
-    """The slot CONTAINING ``now`` is not reconstructed, so a subsequent live
-    tick (which samples ``now``) never duplicates it — all sample times unique."""
     c = _make_coordinator()
     now = datetime(2026, 7, 1, 11, 0, tzinfo=UTC)
     result = _forecast_window(now, n_slots=17, raw_w_per_plane=400.0)
-    c._last_result = result
-    rows = _measured_power_rows(
-        _stat_rows_seconds_epoch(
-            now - timedelta(minutes=INTRADAY_TRAILING_WINDOW_MINUTES), now, 1200.0,
-        )
-    )
-    samples = c._rearm_samples_from_rows(result, rows, now)
-    # No reconstructed sample carries the current slot's start.
-    assert now not in {s.at for s in samples}
-    for s in samples:
-        c._intraday_samples.append(s)
-    # A live tick then appends the current slot exactly once.
+    _set_test_result(c, result)
+    rows = _port_rows(now, (600.0, 600.0))
+    for channel in rows.values():
+        channel.extend(_stat_rows_seconds_epoch(now, now + timedelta(minutes=15), 600))
+    c._intraday_samples.extend(c._rearm_samples_from_rows(result, rows, now))
     c.hass.states.set("sensor.m1", 600.0, last_updated=now)
     c.hass.states.set("sensor.m2", 600.0, last_updated=now)
-    c._update_intraday_scalar(now)
+    _advance_intraday(c, now)
     ats = [s.at for s in c._intraday_samples]
-    assert len(ats) == len(set(ats)), "duplicate sample timestamps after re-arm"
+    assert len(ats) == len(set(ats))
     assert ats.count(now) == 1
 
 
-def test_rearm_scales_modeled_to_metered_planes_only():
-    """On a PARTIALLY metered site the reconstructed modeled side must match the
-    metered subset the site-total sensor actually sums. M1 metered, M2 not; a
-    PERFECT forecast (measured == M1's modeled) must yield scalar 1.0, not 0.5
-    (the whole-site modeled would halve it, floored at INTRADAY_SCALAR_MIN and
-    served for hours after every reload)."""
+@pytest.mark.parametrize("reason", ["no_stats", "no_ports", "stale", "disabled", "already_primed"])
+async def test_async_rearm_leaves_ring_neutral_without_eligible_history(reason, monkeypatch):
     c = _make_coordinator()
-    c._site = SiteConfig(
-        latitude=48.5,
-        longitude=12.2,
-        planes=(
-            PlaneConfig(name="M1", azimuth_deg=115.0, tilt_deg=70.0, wp=370.0,
-                        actual_entity="sensor.m1"),
-            PlaneConfig(name="M2", azimuth_deg=205.0, tilt_deg=70.0, wp=430.0,
-                        actual_entity=None),  # NOT metered
-        ),
-        groups=(),
+    now = datetime(2026, 7, 1, 11, 0, tzinfo=UTC)
+    _set_test_result(c, _forecast_window(now, n_slots=17, raw_w_per_plane=400.0))
+    if reason == "disabled":
+        c._learner_config = LearnerConfig(fast_enabled=False)
+    if reason == "no_ports":
+        c._site = replace(c._site, planes=tuple(
+            replace(plane, actual_entity=None) for plane in c._site.planes
+        ))
+    ring = [_IntradaySampleForTest(now)] if reason == "already_primed" else []
+    c._intraday_samples.extend(ring)
+    queries = []
+
+    async def read(ids, at):
+        queries.append(ids)
+        return {}
+
+    monkeypatch.setattr(c, "_async_read_intraday_port_stats", read)
+    await c._async_rearm_intraday_ring(
+        now, STATUS_PHYSICS_FALLBACK if reason == "stale" else STATUS_FRESH, samples=c._intraday_samples,
     )
-    now = datetime(2026, 7, 1, 11, 0, tzinfo=UTC)
-    # Each plane models 400 W; only M1 is metered, so a perfect forecast means
-    # the site-total sensor reads M1's 400 W (not both planes' 800 W).
-    result = _forecast_window(now, n_slots=17, raw_w_per_plane=400.0)
-    c._last_result = result
-    rows = _measured_power_rows(
-        _stat_rows_seconds_epoch(
-            now - timedelta(minutes=INTRADAY_TRAILING_WINDOW_MINUTES), now, 400.0,
-        )
-    )
-    samples = c._rearm_samples_from_rows(result, rows, now)
-    assert samples, "expected reconstructed samples"
-    for s in samples:
-        c._intraday_samples.append(s)
-    scalar = compute_intraday_scalar(list(c._intraday_samples), now=now)
-    assert scalar == pytest.approx(1.0, rel=1e-6)
-
-
-def test_async_rearm_fills_ring_from_stubs():
-    """End-to-end orchestration: fresh weather + resolvable sensor + stats ->
-    ring populated (recorder/registry IO stubbed)."""
-    c = _make_coordinator()
-    now = datetime(2026, 7, 1, 11, 0, tzinfo=UTC)
-    result = _forecast_window(now, n_slots=17, raw_w_per_plane=400.0)
-    c._last_result = result
-    c._measured_total_stat_id = lambda: "sensor.total"
-
-    async def _fake_read(entity_id, when):
-        assert entity_id == "sensor.total"
-        return _measured_power_rows(
-            _stat_rows_seconds_epoch(
-                when - timedelta(minutes=INTRADAY_TRAILING_WINDOW_MINUTES),
-                when, 1200.0,
-            )
-        )
-
-    c._async_read_measured_total_stats = _fake_read
-    asyncio.run(c._async_rearm_intraday_ring(now, STATUS_FRESH))
-    assert c._intraday_samples
-    scalar = compute_intraday_scalar(list(c._intraday_samples), now=now)
-    assert scalar == pytest.approx(1.5, rel=1e-6)
-
-
-def test_async_rearm_neutral_when_no_stats():
-    """Missing recorder data -> ring stays empty -> scalar stays neutral."""
-    c = _make_coordinator()
-    now = datetime(2026, 7, 1, 11, 0, tzinfo=UTC)
-    c._last_result = _forecast_window(now, n_slots=17, raw_w_per_plane=400.0)
-    c._measured_total_stat_id = lambda: "sensor.total"
-
-    async def _empty(entity_id, when):
-        return []
-
-    c._async_read_measured_total_stats = _empty
-    asyncio.run(c._async_rearm_intraday_ring(now, STATUS_FRESH))
-    assert not c._intraday_samples
-    assert compute_intraday_scalar(list(c._intraday_samples), now=now) == (
-        INTRADAY_NEUTRAL
-    )
-
-
-def test_async_rearm_neutral_when_sensor_missing():
-    """No site-total sensor registered -> no reconstruction."""
-    c = _make_coordinator()
-    now = datetime(2026, 7, 1, 11, 0, tzinfo=UTC)
-    c._last_result = _forecast_window(now, n_slots=17, raw_w_per_plane=400.0)
-    c._measured_total_stat_id = lambda: None
-    called = {"read": False}
-
-    async def _read(entity_id, when):
-        called["read"] = True
-        return []
-
-    c._async_read_measured_total_stats = _read
-    asyncio.run(c._async_rearm_intraday_ring(now, STATUS_FRESH))
-    assert not c._intraday_samples
-    assert called["read"] is False
-
-
-def test_async_rearm_skipped_when_weather_stale():
-    """A physics-fallback (stale) weather image blocks reconstruction."""
-    c = _make_coordinator()
-    now = datetime(2026, 7, 1, 11, 0, tzinfo=UTC)
-    c._last_result = _forecast_window(now, n_slots=17, raw_w_per_plane=400.0)
-    called = {"stat_id": False}
-
-    def _stat_id():
-        called["stat_id"] = True
-        return "sensor.total"
-
-    c._measured_total_stat_id = _stat_id
-    asyncio.run(c._async_rearm_intraday_ring(now, STATUS_PHYSICS_FALLBACK))
-    assert not c._intraday_samples
-    assert called["stat_id"] is False
-
-
-def test_async_rearm_skipped_when_fast_disabled():
-    """Fast learner off (drift-disabled) -> no reconstruction."""
-    c = _make_coordinator()
-    c._drift_state = DriftState(fast_disabled=True)
-    now = datetime(2026, 7, 1, 11, 0, tzinfo=UTC)
-    c._last_result = _forecast_window(now, n_slots=17, raw_w_per_plane=400.0)
-    c._measured_total_stat_id = lambda: "sensor.total"
-    asyncio.run(c._async_rearm_intraday_ring(now, STATUS_FRESH))
-    assert not c._intraday_samples
-
-
-def test_async_rearm_skipped_when_ring_already_primed():
-    """A ring already carrying live samples is never re-filled (no double-fill)."""
-    c = _make_coordinator()
-    now = datetime(2026, 7, 1, 11, 0, tzinfo=UTC)
-    c._last_result = _forecast_window(now, n_slots=17, raw_w_per_plane=400.0)
-    c._measured_total_stat_id = lambda: "sensor.total"
-    existing = _IntradaySampleForTest(now - timedelta(minutes=30))
-    c._intraday_samples.append(existing)
-    called = {"read": False}
-
-    async def _read(entity_id, when):
-        called["read"] = True
-        return []
-
-    c._async_read_measured_total_stats = _read
-    asyncio.run(c._async_rearm_intraday_ring(now, STATUS_FRESH))
-    assert list(c._intraday_samples) == [existing]
-    assert called["read"] is False
+    assert list(c._intraday_samples) == ring
+    assert len(queries) == (1 if reason == "no_stats" else 0)
 
 
 class _IntradaySampleForTest:
@@ -1781,7 +1606,7 @@ def test_hooks_identity_when_layers_off():
         slots = ()
 
     now = datetime(2026, 7, 1, 12, 0, tzinfo=UTC)
-    hooks = c._build_learner_hooks(_W(), now)
+    hooks = c._build_learner_hooks(_W(), now).hooks
     assert hooks.beam_tau is None
     assert hooks.slot_factor is None
     assert hooks.correction_source == CORRECTION_SOURCE_NONE
@@ -1797,7 +1622,7 @@ def test_hooks_shademap_source_when_bins_present():
         slots = ()
 
     now = datetime(2026, 7, 1, 12, 0, tzinfo=UTC)
-    hooks = c._build_learner_hooks(_W(), now)
+    hooks = c._build_learner_hooks(_W(), now).hooks
     assert hooks.beam_tau is not None
     assert hooks.correction_source == CORRECTION_SOURCE_SHADEMAP
 
@@ -1813,8 +1638,9 @@ def test_beam_tau_hook_delegates_to_effective_tau_pooled(monkeypatch):
     )
     seen = {}
 
-    def _fake_eff(state, *, channels, sun_az, sun_el, doy, static_prior):
+    def _fake_eff(state, *, channels, channel, sun_az, sun_el, doy, static_prior):
         seen["channels"] = channels
+        seen["channel"] = channel
         return 0.0
 
     monkeypatch.setattr(coord_mod.shademap_mod, "effective_tau_pooled", _fake_eff)
@@ -1823,10 +1649,11 @@ def test_beam_tau_hook_delegates_to_effective_tau_pooled(monkeypatch):
         slots = ()
 
     now = datetime(2026, 7, 1, 12, 0, tzinfo=UTC)
-    hooks = c._build_learner_hooks(_W(), now)
+    hooks = c._build_learner_hooks(_W(), now).hooks
     assert hooks.beam_tau("M1", 200.0, 40.0, 180, 1.0) == 0.0
     # Ungrouped plane -> pool is exactly its own channel.
     assert seen["channels"] == ("M1",)
+    assert seen["channel"] == "M1"
 
 
 def test_hooks_shademap_silenced_by_drift_disable():
@@ -1840,12 +1667,12 @@ def test_hooks_shademap_silenced_by_drift_disable():
         slots = ()
 
     now = datetime(2026, 7, 1, 12, 0, tzinfo=UTC)
-    hooks = c._build_learner_hooks(_W(), now)
+    hooks = c._build_learner_hooks(_W(), now).hooks
     assert hooks.beam_tau is None
 
 
-def test_build_learner_hooks_caches_day_factor(monkeypatch):
-    """A2: the per-slot θ factor is cached on ``_day_factor`` (keyed by slot.start)
+def test_build_learner_hooks_binds_day_factor(monkeypatch):
+    """A2: the per-slot θ factor is bound to the forecast hooks (keyed by slot.start)
     so the intraday sampler can reference the θ-corrected modeled curve.
     """
     c = _make_coordinator()
@@ -1860,6 +1687,7 @@ def test_build_learner_hooks_caches_day_factor(monkeypatch):
 
     class _Slot:
         start = slot_start
+        midpoint = slot_start + timedelta(seconds=450)
         ghi = 500.0
         usable = True
         cloud_low = cloud_mid = cloud_high = 0.0
@@ -1868,22 +1696,21 @@ def test_build_learner_hooks_caches_day_factor(monkeypatch):
     class _W:
         slots = (_Slot(),)
 
-    c._build_learner_hooks(_W(), slot_start)
-    assert c._day_factor.get(slot_start) == pytest.approx(1.4)
+    bound = c._build_learner_hooks(_W(), slot_start)
+    assert bound.day_factor.get(slot_start) == pytest.approx(1.4)
 
 
 def test_build_learner_hooks_day_factor_empty_when_inactive():
     """No bias cells -> day-ahead layer inactive -> cached θ is empty (sampler
     then falls back to raw, matching the served curve)."""
     c = _make_coordinator()
-    c._day_factor = {datetime(2026, 1, 1, tzinfo=UTC): 9.9}  # stale, must clear
 
     class _W:
         slots = ()
 
     now = datetime(2026, 7, 1, 12, 0, tzinfo=UTC)
-    c._build_learner_hooks(_W(), now)
-    assert c._day_factor == {}
+    bound = c._build_learner_hooks(_W(), now)
+    assert bound.day_factor == {}
 
 
 # ---------------------------------------------------------------------------
@@ -1901,7 +1728,7 @@ def test_build_data_carries_learner_keys():
     )
     now = start + timedelta(minutes=1)
     c._intraday_scalar = 0.9
-    c._correction_source = coord_mod.CORRECTION_SOURCE_INTRADAY
+    result = replace(result, correction_source=coord_mod.CORRECTION_SOURCE_INTRADAY)
     data = c._build_data(result, dict(result.hourly_wh), now, "fresh", timedelta(minutes=1))
     assert data[DATA_KEY_RAW_HOURLY_WH] == result.raw_hourly_wh
     assert data[DATA_KEY_CORRECTED_HOURLY_WH] == result.hourly_wh
@@ -2933,12 +2760,12 @@ def test_per_plane_modeled_hourly_kc_is_energy_weighted():
         diffuse_ref_watts=(20.0,) * 4,
         kc=kc_series,
     )
-    c._last_result = ForecastResult(
+    _set_test_result(c, ForecastResult(
         slot_starts=starts,
         total_watts=(100.0,) * 4,
         plane_results=(pr,),
         hourly_wh={},
-    )
+    ))
 
     modeled = c._per_plane_modeled("2026-06-20")
     hkey = base.isoformat()
@@ -2972,9 +2799,9 @@ def test_per_plane_modeled_trims_night_hours_and_rounds():
         diffuse_ref_watts=(20.987654321,) * 4 + (0.0,) * 4,
         kc=(0.9123456789,) * 4 + (0.0,) * 4,
     )
-    c._last_result = ForecastResult(
+    _set_test_result(c, ForecastResult(
         slot_starts=starts, total_watts=pr.watts, plane_results=(pr,), hourly_wh={},
-    )
+    ))
 
     modeled = c._per_plane_modeled("2026-06-20")["M1"]
     # The night hour is gone from every curve; the day hour is rounded.
@@ -3217,7 +3044,7 @@ def test_hooks_carry_learned_eta_when_trusted():
         slots = ()
 
     now = datetime(2026, 7, 1, 12, 0, tzinfo=UTC)
-    hooks = c._build_learner_hooks(_W(), now)
+    hooks = c._build_learner_hooks(_W(), now).hooks
     assert hooks.inverter_efficiency == pytest.approx(0.93)
 
 
@@ -3232,7 +3059,7 @@ def test_hooks_no_learned_eta_when_untrusted():
         slots = ()
 
     now = datetime(2026, 7, 1, 12, 0, tzinfo=UTC)
-    hooks = c._build_learner_hooks(_W(), now)
+    hooks = c._build_learner_hooks(_W(), now).hooks
     assert hooks.inverter_efficiency is None
 
 

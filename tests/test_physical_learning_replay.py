@@ -1,9 +1,13 @@
 """Real-engine learner references remain causal and variant-specific offline."""
 from copy import deepcopy
+from datetime import timedelta
 
 import pytest
 
-from scripts.validation.physical_learning_replay import replay_physical_days
+from scripts.validation.physical_learning_replay import (
+    replay_physical_days,
+    score_physical_replay,
+)
 from tests.helpers.physical_replay import data
 
 
@@ -160,6 +164,38 @@ def test_weather_variants_keep_original_inputs_and_reject_late_weather():
         replay_physical_days(bundle)
 
 
+@pytest.mark.parametrize('bad_slot', [{'radiation_complete': False}, {'temp_c': None}, {'ghi': None}])
+def test_incomplete_radiation_removes_only_its_hour_from_physical_pairs(bad_slot):
+    bundle = data()
+    bundle.update(development_end='2026-09-01', selection_end='2026-09-02')
+    day = bundle['days'][0]
+    # Keep one genuine recorded zero at night as a control.
+    day['weather_slots'][0]['radiation_complete'] = False
+    day['weather_slots'][40].update(bad_slot)
+    replay = replay_physical_days(bundle)
+    forecast = replay['records'][0]['forecasts']['raw']['corrected_hourly_wh']
+    assert '2026-09-03T00:00:00+00:00' not in forecast
+    assert '2026-09-03T10:00:00+00:00' not in forecast
+    assert forecast['2026-09-03T01:00:00+00:00'] == 0
+    scores = score_physical_replay(bundle, replay)
+    assert scores['splits']['test']['raw']['n'] == 70
+    assert scores['test_comparisons']['full']['complete_planned_days'] == 2
+    assert replay['skipped_days']['incomplete_forecast_weather'] == 1
+
+
+def test_physical_plan_retains_the_original_issue_period_for_an_uncaptured_day():
+    bundle = data()
+    bundle.update(development_end='2026-09-01', selection_end='2026-09-02')
+    day = bundle['days'][0]
+    day.update(issued_at='2026-09-02T17:00Z', weather_available_at='2026-09-02T16:00Z')
+    replay = replay_physical_days(bundle)
+    replay['records'] = replay['records'][1:]
+    plan = score_physical_replay(bundle, replay)['capture_plan']['test']
+    assert plan['earlier'] == dict(planned_targets=24, captured_targets=0, paired_targets=0, complete_planned_days=0)
+    assert plan['previous_evening'] == dict(planned_targets=48, captured_targets=48,
+                                            paired_targets=48, complete_planned_days=2)
+
+
 def test_physical_cli_verifies_hashes_and_scores_common_dc_targets(monkeypatch, tmp_path):
     import json
     import sys
@@ -185,3 +221,34 @@ def test_physical_cli_verifies_hashes_and_scores_common_dc_targets(monkeypatch, 
     monkeypatch.setattr(sys,'argv',['physical_replay',str(altered),'--output',str(output)])
     with pytest.raises(ValueError,match='hash mismatch'):
         main()
+
+
+def test_opaque_group_replay_respects_evidence_of_the_target_module(monkeypatch):
+    from datetime import UTC, datetime
+
+    from scripts.validation.physical_learning_replay import _core, _predict
+
+    core = _core()
+    t = core.types
+    now = datetime(2026, 6, 15, 7, tzinfo=UTC)
+    monkeypatch.setattr(core.solpos, "sun_position", lambda *args: (180.0, 45.0))
+    panels = tuple(t.PlaneConfig(name, 180, 0, 400, actual_entity=f"sensor.{name}",
+                                 horizon=(t.HorizonRow(0, 90, 0),), shade_group="pair")
+                   for name in ("left", "right"))
+    weather = t.WeatherSeries(tuple(t.WeatherSlot(now + timedelta(minutes=minute), 600, 800, 0, 25)
+                                    for minute in (0, 15, 30, 45)))
+    shade = t.ShademapState()
+    for day in ("2026-06-11", "2026-06-12", "2026-06-13"):
+        shade = core.shademap.update_bin(shade, channel="left", sun_az=180, sun_el=45,
+                                         doy=166, measured_t=0.65, opaque_day=day)
+    state = {"shade": shade, "bias": t.BiasState()}
+
+    def energy(planes):
+        site = t.SiteConfig(48.5, 12.15, planes, ())
+        issue, _, _ = _predict(core, site, weather, now, UTC, state, (True, False, False))
+        return sum(issue.corrected_hourly_wh.values())
+
+    # Adding a fully blocked neighbour neither cancels nor duplicates the
+    # energy backed by the first module's own three days of evidence.
+    assert energy(panels[:1]) > 0
+    assert energy(panels) == pytest.approx(energy(panels[:1]))

@@ -39,7 +39,7 @@ state or an empty bin degrades to the neutral band, never an exception (SPEC §1
 from __future__ import annotations
 
 import math
-from collections.abc import Iterable, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from datetime import date, datetime, timedelta
 
 from ..const import (
@@ -511,7 +511,7 @@ def apply_bands(
 def band_curve_from_corrected(
     slot_watts: Sequence[float],
     slot_starts: Sequence[datetime],
-    band_by_slot: dict[datetime, QuantileBands],
+    band_by_slot: Mapping[datetime, QuantileBands],
 ) -> tuple[tuple[float, ...], tuple[float, ...], tuple[float, ...]]:
     """Per-slot P10/P50/P90 watts curves from the corrected 15-min curve.
 
@@ -524,7 +524,7 @@ def band_curve_from_corrected(
     in the SAME instantaneous frame as ``ForecastResult.total_watts`` so the
     hourly Wh roll-ups derived from them stay mutually consistent.
     """
-    bands = band_by_slot if isinstance(band_by_slot, dict) else {}
+    bands = band_by_slot if isinstance(band_by_slot, Mapping) else {}
     p10: list[float] = []
     p50: list[float] = []
     p90: list[float] = []

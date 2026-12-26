@@ -2,23 +2,29 @@
 from __future__ import annotations
 
 import logging
-from dataclasses import replace
 from datetime import date, datetime, timedelta
 from math import fsum
 
 from homeassistant.util import dt as dt_util
 
 from . import _dc_counters, _nightly
+from ._generation import generation_for, has_current_time_zone, time_zone_state
+from ._meter_bindings import conflicting_meters
+from ._scoreboard_glue import IssueTiming, issue_timing, publication_timing
 from .const import (
     CLOUD_CLASSES,
     NIGHTLY_CATCHUP_MAX_DAYS,
 )
 from .core import IssuedSnapshot, shadow_trial
+from .core.config_fingerprint import site_fingerprint
 from .core.measurement_quality import dc_power
 from .core.provenance import dc_bindings_digest, digest
 
 _LOGGER = logging.getLogger(__name__)
 _MODEL = "m48-beam5-v1"
+# The original trial identity included this salt. The trial measures both
+# forecasts as archived, independently of the learner's current class schema.
+_IDENTITY_CLASSIFIER_VERSION = 2
 _MODULES = ("M4", "M8")
 _GROUPS = (*_MODULES, "pair_hourly_10_14", "pair_production_day")
 _ERROR_FIELDS = ("production_abs_error_wh", "candidate_abs_error_wh")
@@ -28,7 +34,8 @@ _MAX_HOURLY_WH = 1000
 
 def _identity(coord):
     return digest((
-        _MODEL, coord.hass.config.time_zone, coord._config_fingerprint(),
+        _MODEL, coord.hass.config.time_zone,
+        site_fingerprint(coord._site, classifier_version=_IDENTITY_CLASSIFIER_VERSION),
         dc_bindings_digest(coord.entry.entry_id, coord._site),
     ))
 
@@ -41,14 +48,13 @@ def _curve(values, hours):
 
 async def capture(coord, day, raw, generation, data):
     """The normal issue has already been saved. Never rebind to later weather."""
-    context = getattr(coord, "_result_trial_context", None)
-    if (not context or context[0] is not generation or not coord._scoreboard_enabled
+    context = generation_for(coord, generation)
+    if (context is None or not has_current_time_zone(coord, context) or not coord._scoreboard_enabled
             or raw.get("weather_day_complete") is not True):
         return
-    _, site, weather, now, tz, hooks = context
+    site = context.site
     if (site is not coord._site or not shadow_trial.matches_site(site)
             or data.get("forecast_dc_bindings_sha256") != dc_bindings_digest(coord.entry.entry_id, site)
-            or not _nightly._issued_matches_learning_basis(coord, raw)
             or not set(_MODULES).issubset(_nightly.actual_meter_bindings(coord))):
         return
     snap = IssuedSnapshot.from_dict(raw)
@@ -56,16 +62,14 @@ async def capture(coord, day, raw, generation, data):
         return
     identity = _identity(coord)
     candidate = await coord.hass.async_add_executor_job(
-        shadow_trial.calculate, site, weather, now, tz, hooks, day,
+        shadow_trial.calculate, site, context.weather, context.now, context.tz, context.hooks, day,
     )
     iso = day.isoformat()
-    if (not candidate or coord._store.get_issued(iso) is not raw
+    if (not candidate or not has_current_time_zone(coord, context) or coord._store.get_issued(iso) is not raw
             or identity != _identity(coord) or not coord._scoreboard_enabled):
         return
     # The challenger cannot inherit an earlier publication timestamp.
     finished = dt_util.utcnow().isoformat()
-    if coord._issued_after_cutoff(replace(snap, issued_at=finished), day):
-        return
     hours = _nightly._local_day_hour_keys(day)
     if not all(_curve(candidate.get(m), hours) for m in _MODULES):
         return
@@ -73,6 +77,9 @@ async def capture(coord, day, raw, generation, data):
         "model": _MODEL, "identity": identity, "computed_at": finished,
         "forecast": {m: {k: round(v, 2) for k, v in candidate[m].items()} for m in _MODULES},
     }
+    timing, _ = _trial_timing(coord, snap, day, {**trial, "forecast": candidate})
+    if timing is not IssueTiming.ELIGIBLE:
+        return
     bindings = _counter_bindings(coord)
     if sources := {m: bindings[m].source for m in _MODULES if m in bindings}:
         trial["counter_sources"] = sources
@@ -83,11 +90,9 @@ def _evidence(coord, day, raw, trial):
     iso = day.isoformat()
     snap = IssuedSnapshot.from_dict(raw)
     if (not coord._store.has_verified_actuals(iso)
-            or coord._store.actuals_bindings(iso) != _nightly.actual_meter_bindings(coord)
+            or coord._store.actuals_bindings(iso) is None
             or not _nightly.actuals_match_metering(coord, iso)
-            or not _nightly._issued_matches_learning_basis(coord, raw)
             or snap.weather_day_complete is not True
-            or coord._issued_after_cutoff(snap, day)
             or coord._is_collapse_day(iso, raw, coord._store.get_actuals(iso))):
         return None
     hours = _nightly._local_day_hour_keys(day)
@@ -145,30 +150,24 @@ def _error_sums(pairs):
 
 def assess(coord, day, *, before_refresh=False):
     """Refresh only measurement evidence, never the two archived forecasts."""
+    if conflicting_meters(coord._site):
+        return
     iso = day.isoformat()
-    from ._scoreboard_glue import _confirmed_late_issue, _effective_issue_time
 
     try:
         raw = coord._store.get_issued(iso)
-        trial = (raw or {}).get("shadow_trial")
-        if not trial or trial.get("model") != _MODEL or trial.get("late"):
+        if (not raw or not raw.get("shadow_trial")
+                or not _nightly.issue_time_zone_matches(coord, raw.get("issue_time_zone"))):
             return
-        if trial.get("identity") != _identity(coord):
+        trial = _archived_trial(raw, day, _identity(coord))
+        if trial is None or trial.get("late"):
             return
-        # A later candidate can be disqualified independently of the original
-        # publication. Preserve this proof before Recorder replaces old values.
         snap = IssuedSnapshot.from_dict(raw)
-        later = replace(snap, issued_at=trial["computed_at"])
-        stamp = _effective_issue_time(later)
-        if stamp is None:
-            return
-        if _confirmed_late_issue(coord, later, day, stamp) or any(
-            v > 0 and datetime.fromisoformat(k) < stamp
-            for m in _MODULES for k, v in trial["forecast"][m].items()
-        ):
-            updated = {**trial, "late": True, "evidence": None, "counter_evidence": None,
-                       "weather_evidence": None}
-        elif before_refresh or not coord._scoreboard_enabled:
+        timing, _ = _trial_timing(coord, snap, day, trial)
+        if timing is IssueTiming.LATE:
+            updated = _late_trial(trial)
+        elif (timing is IssueTiming.UNVERIFIED or before_refresh
+                or not coord._scoreboard_enabled or _nightly.needs_power_verification(coord, iso)):
             return
         else:
             evidence, weather = _evidence(coord, day, raw, trial) or (None, None)
@@ -197,54 +196,78 @@ def _weather_day_usable(day, snap):
             and all(snap.weather_hour_usable(h) for h in hours))
 
 
-def _counter_trial(coord, raw, snap, day, identity):
-    from ._scoreboard_glue import _effective_issue_time
+def _archived_trial(raw, day, identity):
+    trial = (raw or {}).get("shadow_trial")
+    if not isinstance(trial, dict) or trial.get("identity") != identity or not public_day(raw, day):
+        return None
+    return trial
 
-    trial = raw.get("shadow_trial")
-    if (not isinstance(trial, dict) or trial.get("identity") != identity
-            or not public_day(raw, day)):
-        return None, None
-    later = replace(snap, issued_at=trial["computed_at"])
-    issued = _effective_issue_time(snap)
-    ready = _effective_issue_time(later)
-    if (trial.get("late") or issued is None or ready is None
-            or coord._issued_after_cutoff(snap, day) or coord._issued_after_cutoff(later, day)
+
+def _trial_timing(coord, snap, day, trial):
+    if trial.get("late"):
+        return IssueTiming.LATE, None
+    paired_curves = [trial["forecast"][m] for m in _MODULES]
+    paired_curves.extend(snap.per_plane[m].corrected_wh for m in _MODULES if m in snap.per_plane)
+    return issue_timing(
+        coord, snap, day, candidate_at=trial["computed_at"], additional_curves=paired_curves,
+    )
+
+
+def _late_trial(trial):
+    return {**trial, "late": True, "evidence": None, "counter_evidence": None, "weather_evidence": None}
+
+
+def _counter_issue(coord, day, raw, snap, trial):
+    if trial is None or trial.get("late"):
+        return raw, trial, None
+    timing, ready = _trial_timing(coord, snap, day, trial)
+    if timing is IssueTiming.LATE:
+        trial = _late_trial(trial)
+        raw = {**raw, "shadow_trial": trial}
+        coord._store.record_issued(day.isoformat(), raw)
+    if (timing is not IssueTiming.ELIGIBLE
             or coord._is_collapse_day(day.isoformat(), raw, coord._store.get_actuals(day.isoformat()))):
-        return trial, None
-    return trial, max(issued, ready)
+        ready = None
+    return raw, trial, ready
 
 
 async def check_counters(coord, day, *, backfill=False):
     """Keep failures local to one day and expose only a bounded status code."""
+    iso = day.isoformat()
+    if not _nightly.archived_day_matches_time_zone(coord, iso):
+        return
     try:
         status = await assess_daily(coord, day, backfill=backfill)
     except Exception:
         _LOGGER.warning("Inverter counter comparison skipped for %s", day, exc_info=True)
         status = "comparison_error"
     if status or not backfill:
-        coord._counter_checks[day.isoformat()] = status or "not_assessed"
+        coord._counter_checks[iso] = status or "not_assessed"
 
 
 async def assess_daily(coord, day, *, backfill=False):
     """Assess the independent port-counter day, even without verified DC hours."""
     if not getattr(coord, "_scoreboard_enabled", False):
         return
+    if conflicting_meters(coord._site):
+        return "measurement_bindings"
     iso = day.isoformat()
     raw = coord._store.get_issued(iso)
-    if not raw or not _nightly._issued_matches_learning_basis(coord, raw):
+    if not raw:
         return
     snap = IssuedSnapshot.from_dict(raw)
-    if not _weather_day_usable(day, snap):
+    if not _nightly.issue_time_zone_matches(coord, snap.issue_time_zone) or not _weather_day_usable(day, snap):
         return
     bindings = _counter_bindings(coord)
     if not bindings:
         return
     identity = _identity(coord)
+    trial = _archived_trial(raw, day, identity)
     selected = bindings
     if backfill:
         # Only the trial has durable proof of the port identity at issue.
-        trial, issued = _counter_trial(coord, raw, snap, day, identity)
-        if issued is None:
+        raw, trial, effective_issue = _counter_issue(coord, day, raw, snap, trial)
+        if effective_issue is None:
             return
         sources = trial.get("counter_sources")
         saved = trial.get("counter_evidence") or {}
@@ -262,14 +285,17 @@ async def assess_daily(coord, day, *, backfill=False):
     if after <= end:
         return
     bounds = before, start, end, after
+    now = dt_util.utcnow()
+    zone = time_zone_state(coord, now)
     result = await _dc_counters.read(coord.hass, selected, powers, wp, bounds)
     measured, power = result.observations, result.integrated
-    if (not coord._scoreboard_enabled or coord._store.get_issued(iso) is not raw
-            or identity != _identity(coord) or bindings != _counter_bindings(coord)):
+    if (time_zone_state(coord, now) != zone or not coord._scoreboard_enabled
+            or coord._store.get_issued(iso) is not raw or identity != _identity(coord) or bindings != _counter_bindings(coord)):
         return
 
     hours = _nightly._local_day_hour_keys(day)
-    trial, effective_issue = _counter_trial(coord, raw, snap, day, identity)
+    # Meter labels may have arrived while Recorder was reading the counters.
+    raw, trial, effective_issue = _counter_issue(coord, day, raw, snap, trial)
     sources = (trial or {}).get("counter_sources", {})
     previous_scores = (trial or {}).get("counter_evidence")
     # Recorder retention or a temporarily missing entity cannot contradict
@@ -297,9 +323,13 @@ async def assess_daily(coord, day, *, backfill=False):
                 or not isinstance(sources, dict) or sources.get(module) != binding.source):
             continue
         # Only a meter identified at issue can invalidate that issue permanently.
-        if observation.first_increment_by is not None and observation.first_increment_by < effective_issue:
+        timing = publication_timing(
+            effective_issue, first_production=observation.first_increment_by,
+            possible_production=observation.first_increment_after,
+        )
+        if timing is IssueTiming.LATE:
             late = True
-        if observation.first_increment_after is not None and observation.first_increment_after < effective_issue:
+        if timing is not IssueTiming.ELIGIBLE:
             scores.pop(module, None)
             continue
         errors = [value * _dc_counters.FIRMWARE_FACTOR - observation.wh for value in (production, candidate)]
@@ -311,8 +341,7 @@ async def assess_daily(coord, day, *, backfill=False):
     if trial is None:
         return status
     if late:
-        updated = {**trial, "late": True, "evidence": None, "counter_evidence": None,
-                   "weather_evidence": None}
+        updated = _late_trial(trial)
     elif scores != (trial.get("counter_evidence") or {}):
         updated = {**trial, "counter_evidence": scores}
     else:
@@ -352,9 +381,11 @@ def daily_summary(coord):
         raw = store.get_issued(iso)
         if day.isoformat() != iso or not isinstance(raw, dict):
             continue
-        trial = raw.get("shadow_trial")
-        if (not isinstance(trial, dict) or trial.get("identity") != identity
-                or trial.get("late") or not public_day(raw, day)):
+        trial = _archived_trial(raw, day, identity)
+        if trial is None:
+            continue
+        timing, _ = _trial_timing(coord, IssuedSnapshot.from_dict(raw), day, trial)
+        if timing is not IssueTiming.ELIGIBLE:
             continue
         saved = trial.get("counter_evidence")
         sources = trial.get("counter_sources")
@@ -468,7 +499,8 @@ def summary(coord):
                 continue
             dates.append(iso)
             evidence = trial.get("evidence")
-            if trial.get("late") or not _valid_evidence(evidence, len(trial["forecast"]["M4"])):
+            timing, _ = _trial_timing(coord, IssuedSnapshot.from_dict(raw), day, trial)
+            if timing is not IssueTiming.ELIGIBLE or not _valid_evidence(evidence, len(trial["forecast"]["M4"])):
                 continue
             paired.append(iso)
             scores.append(evidence)

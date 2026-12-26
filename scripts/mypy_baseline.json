@@ -1,5 +1,4 @@
 [
-  "custom_components/balcony_solar_forecast/coordinator.py::BalconySolarCoordinator._update_intraday_scalar [arg-type] Argument 1 to \"list\" has incompatible type \"deque[_IntradaySample]\"; expected \"Iterable[IntradaySample]\"",
   "custom_components/balcony_solar_forecast/core/bias.py::_parse_iso_hour [unreachable] Statement is unreachable",
   "custom_components/balcony_solar_forecast/core/bias.py::apply_intraday_scalar [unreachable] Statement is unreachable",
   "custom_components/balcony_solar_forecast/core/bias.py::classify_cloud [arg-type] Argument 1 to \"_is_finite\" has incompatible type \"float | None\"; expected \"float\"",
@@ -12,11 +11,8 @@
   "custom_components/balcony_solar_forecast/core/bias.py::compute_intraday_scalar [arg-type] Argument 1 to \"float\" has incompatible type \"Any | None\"; expected \"str | Buffer | SupportsFloat | SupportsIndex\"",
   "custom_components/balcony_solar_forecast/core/bias.py::train_day_ahead_bias [arg-type] Argument 2 to \"_rls_step\" has incompatible type \"Any | None\"; expected \"float\"",
   "custom_components/balcony_solar_forecast/core/bias.py::train_day_ahead_bias [arg-type] Argument 3 to \"_rls_step\" has incompatible type \"Any | None\"; expected \"float\"",
-  "custom_components/balcony_solar_forecast/core/bootstrap_build.py::_process_day_impl [arg-type] Argument 1 to \"sum\" has incompatible type \"dict_values[str, float] | Any\"; expected \"Iterable[bool]\"",
   "custom_components/balcony_solar_forecast/core/bootstrap_build.py::_process_day_impl [assignment] Incompatible types in assignment (expression has type \"PlaneHourReconstruction | None\", variable has type \"PlaneHourReconstruction\")",
   "custom_components/balcony_solar_forecast/core/bootstrap_build.py::_process_day_impl [assignment] Incompatible types in assignment (expression has type \"PlaneHourReconstruction | None\", variable has type \"PlaneHourReconstruction\")",
-  "custom_components/balcony_solar_forecast/core/bootstrap_build.py::_process_day_impl [index] Value of type \"dict[str, dict[str, float]] | None\" is not indexable",
-  "custom_components/balcony_solar_forecast/core/bootstrap_build.py::_process_day_impl [misc] Generator has incompatible item type \"int\"; expected \"bool\"",
   "custom_components/balcony_solar_forecast/core/bootstrap_build.py::_process_day_impl [unreachable] Statement is unreachable",
   "custom_components/balcony_solar_forecast/core/bootstrap_build.py::_process_day_impl [unreachable] Statement is unreachable",
   "custom_components/balcony_solar_forecast/core/bootstrap_build.py::_rls_step [arg-type] Argument 2 to \"train_day_ahead_bias\" has incompatible type \"tuple[DayAheadSample]\"; expected \"list[DayAheadSample]\"",

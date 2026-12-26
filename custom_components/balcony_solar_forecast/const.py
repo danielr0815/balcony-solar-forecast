@@ -16,7 +16,7 @@ from __future__ import annotations
 DOMAIN = "balcony_solar_forecast"
 
 INTEGRATION_NAME = "Balcony Solar Forecast"
-INTEGRATION_VERSION = "0.34.1"
+INTEGRATION_VERSION = "0.35.0"
 
 # --- Update behaviour (SPEC §2: fetch 30 min, recompute 15 min) ---
 FETCH_INTERVAL_SECONDS = 1800  # Open-Meteo pull cadence
@@ -215,14 +215,8 @@ STORAGE_VERSION = 1  # Store envelope major (pin forever; migrate via inner)
 STORAGE_KEY = f"{DOMAIN}.data"
 STORAGE_DATA_VERSION = 1  # inner schema version
 STORAGE_SAVE_DELAY_SECONDS = 300  # bundle writes, eMMC-friendly
-# Minimum wall-clock between last-good-payload disk writes. The fetch cadence
-# (1800 s) is far shorter than this, and async_delay_save re-arms on every
-# call, so without a hard time-gate the payload would be rewritten every 30
-# min (~48 writes/day). We hold the in-memory copy fresh and only let a
-# payload change hit the disk at most every ~6 h; the nightly job and the
-# unload/HA-stop flush guarantee eventual persistence (SPEC §16.3: <=3 bundled
-# writes/day; a hard crash may lose a few hours of last-good cache).
-PAYLOAD_MIN_SAVE_INTERVAL_SECONDS = 6 * 3600
+# A single cadence covers all routine sections of the same Store (SPEC §16.3).
+STORAGE_MIN_SAVE_INTERVAL_SECONDS = 6 * 3600
 STORE_KEY_LAST_PAYLOAD = "last_payload"  # last-good Open-Meteo payload
 STORE_KEY_ISSUED_LOG = "forecast_issued_log"  # forecast-as-issued ring
 STORE_KEY_ACTUALS_LOG = "daily_actuals_log"  # measured DC per module per day
@@ -573,7 +567,8 @@ FOG_MONTHS = (10, 11, 12, 1, 2)   # Oct-Feb
 # re-seeds the RLS bias cells, whose learned theta was conditioned on the old
 # class boundaries; a re-bootstrap of the quantile bins / scoreboard strata is
 # likewise advised (their stored per-class content is now semantically stale).
-CLASSIFIER_VERSION = 2
+# v3 uses the same solar midpoint as the interval-mean radiation model.
+CLASSIFIER_VERSION = 3
 
 # Day parts (SPEC §8). Boundaries in local solar/clock hours (coordinator maps
 # a slot's local hour to a part). Midday brackets solar noon.
@@ -616,6 +611,9 @@ DAY_PART_SOLAR_BLEND_HALFWIDTH_H = 0.75  # 45 min, in solar hours
 SHADEMAP_EMA_ALPHA = 0.15
 SHADEMAP_AZ_BIN_DEG = 5.0          # sun-azimuth bin width (0=N internal)
 SHADEMAP_EL_BIN_DEG = 2.5          # sun-elevation bin width
+SHADEMAP_MAX_HOURLY_TAU_CHANGE = 0.2
+SHADEMAP_OPAQUE_MIN_EVIDENCE_DAYS = 3
+SHADEMAP_OPAQUE_MIN_OBSERVED_TAU = 0.05
 SHADEMAP_TAU_MIN = 0.0             # full occlusion representable (building wall)
 SHADEMAP_TAU_MAX = 1.1
 # Cold-start shrinkage toward the static horizon prior: w = n / (n + K).
@@ -1151,6 +1149,8 @@ ATTR_SP_TRANSMITTANCE_INDIVIDUAL = "transmittance_individual"
 # Pooled shademap-bin sample count per sun-path sample (0 = static prior only):
 # the learned evidence behind that sample's effective tau, summed over the read
 # pool's channels (SPEC §9.2). The card sizes each dot by it (confidence viz).
+ATTR_SP_SAMPLE_N_INDIVIDUAL = "sample_n_individual"
+ATTR_SP_SHADE_HORIZON_INDIVIDUAL = "shade_horizon_individual"
 ATTR_SP_SAMPLE_N = "sample_n"
 ATTR_SP_TIME = "time"                       # [local ISO] time per sample
 ATTR_SP_HORIZON_AZIMUTH = "horizon_azimuth"  # [deg] azimuth grid for the horizon lines
@@ -1215,6 +1215,7 @@ DEFAULT_ENSEMBLE_ENABLED = False
 # everywhere and the ensemble supplied the whole spread (cold-start win);
 # "envelope" = the ensemble widened at least one slot over the learned band.
 DATA_KEY_BAND_SOURCE = "band_source"
+DATA_KEY_BAND_SOURCE_AC = "band_source_ac"
 BAND_SOURCE_LEARNED = "learned"
 BAND_SOURCE_ENSEMBLE = "ensemble"
 BAND_SOURCE_ENVELOPE = "envelope"
@@ -1225,6 +1226,7 @@ BAND_SOURCE_ENVELOPE = "envelope"
 # trained-bin spread, an ensemble-fused / envelope-widened band, a pure ensemble
 # spread, or fell through neutral (no band). Absent when quantiles are off.
 DATA_KEY_BAND_SOURCE_BY_DAY = "band_source_by_day"
+DATA_KEY_BAND_SOURCE_BY_DAY_AC = "band_source_by_day_ac"
 BAND_SLOT_BIN = "bin"
 BAND_SLOT_ENVELOPE = "envelope"
 BAND_SLOT_ENSEMBLE = "ensemble"

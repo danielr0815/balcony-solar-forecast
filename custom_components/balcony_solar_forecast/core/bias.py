@@ -122,6 +122,7 @@ from ..const import (
     RLS_FORGETTING_FACTOR,
     RLS_INIT_COVARIANCE,
     RLS_MIN_DAY_SECTION_MODELED_WH,
+    SLOT_MINUTES,
 )
 from . import solpos
 from .clearsky import clear_sky_index
@@ -253,10 +254,7 @@ def compute_intraday_scalar(
 
     weighted_measured = 0.0
     weighted_modeled = 0.0
-    span_min = 0.0   # oldest .. newest in-window age spread (coverage proxy)
-    oldest_age = None
-    newest_age = None
-    used = 0
+    covered_slots: set[int] = set()
 
     for s in samples:
         # Defensive: skip malformed / non-finite records entirely.
@@ -308,20 +306,10 @@ def compute_intraday_scalar(
         ratio = min(m_kc / f_kc, INTRADAY_SCALAR_MAX)
         weighted_measured += w * f_kc * ratio
         weighted_modeled += w * f_kc
-        used += 1
-        if oldest_age is None or age_min > oldest_age:
-            oldest_age = age_min
-        if newest_age is None or age_min < newest_age:
-            newest_age = age_min
+        covered_slots.add(int(at.timestamp() // (SLOT_MINUTES * 60)))
 
-    if used == 0 or oldest_age is None or newest_age is None:
-        return INTRADAY_NEUTRAL
-
-    # Coverage gate: the in-window samples must span at least the minimum
-    # trailing duration, otherwise we do not have enough recent history to
-    # trust the correction (SPEC §9.4: "letzten 2-4 h").
-    span_min = oldest_age - newest_age
-    if span_min < INTRADAY_MIN_TRAILING_MINUTES:
+    # Gaps or multiple ticks in the same slot cannot count toward coverage.
+    if len(covered_slots) * SLOT_MINUTES < INTRADAY_MIN_TRAILING_MINUTES:
         return INTRADAY_NEUTRAL
 
     # Guard the denominator: with the modeled-Wh gate and f_kc>0 filter the sum
@@ -524,7 +512,7 @@ def classify_forecast_slot(
     slot: WeatherSlot, *, latitude: float, longitude: float, month: int,
 ) -> str:
     """Classify a forecast slot for serving and its issued learning record."""
-    _, elevation = solpos.sun_position(slot.start, latitude, longitude)
+    _, elevation = solpos.sun_position(slot.midpoint, latitude, longitude)
     return classify_cloud(
         cloud_low=slot.cloud_low, cloud_mid=slot.cloud_mid, cloud_high=slot.cloud_high,
         visibility_m=slot.visibility_m, month=month, ghi=slot.ghi, elevation_deg=elevation,

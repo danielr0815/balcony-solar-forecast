@@ -63,7 +63,9 @@ keine zweite Kopie.
 | Modul | Verantwortung | Wichtigste Einstiegsfunktion |
 |---|---|---|
 | `__init__.py` | Reines Plumbing: aiohttp-Session, Store und Coordinator verdrahten, Plattformen forwarden, sauber entladen. Registriert Services + Frontend **entry-unabhängig**. | `async_setup`, `async_setup_entry` |
-| `coordinator.py` | Das Herz (größte Datei). Fetch-Timer, 15-min-Recompute, Degradationsleiter, Lerner-Hooks binden, Coordinator-`data` bauen, Nightly-Job planen. Delegiert schwere Teilaufgaben an die `_*`-Module. | `BalconySolarCoordinator._async_update_data`, `_build_data`, `_build_learner_hooks` |
+| `_generation.py` | Bindet die Daten eines Rechenlaufs an das Ergebnis und ordnet die Herkunft der veröffentlichten Bänder zu. | `ForecastGeneration`, `band_metadata` |
+| `_curve_audit.py` | Bereitet Änderungen der Tagesprognosen bis zur letzten Zeitprüfung lokal vor. | `stage_revisions` |
+| `coordinator.py` | Fetch-Timer, 15-min-Recompute, Degradationsleiter, Lerner-Hooks binden, Coordinator-`data` bauen, Nightly-Job planen. Delegiert schwere Teilaufgaben an die `_*`-Module. | `BalconySolarCoordinator._async_update_data`, `_build_data`, `_build_learner_hooks` |
 | `fetcher.py` | Open-Meteo-Client + Payload-Parsing. Pure Teile (URL-Bau, Shape-Validierung, Parse) sind ohne aiohttp importierbar; aiohttp wird erst in der Netz-Coroutine geladen. Auch der Ensemble-Endpunkt. | `build_params`, `validate_payload`, `parse_weather`, `OpenMeteoFetcher` |
 | `store.py` | Versionierter Persistenzspeicher (ein HA-`Store` je Config-Entry). Migration v1→v2→v3, **validate-and-clamp beim Laden** (korrupt ⇒ neutral, nie Setup-Crash), gebündelte Schreibvorgänge. | `ForecastStore`, `validate_state`, `_migrate_*` |
 | `_nightly.py` | Nächtlicher Trainings- und Guard-Lauf (~01:30 lokal, idempotent, datumsschlüsselig): Snapshot, Actuals, Rollback-Punkt, Collapse-Detektor, Training, Drift-Monitor. | `async_nightly_job`, `train_and_guard` |
@@ -274,7 +276,7 @@ eigenen, langsameren Takt: `const.FETCH_INTERVAL_SECONDS = 1800`.
    `hourly`: Wolken tief/mittel/hoch, Sichtweite, Schneefall, Schneehöhe. **Kein**
    serverseitiges GTI — transponiert wird lokal. Erfolgreiche Payloads landen als
    „last-good" im Store (schreibratenbegrenzt über
-   `PAYLOAD_MIN_SAVE_INTERVAL_SECONDS = 6h`).
+   `STORAGE_MIN_SAVE_INTERVAL_SECONDS = 6h für den gesamten Store`).
 2. **WeatherSlot-Serie** — `fetcher.parse_weather` erzeugt eine `WeatherSeries` aus
    15-min-`WeatherSlot`s; die Stundenfelder werden auf die Slots vorwärtsgetragen. Der
    Parse wird gecacht, solange dasselbe Payload-Objekt bedient wird
@@ -286,7 +288,7 @@ eigenen, langsameren Takt: `const.FETCH_INTERVAL_SECONDS = 1800`.
 4. **Ensemble (optional)** — separat und eigenständig abgesichert
    (`ENSEMBLE_URL`, `ENSEMBLE_FETCH_INTERVAL_S = 3h`). Jeder Fehler fällt auf die
    gelernten Bänder zurück; die Hauptleiter aus Schritt 3 wird davon **nie** berührt.
-5. **Schneller Lerner (Intraday)** — `_update_intraday_scalar` liest die konfigurierten
+5. **Schneller Lerner (Intraday)** — `_advance_intraday_tick` liest die konfigurierten
    `actual_entity`-Zustände (mit Guards gegen unknown/unavailable/stale) und
    aktualisiert den transienten Skalar. Nach einem Neustart gibt es einen einmaligen
    Re-Arm des Sample-Rings aus der Recorder-Statistik. Ein Fehler hier ist **nie**
@@ -314,10 +316,15 @@ eigenen, langsameren Takt: `const.FETCH_INTERVAL_SECONDS = 1800`.
    bleibt ungegatet) → `dc_power` (Ross-Zelltemperatur, Temperaturderating)
    → 1. Gruppen-Clamp → `slot_factor` → 2. Gruppen-Clamp. Anschließend AC-Transform
    (`clamp_groups_ac`) und die Rollups auf Stunden-Wh und Tages-kWh.
-8. **`_build_data`** — formt das Coordinator-Payload (siehe 4.2).
+8. **Veröffentlichung** — `_compute` liefert eine schreibgeschützte
+   `ForecastGeneration`. `_build_data` erzeugt daraus die HA-Daten (siehe 4.2).
+   Vor dem Wechsel prüft der Coordinator nochmals das offene Wetterfenster.
+   Dann übernimmt er Kurvenrevision, Intraday-Ring und Skalar zusammen mit der
+   Generation. Der nächste Lauf kann bei einem Abbruch weiterhin auf dem
+   letzten erfolgreichen Stand aufbauen.
 9. **Plattformen** — Sensoren/Binary-Sensoren lesen ausschließlich diese Keys; die
    `get_forecast`-Action baut ihre Antwort aus demselben Payload
-   (`sensor._build_forecast_response`).
+   (`_forecast_presenter._build_forecast_response`).
 
 ### 4.2 Coordinator-`data`: die wichtigsten Keys
 

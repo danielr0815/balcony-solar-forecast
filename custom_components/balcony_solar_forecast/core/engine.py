@@ -90,7 +90,7 @@ zero-production and skipped safely.
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime, tzinfo
 
@@ -183,7 +183,7 @@ class LearnerHooks:
     beam_tau: BeamTauHook | None = None
     slot_factor: SlotFactorHook | None = None
     correction_source: str = CORRECTION_SOURCE_NONE
-    band_by_slot: dict[datetime, QuantileBands] | None = None
+    band_by_slot: Mapping[datetime, QuantileBands] | None = None
     # AC-side inverter efficiency site calibration (AC-side Phase 3): a single
     # LEARNED eta_inv calibrated against the site's TOTAL-AC meter that OVERRIDES
     # the per-group config eta for ALL groups on the AC curve. None (default) =>
@@ -512,20 +512,11 @@ def compute_forecast(
             raw_beam_dc, raw_diffuse_dc = _dc_split(raw_split, plane, temp_c)
             raw_unclamped[plane.name] = raw_beam_dc + raw_diffuse_dc
 
-            # SLOW-learner label reference (SPEC §9.1, FIX-3): UNGATED beam DC at
-            # the RAW operating point, pre-clamp, no slot factor. DC is linear in
-            # POA at a fixed cell temperature, so derive one Wp-per-POA
-            # conversion from the raw total (== engine's real operating point)
-            # and apply it to the ungated beam POA — byte-for-byte the same
-            # semantics as backfill.reconstruct_plane_hour.
-            raw_total_poa = raw_split.beam_poa + raw_split.diffuse_poa
-            conv = (
-                raw_unclamped[plane.name] / raw_total_poa
-                if raw_total_poa > 0.0 else 0.0
+            # The unclamped labels share the bootstrap's static Ross operating point.
+            beam_ref, _ = plane_physics.dc_shade_reference(
+                raw_split, plane, temp_c, raw_unclamped[plane.name],
             )
-            beam_ref_series[plane.name].append(
-                raw_split.beam_poa_ungated * conv
-            )
+            beam_ref_series[plane.name].append(beam_ref)
             diffuse_ref_series[plane.name].append(raw_diffuse_dc)
 
             # CORRECTED: the learned tau REPLACES the static tau on the SHARED

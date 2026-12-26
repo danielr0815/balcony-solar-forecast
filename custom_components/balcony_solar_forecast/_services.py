@@ -102,6 +102,7 @@ from ._dashboard import (
     is_managed,
     missing_entity_keys,
 )
+from ._meter_bindings import conflicting_meters, meter_id
 from .const import (
     DOMAIN,
     INTEGRATION_VERSION,
@@ -128,6 +129,7 @@ from .core.shademap import suggest_shade_groups
 ATTR_ENTRY_ID = "entry_id"
 ATTR_PAYLOAD = "payload"
 ATTR_PATH = "path"
+ATTR_ALLOW_UNVERIFIED_TRAINING = "allow_unverified_training"
 ATTR_SNAPSHOTS_BACK = "snapshots_back"
 ATTR_DASHBOARD = "dashboard"
 ATTR_OVERWRITE = "overwrite"
@@ -152,6 +154,8 @@ IMPORT_BOOTSTRAP_SCHEMA = vol.Schema(
         # payload may be a mapping (object selector) or a JSON string.
         vol.Optional(ATTR_PAYLOAD): vol.Any(dict, str),
         vol.Optional(ATTR_PATH): str,
+        vol.Optional(ATTR_ALLOW_UNVERIFIED_TRAINING, default=False): bool,
+        vol.Optional(ATTR_DRY_RUN, default=False): bool,
     }
 )
 
@@ -271,7 +275,8 @@ def async_register_services(hass: HomeAssistant) -> None:
         async def _import_bootstrap(call: ServiceCall) -> ServiceResponse:
             return await _handle_import_bootstrap(hass, call)
 
-        hass.services.async_register(
+        async_register_admin_service(
+            hass,
             DOMAIN,
             SERVICE_IMPORT_BOOTSTRAP,
             _import_bootstrap,
@@ -289,7 +294,8 @@ def async_register_services(hass: HomeAssistant) -> None:
 
             return await async_run_bootstrap(hass, call)
 
-        hass.services.async_register(
+        async_register_admin_service(
+            hass,
             DOMAIN,
             SERVICE_RUN_BOOTSTRAP,
             _run_bootstrap,
@@ -315,7 +321,8 @@ def async_register_services(hass: HomeAssistant) -> None:
         async def _rollback_learners(call: ServiceCall) -> ServiceResponse:
             return await _handle_rollback_learners(hass, call)
 
-        hass.services.async_register(
+        async_register_admin_service(
+            hass,
             DOMAIN,
             SERVICE_ROLLBACK_LEARNERS,
             _rollback_learners,
@@ -328,7 +335,8 @@ def async_register_services(hass: HomeAssistant) -> None:
         async def _reset_day_ahead_bias(call: ServiceCall) -> ServiceResponse:
             return await _handle_reset_day_ahead_bias(hass, call)
 
-        hass.services.async_register(
+        async_register_admin_service(
+            hass,
             DOMAIN,
             SERVICE_RESET_DAY_AHEAD_BIAS,
             _reset_day_ahead_bias,
@@ -473,15 +481,23 @@ async def _websocket_measurement_history(
     sources = _permitted_measurement_sources(coordinator, connection)
     allowed_ids = {source[0] for source in sources}
     stats = {}
+    rejected: dict[str, str] = {}
     if allowed_ids and end > start:
-        from homeassistant.components.recorder import get_instance
-        from homeassistant.components.recorder.statistics import (
-            statistics_during_period,
-        )
+        from functools import partial
 
-        stats = await get_instance(hass).async_add_executor_job(
-            statistics_during_period, hass, start, end, allowed_ids, "hour", {"power": "W"}, {"mean"},
-        )
+        from homeassistant.components.recorder import get_instance
+
+        from ._actuals import power_statistics
+
+        try:
+            stats = await get_instance(hass).async_add_executor_job(partial(
+                power_statistics, hass, start, end, allowed_ids, period="hour",
+                fields={"mean"}, signed=False, rejected_out=rejected,
+            ))
+        except Exception:
+            # No exception text or old bindings may cross this authorization boundary.
+            connection.send_error(msg["id"], "recorder_unavailable", "Recorder unavailable")
+            return
         # Registry bindings or effective permissions can change while Recorder
         # is awaiting I/O. Never return any rows or names from the old scope.
         current = _measurement_coordinator(hass, connection, msg)
@@ -493,11 +509,18 @@ async def _websocket_measurement_history(
         sources = [source for source in _permitted_measurement_sources(current, connection)
                    if source[0] in allowed_ids]
 
+    permitted_rejections = {entity_id: rejected[entity_id] for entity_id, _name, _wp in sources
+                            if entity_id in rejected}
     connection.send_result(msg["id"], {
         **_measurement_bindings(sources),
+        # Reveal no withheld names or counts. The meter list already excludes
+        # ambiguous assignments, so one binding per plane covers the site.
+        "site_comparable": (bool(sources) and not permitted_rejections
+                            and len(sources) == len(coordinator._site.planes)),
+        **({"rejected_sources": permitted_rejections} if permitted_rejections else {}),
         "statistics": {
             entity_id: [{"start": int(row["start"] * 1000), "mean": row["mean"]}
-                        for row in stats.get(entity_id, ())]
+                        for row in stats.get(entity_id, ()) if row["mean"] is not None]
             for entity_id, _name, _wp in sources
         },
     })
@@ -543,23 +566,44 @@ async def _handle_import_bootstrap(
             "Provide exactly one of 'payload' or 'path'."
         )
 
-    data = await _load_bootstrap_data(hass, payload, path)
-
-    coordinator = _resolve_single_coordinator(hass, call.data.get(ATTR_ENTRY_ID))
+    entry_id = call.data.get(ATTR_ENTRY_ID)
+    coordinator = _resolve_single_coordinator(hass, entry_id)
+    if entry_id is None:
+        entry_id = next(iter(hass.data[DOMAIN]))
     importer = getattr(coordinator, "async_import_bootstrap", None)
     if not callable(importer):
         raise ServiceValidationError(
             "This installation does not support bootstrap import."
         )
+    data = await _load_bootstrap_data(hass, payload, path)
+    if hass.data.get(DOMAIN, {}).get(entry_id) is not coordinator:
+        raise ServiceValidationError(
+            "The target config entry changed during file load; retry after reload."
+        )
+    options = {
+        field: True
+        for field in (ATTR_ALLOW_UNVERIFIED_TRAINING, ATTR_DRY_RUN)
+        if call.data.get(field, False)
+    }
     try:
-        result = await importer(data)
+        result = await importer(data, **options)
     except ValueError as err:
         # The store rejects a schema / site-signature mismatch with ValueError;
         # surface it as a user error, not an unhandled traceback.
         raise ServiceValidationError(f"Bootstrap rejected: {err}") from err
-    # The coordinator returns a small summary dict (counts of ingested cells /
-    # bins, rejected schema, etc.). Surface it as the service response.
-    return {"result": result} if isinstance(result, dict) else {"result": {}}
+    return {
+        "result": {
+            **(result if isinstance(result, dict) else {}),
+            "target": _bootstrap_target(coordinator, entry_id),
+        }
+    }
+
+
+def _bootstrap_target(coordinator: Any, entry_id: str) -> dict[str, str]:
+    target = {"entry_id": entry_id}
+    if title := getattr(getattr(coordinator, "entry", None), "title", None):
+        target["title"] = title
+    return target
 
 
 async def _load_bootstrap_data(
@@ -713,6 +757,8 @@ async def _handle_install_dashboard(
     measured_entities = _measured_entities(coordinator)
 
     config = build_dashboard_config(
+        language=getattr(getattr(hass, "config", None), "language", "en"),
+        dc_full_site=bool(measured_entities) and len(measured_entities) == len(coordinator._site.planes),
         entity_map=entity_map,
         measured_entities=measured_entities,
         version=INTEGRATION_VERSION,
@@ -770,22 +816,15 @@ def _resolve_storage_dashboard(
 
 
 def _measured_entities(coordinator: Any) -> list[tuple[str, str]]:
-    """The planes' ``(name, measured DC-power entity id)`` pairs.
-
-    Order-preserving and deduped on entity id; the plane NAME (M1…M8) labels
-    the measured-power graph rows so they are not shown under the per-port
-    sensors' own ambiguous friendly names. Planes without an ``actual_entity``
-    are skipped.
-    """
+    """List unambiguous canonical module bindings in configured order."""
     site = getattr(coordinator, "_site", None)
     if site is None:
         return []
     out: list[tuple[str, str]] = []
-    seen: set[str] = set()
+    conflicts = conflicting_meters(site)
     for plane in getattr(site, "planes", ()):
-        entity_id = getattr(plane, "actual_entity", None)
-        if isinstance(entity_id, str) and entity_id and entity_id not in seen:
-            seen.add(entity_id)
+        entity_id = meter_id(getattr(plane, "actual_entity", None))
+        if entity_id is not None and entity_id not in conflicts:
             name = getattr(plane, "name", None)
             out.append((str(name) if name else entity_id, entity_id))
     return out

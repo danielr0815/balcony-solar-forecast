@@ -15,28 +15,10 @@ from custom_components.balcony_solar_forecast.core.types import (
     WeatherSeries,
     WeatherSlot,
 )
-from custom_components.balcony_solar_forecast.store import ForecastStore, _empty_state
+from custom_components.balcony_solar_forecast.store import ForecastStore
 from tests.helpers.coordinator import _make_coordinator
-
-
-def _patch_day_statistics(monkeypatch, read):
-    from homeassistant.components import recorder
-    from homeassistant.components.recorder import statistics
-
-    class Recorder:
-        async def async_add_executor_job(self, target):
-            return target()
-
-    monkeypatch.setattr(recorder, "get_instance", lambda _: Recorder())
-    monkeypatch.setattr(statistics, "statistics_during_period", read)
-
-
-def _five_minute_rows(start, watts):
-    return [
-        {"start": (start + timedelta(minutes=index * 5)).timestamp(),
-         "min": watts - 5, "mean": watts, "max": watts + 5}
-        for index in range(12)
-    ]
+from tests.helpers.recorder import _five_minute_rows, _patch_day_statistics
+from tests.helpers.store import FakeStore
 
 
 @pytest.mark.parametrize("coverage", [1, 12, 13])
@@ -137,14 +119,14 @@ async def test_partial_issued_model_hour_is_neither_trainable_nor_scorable(expli
     iso = at.date().isoformat()
     before = at - timedelta(hours=1)
     slots = [
-        WeatherSlot(before + timedelta(minutes=15 * index), 600, 400, 200, 20)
+        WeatherSlot(before + timedelta(minutes=15 * index), 550, 400, 150, 20)
         for index in range(5)
     ]
     if explicit_gap:
         slots += [WeatherSlot(at + timedelta(minutes=minute), None, 400, 200, 20)
                   for minute in (15, 30, 45)]
-    result = await c._compute(WeatherSeries(tuple(slots)), now)
-    c._last_result = result
+    generation = await c._compute(WeatherSeries(tuple(slots)), now)
+    c._generation = generation
     h1, h2 = before.isoformat(), at.isoformat()
     raw = {h1: 100.0, h2: 25.0}
     corrected = {h1: 100.0, h2: 30.0}
@@ -216,9 +198,7 @@ async def test_legacy_actuals_stay_readable_without_authorizing_new_training(mon
     c = _make_coordinator()
     day = date(2026, 7, 1)
     iso = day.isoformat()
-    store = ForecastStore.__new__(ForecastStore)
-    store._data = _empty_state()
-    monkeypatch.setattr(store, "_schedule_save", lambda: None)
+    store = ForecastStore(None, "e1", store=FakeStore())
     c._store = store
     hour = f"{iso}T12:00:00+00:00"
     legacy = {"M1": 120, "M2": 120}

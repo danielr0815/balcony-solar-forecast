@@ -340,18 +340,15 @@ Definition im Code: `SVF = F(Horizont) / F(flach 0°)` mit
 - **Halbtransparenz:** Der Himmel *unter* der Linie trägt τ seines offenen Werts
   (`_semi_transparent_column`, algebraisch `above + τ·(full − above)`). τ = 0
   reproduziert bit-exakt die alte opake Reduktion, τ = 1 exakt SVF = 1.
-- **Band-Integral (0.22):** Trägt *irgendeine* Zeile der Ebene `tau_points`, wird
-  der blockierte Keil `[0, h]` an **allen** Profilknoten segmentiert
-  (`_profile_knot_elevations`), und jedes Segment trägt seine **Mittelpunkts-τ**
-  (`_band_column`), az-interpoliert bei der Segment-Mittenelevation. Segmentbeitrag
-  = `τ_mid · (inner(e0) − inner(e1))`. Sonderfälle bleiben bit-exakt: alle
-  Segment-τ = 0 → opake Spalte, alle = 1 → offene Spalte (SVF genau 1).
+- **Band-Integral** – `_band_column` segmentiert je Azimut nur an den
+  wirksamen Knoten seiner Nachbarprofile und integriert lineare Transmission
+  mit der positiven projizierten Himmelsfläche.
 - Der SVF ist damit **doy-abhängig** (Foliage-Rampe). Normalisiert wird mit
   derselben Quadratur über einen flachen 0°-Horizont, sodass eine unverbaute Ebene
   bei **jeder** Neigung exakt 1,0 liefert; Ergebnis in (0, 1], ein vollständig
   zugemauerter Dom endet bei `1e-6`, nie 0.
 - **Memoisierung:** `lru_cache(maxsize=512)` auf `(horizon_rows, tilt, azimuth,
-  doy)` — die O(360)-Quadratur läuft höchstens einmal pro (Geometrie, Tag) im
+  saisonaler Bezugstag)` — gleiche Belaubungsplateaus teilen die Quadratur im
   ganzen Prozess und überlebt die 15-min-Recomputes. Invalidierung ist
   **strukturell**: geänderte Config ⇒ anderer Schlüssel.
 

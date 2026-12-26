@@ -11,17 +11,13 @@ from custom_components.balcony_solar_forecast.const import (
     STATUS_CACHED,
     STATUS_PHYSICS_FALLBACK,
 )
-from custom_components.balcony_solar_forecast.fetcher import FetchError
-from tests.helpers.weather import NOW, _coord, _FakeFetcher, _om_payload, _PayloadStore
-
-
-def _warm_coordinator(monkeypatch, payload, age):
-    store = _PayloadStore()
-    store.set_last_payload(payload, (NOW - age).isoformat())
-    coord = _coord(store)
-    monkeypatch.setattr(coord_mod.dt_util, "utcnow", lambda: NOW)
-    coord._fetcher = _FakeFetcher([FetchError("provider down", retryable=True)])
-    return coord
+from tests.helpers.weather import (
+    NOW,
+    _coord,
+    _FakeFetcher,
+    _om_payload,
+    _warm_coordinator,
+)
 
 
 @pytest.mark.parametrize("kind", ["expired_intervals", "missing_components"])
@@ -96,13 +92,127 @@ async def test_opt_in_capture_metadata_binds_published_result_and_confirms_night
     coord.hass.data = {DOMAIN: {eid: coord}}
     default = _build_forecast_response(coord.hass, eid)["entries"][eid]
     assert "dc_bindings_sha256" not in default
+    assert "forecast_series" not in default
+    original = coord.data["provenance"]
+    # Later live state must not change the identity of this published curve.
+    monkeypatch.setattr(coord, "_config_fingerprint", lambda: "different-live-geometry")
     meta = _build_forecast_response(coord.hass, eid, include_capture_metadata=True)["entries"][eid]
     expected = _binding_sha256({
         "entry_id": eid,
         "dc_sources": {p.name: p.actual_entity for p in coord._site.planes if p.actual_entity},
     })
     assert meta["dc_bindings_sha256"] == meta["forecast_dc_bindings_sha256"] == expected
+    assert meta.get("forecast_series") == {
+        "config_sha256": original["series_config_sha256"],
+        "model_contract": original["model_contract"],
+        "integration_version": original["integration_version"],
+        "status": coord.data["status"],
+    }
     assert meta["night_zero_slots"] == [
         (night + timedelta(minutes=15 * i)).isoformat() for i in (0, 2, 3)
     ]
     assert meta["invalid_weather_slots"] == [(night + timedelta(minutes=15)).isoformat()]
+
+
+@pytest.mark.parametrize("change", ["switch", "geometry", "bands", "weather_zone", "evolving_state"])
+def test_capture_series_separates_static_inputs_but_not_ongoing_learning(change):
+    from dataclasses import replace
+
+    from custom_components.balcony_solar_forecast._forecast_presenter import (
+        _build_forecast_response,
+    )
+    from custom_components.balcony_solar_forecast.const import DOMAIN
+
+    coord = _coord()
+    coord.last_update_success = True
+    eid = coord.entry.entry_id
+    coord.hass.data = {DOMAIN: {eid: coord}}
+
+    def issue():
+        coord.data = {"status": "fresh", "provenance": coord._calculation_provenance(None)}
+        entry = _build_forecast_response(coord.hass, eid, include_capture_metadata=True)["entries"][eid]
+        return entry["forecast_series"]["config_sha256"]
+
+    original = issue()
+    if change == "switch":
+        coord._learner_config = replace(coord._learner_config, slow_enabled=not coord._learner_config.slow_enabled)
+    elif change == "bands":
+        coord._quantiles_enabled = not coord._quantiles_enabled
+    elif change == "geometry":
+        p, other = coord._site.planes
+        coord._site = replace(coord._site, planes=(replace(p, tilt_deg=p.tilt_deg + .0001), other))
+    elif change == "weather_zone":
+        coord.hass.config.time_zone = "Pacific/Auckland"
+    else:
+        coord._intraday_scalar = .711
+    if change == "evolving_state":
+        assert issue() == original
+    else:
+        assert issue() != original
+
+
+@pytest.mark.parametrize(("hours", "status"), [
+    (2, STATUS_CACHED), (25, STATUS_PHYSICS_FALLBACK),
+])
+async def test_cancelled_forecast_keeps_published_source_in_diagnostics(monkeypatch, hours, status):
+    import asyncio
+    from types import SimpleNamespace
+
+    from custom_components.balcony_solar_forecast.const import DOMAIN
+    from custom_components.balcony_solar_forecast.diagnostics import (
+        async_get_config_entry_diagnostics,
+    )
+
+    payload = _om_payload(start_iso=(NOW + timedelta(minutes=15)).isoformat(), n_quarters=12)
+    coord = _warm_coordinator(monkeypatch, payload, timedelta(hours=hours))
+    coord.data = await coord._async_update_data()
+    coord.last_update_success = True
+    assert coord.data["status"] == status
+    eid = coord.entry.entry_id
+    coord.hass.data = {DOMAIN: {eid: coord}}
+    entry = SimpleNamespace(entry_id=eid, data={}, options={}, title="Test")
+    coord._fetcher = _FakeFetcher([payload])
+    monkeypatch.setattr(coord_mod.dt_util, "utcnow", lambda: NOW + timedelta(minutes=31))
+
+    async def cancel_after_fetch(*args):
+        raise asyncio.CancelledError
+
+    with monkeypatch.context() as patch:
+        patch.setattr(coord.hass, "async_add_executor_job", cancel_after_fetch)
+        with pytest.raises(asyncio.CancelledError):
+            await coord._async_update_data()
+
+    assert coord.weather_age_seconds_live == 0
+    state = (await async_get_config_entry_diagnostics(coord.hass, entry))["state"]
+    assert state["source_status"] == status
+    assert state["degraded"] is True
+    assert state["weather_age_seconds"] == hours * 3600 + 31 * 60
+    assert state["last_fetch_age_min"] == 0
+    assert state["last_error"] == "provider down"
+    coord.data = await coord._async_update_data()
+    assert coord.forecast_provenance["source_status"] == "fresh"
+    assert coord.forecast_provenance["last_error"] is None
+
+
+async def test_refresh_preserves_score_published_during_engine(monkeypatch):
+    from custom_components.balcony_solar_forecast.const import DATA_KEY_SCOREBOARD
+
+    payload = _om_payload(start_iso=(NOW + timedelta(minutes=15)).isoformat())
+    coord = _warm_coordinator(monkeypatch, payload, timedelta(hours=1))
+    coord.data = await coord._async_update_data()
+    new_score = {"newest_scored_date": "2026-07-04"}
+    run = coord.hass.async_add_executor_job
+
+    async def score_day(*args):
+        monkeypatch.setattr(coord, "_scoreboard_summary", lambda: new_score.copy())
+
+    async def nightly_during_engine(*args):
+        await coord._async_nightly_job(NOW)
+        assert coord.data[DATA_KEY_SCOREBOARD] == new_score
+        return await run(*args)
+
+    monkeypatch.setattr(coord, "async_update_listeners", lambda: None, raising=False)
+    monkeypatch.setattr(coord_mod._nightly, "async_nightly_job", score_day)
+    monkeypatch.setattr(coord.hass, "async_add_executor_job", nightly_during_engine)
+    coord.data = await coord._async_update_data()
+    assert coord.data[DATA_KEY_SCOREBOARD] == new_score

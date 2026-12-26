@@ -78,6 +78,12 @@ def dc_power(
     return power
 
 
+def dark_dc_conversion(wp: float, temp_amb: float, efficiency: float) -> float:
+    """Right-hand limit of DC watts per irradiance at zero POA (Tcell = Tamb)."""
+    return max(0.0, wp * max(0.0, 1.0 + TEMP_COEFF_PER_K * (temp_amb - TEMP_REF_C))
+               * efficiency / 1000.0)
+
+
 def clamp_groups(
     plane_watts: Mapping[str, float],
     groups: Sequence[InverterGroup],

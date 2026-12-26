@@ -178,21 +178,16 @@ def test_intraday_recency_weighting():
 
 
 def test_intraday_tau_weighting_matches_manual():
-    """Two samples: verify the exact exp-weighted ratio-of-sums formula."""
+    """Eight valid quarter-hours verify the exact exp-weighted ratio."""
     now = _now()
-    # One at age 60 min (ratio 2.0), one at age 0 min (ratio 1.0). Coverage
-    # only 60 min < min-trailing, so add filler at the extremes for coverage.
-    a_age, a_ratio = 0.0, 1.0
-    b_age, b_ratio = 130.0, 2.0
+    ages = list(range(0, 120, 15))
     samples = [
-        IntradaySample(at=now - timedelta(minutes=a_age), measured_kc=a_ratio,
-                       modeled_kc=1.0, modeled_wh=100.0),
-        IntradaySample(at=now - timedelta(minutes=b_age), measured_kc=b_ratio,
-                       modeled_kc=1.0, modeled_wh=100.0),
+        IntradaySample(at=now - timedelta(minutes=age), measured_kc=1.0 + idx / 10,
+                       modeled_kc=1.0, modeled_wh=100.0)
+        for idx, age in enumerate(ages)
     ]
-    wa = math.exp(-a_age / INTRADAY_TAU_MINUTES)
-    wb = math.exp(-b_age / INTRADAY_TAU_MINUTES)
-    expected = (wa * a_ratio + wb * b_ratio) / (wa + wb)
+    weights = [math.exp(-age / INTRADAY_TAU_MINUTES) for age in ages]
+    expected = sum(w * (1.0 + i / 10) for i, w in enumerate(weights)) / sum(weights)
     s = compute_intraday_scalar(samples, now=now)
     assert s == pytest.approx(expected, rel=1e-9)
 
@@ -362,6 +357,9 @@ def test_intraday_energy_weighting_high_production_dominates():
         (60.0, 1.5, 400.0),
         (90.0, 0.5, 30.0),
         (120.0, 1.5, 400.0),
+        (150.0, 0.5, 30.0),
+        (180.0, 1.5, 400.0),
+        (210.0, 0.5, 30.0),
     ]
     samples = [
         IntradaySample(at=now - timedelta(minutes=age),

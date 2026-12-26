@@ -54,7 +54,7 @@ _CARDS: tuple[tuple[str, Path], ...] = (
 # Cards import them with their resource URL's version query to bust all caches.
 _ASSETS = _CARDS + tuple(
     (f"/balcony_solar_forecast/frontend/{name}", _FRONTEND_DIR / name)
-    for name in ("card_data.js", "site_calendar.js", "card_ui.js")
+    for name in ("card_data.js", "site_calendar.js", "card_ui.js", "forecast_summary.js")
 )
 
 # Backwards-compatible single-card aliases (the shade-profile card is card 0);

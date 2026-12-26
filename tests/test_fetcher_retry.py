@@ -17,7 +17,7 @@ tests/test_fetcher_shapes.py); no Home Assistant import is needed.
 from __future__ import annotations
 
 import types
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 
 import pytest
 from balcony_solar_forecast import fetcher as fetcher_module
@@ -261,7 +261,7 @@ async def test_loop_retry_after_short_sleeps_exact_value(
         ],
     )
 
-    payload = await fetcher._async_fetch_payload(1.0, 2.0, 3)
+    payload = await fetcher._async_fetch_payload(1.0, 2.0, 3, now=datetime(2026, 7, 5, tzinfo=UTC))
 
     validate_payload(payload)  # the success body actually made it through
     assert scripted.calls == 2
@@ -280,7 +280,7 @@ async def test_loop_retry_after_too_long_raises_immediately(
     )
 
     with pytest.raises(FetchError) as e:
-        await fetcher._async_fetch_payload(1.0, 2.0, 3)
+        await fetcher._async_fetch_payload(1.0, 2.0, 3, now=datetime(2026, 7, 5, tzinfo=UTC))
 
     assert e.value.retry_after == 120.0
     assert scripted.calls == 1  # one attempt: handed straight back to the ladder
@@ -294,7 +294,7 @@ async def test_loop_non_retryable_raises_immediately(monkeypatch, recorded_sleep
     )
 
     with pytest.raises(FetchError):
-        await fetcher._async_fetch_payload(1.0, 2.0, 3)
+        await fetcher._async_fetch_payload(1.0, 2.0, 3, now=datetime(2026, 7, 5, tzinfo=UTC))
 
     assert scripted.calls == 1
     assert recorded_sleeps == []
@@ -314,7 +314,7 @@ async def test_loop_jittered_backoff_exhausts_all_tries(
     )
 
     with pytest.raises(FetchError):
-        await fetcher._async_fetch_payload(1.0, 2.0, 3)
+        await fetcher._async_fetch_payload(1.0, 2.0, 3, now=datetime(2026, 7, 5, tzinfo=UTC))
 
     assert scripted.calls == fetcher_module.MAX_TRIES
     assert len(recorded_sleeps) == fetcher_module.MAX_TRIES - 1
@@ -341,7 +341,7 @@ async def test_loop_validates_malformed_success_payload(
     )
 
     with pytest.raises(FetchError):
-        await fetcher._async_fetch_payload(1.0, 2.0, 3)
+        await fetcher._async_fetch_payload(1.0, 2.0, 3, now=datetime(2026, 7, 5, tzinfo=UTC))
 
     assert scripted.calls == 1  # validation failure is non-retryable, fails fast
 
@@ -353,8 +353,18 @@ async def test_loop_wellformed_success_returns_payload(
     good = _good_payload()
     scripted = _patch_once(monkeypatch, fetcher, [good])
 
-    result = await fetcher._async_fetch_payload(1.0, 2.0, 3)
+    result = await fetcher._async_fetch_payload(1.0, 2.0, 3, now=datetime(2026, 7, 5, tzinfo=UTC))
 
     assert result is good
     assert scripted.calls == 1
     assert recorded_sleeps == []
+
+
+async def test_loop_retries_if_entire_near_term_is_unusable(monkeypatch, recorded_sleeps):
+    fetcher = _fetcher_for(None)
+    bad, good = _good_payload(), _good_payload()
+    bad["minutely_15"]["diffuse_radiation"] = [None] * 4
+    script = _patch_once(monkeypatch, fetcher, [bad, good])
+    result = await fetcher.async_fetch_raw(1, 2, 3, now=datetime(2026, 7, 5, tzinfo=UTC))
+    assert result is good
+    assert script.calls == 2 and len(recorded_sleeps) == 1

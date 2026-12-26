@@ -70,3 +70,16 @@ def test_history_authorization_harness():
         [shutil.which("node"), str(harness)], capture_output=True, text=True, timeout=120,
     )
     assert proc.returncode == 0, proc.stdout + proc.stderr
+
+
+@pytest.mark.parametrize("scenario", [
+    "power", "selection", "comparison", "scope_day", "scope_week", "named_selection", "detached_comparison",
+])
+@pytest.mark.skipif(shutil.which("node") is None, reason="Node.js is required for the card harness")
+def test_cards_scope_and_controls(scenario):
+    """History scope and shade profile controls stay consistent through real events."""
+    harness = Path(__file__).parent / "harness" / "cards_scope_and_controls.mjs"
+    proc = subprocess.run(  # noqa: S603 -- fixed script and parameter, no shell
+        [shutil.which("node"), str(harness), scenario], capture_output=True, text=True, timeout=120,
+    )
+    assert proc.returncode == 0, proc.stdout + proc.stderr

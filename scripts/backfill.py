@@ -102,6 +102,11 @@ _register_namespace_package("balcony_solar_forecast", _PKG_DIR)
 _register_namespace_package("balcony_solar_forecast.core", _PKG_DIR / "core")
 
 # Now safe to import the pure core (no HA).
+from balcony_solar_forecast._meter_bindings import (  # noqa: E402
+    conflicting_meters,
+    dc_bindings,
+    meter_id,
+)
 from balcony_solar_forecast.core import horizon  # noqa: E402
 
 # Re-export the pure bootstrap core so the existing tests (and any downstream
@@ -319,9 +324,27 @@ async def fetch_lts_hourly(
         if auth.get("type") != "auth_ok":
             raise RuntimeError(f"HA WebSocket auth failed: {auth}")
 
-        # 2) statistics_during_period, one command per time window
+        # Requesting W only converts a matching power statistic. The recorder
+        # otherwise returns a plausible number in its original dimension.
+        if not statistic_ids:
+            return out
+        await ws.send_json({"id": 1, "type": "recorder/get_statistics_metadata",
+                            "statistic_ids": statistic_ids})
+        metadata = await _await_ws_result(ws, 1)
+        valid = {
+            row["statistic_id"] for row in metadata if isinstance(row, dict)
+            and row.get("statistic_id") in out
+            and row.get("unit_class") in (None, "power")
+            and row.get("statistics_unit_of_measurement") in ("mW", "W", "kW", "MW", "GW", "TW", "BTU/h")
+            and row.get("mean_type") == 1  # HA StatisticMeanType.ARITHMETIC
+        } if isinstance(metadata, list) else set()
+        if excluded := set(out) - valid:
+            _LOGGER.warning("Missing or non-arithmetic power metadata for %s", sorted(excluded))
+            # The reconstruction needs all bound channels. Never train from
+            # a selectively incomplete site.
+            return out
         for msg_id, (win_start, win_end) in enumerate(
-            _lts_windows(start_dt, end_dt, _LTS_WINDOW_DAYS), start=1
+            _lts_windows(start_dt, end_dt, _LTS_WINDOW_DAYS), start=2
         ):
             await ws.send_json(
                 {
@@ -416,16 +439,13 @@ async def run_backfill(args: argparse.Namespace) -> int:
         return 2
 
     # Modules with a measured entity are our channels + statistic ids.
-    stat_ids = sorted({
-        p.actual_entity for p in site.planes if p.actual_entity
-    })
+    stat_ids = sorted(dc_bindings(site).values())
     if not stat_ids:
         _LOGGER.error("Site has no planes with actual_entity; nothing to train")
         return 2
-    # Map statistic_id -> the plane/channel name(s) it feeds. In the reference
-    # site each module has a distinct entity, but two planes can share one
-    # sensor (M2/M3 both on port config in some setups); handle the general
-    # case by resolving per-plane below.
+    if conflicting_meters(site):
+        _LOGGER.error("Each measured plane and AC input requires a distinct power sensor")
+        return 2
     svf_by_plane = {p.name: horizon.sky_view_factor(p) for p in site.planes}
 
     async with aiohttp.ClientSession() as session:
@@ -497,14 +517,12 @@ def _entity_to_channel_actuals(
 ) -> dict[str, dict[str, float]]:
     """Map entity-id-keyed LTS to plane/channel-keyed actuals.
 
-    Each plane's ``actual_entity`` names the statistic it measures; several
-    planes MAY share one sensor (then they get the same measured curve — the
-    reconstruction disambiguates by plane geometry). Modules without a sensor
-    or without any LTS rows are omitted.
+    HA addresses entity IDs in lowercase. Modules without a sensor or
+    without any LTS rows are omitted.
     """
     out: dict[str, dict[str, float]] = {}
     for plane in site.planes:
-        ent = plane.actual_entity
+        ent = meter_id(plane.actual_entity)
         if not ent:
             continue
         rows = lts_by_entity.get(ent)

@@ -84,7 +84,7 @@ async def async_setup_entry(
         # Loading an old schema schedules a write on THIS store. Join it before
         # HA can retry or remove the entry using a different Store instance.
         if coordinator is None:
-            await store.async_flush_pending()
+            await store.async_close(failed_setup=True)
         else:
             hass.data.get(DOMAIN, {}).pop(entry.entry_id, None)
             await coordinator.async_stop(failed_setup=True)

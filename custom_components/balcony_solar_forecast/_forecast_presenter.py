@@ -23,7 +23,7 @@ from .const import (
     FORECAST_RESP_KEY_P50,
     FORECAST_RESP_KEY_P90,
 )
-from .core.provenance import dc_bindings_digest
+from .core.provenance import bounded_provenance, dc_bindings_digest
 from .core.time_axis import UTC_HOUR_SLOT_OFFSETS, complete_utc_hours
 
 _KEY_SLOT_STARTS = "slot_starts"
@@ -80,6 +80,17 @@ def _build_forecast_response(
         if isinstance(gaps := data.get("invalid_weather_slots"), list):
             entry_resp["invalid_weather_slots"] = list(gaps)
         if include_capture_metadata:
+            # The active site may already have changed since calculation.
+            # Only expose the compact identity attached to this exact curve.
+            origin = bounded_provenance(data.get("provenance")) or {}
+            keys = ("integration_version", "model_contract", "series_config_sha256")
+            if all(key in origin for key in keys) and data.get("status"):
+                entry_resp["forecast_series"] = {
+                    "integration_version": origin["integration_version"],
+                    "model_contract": origin["model_contract"],
+                    "config_sha256": origin["series_config_sha256"],
+                    "status": data["status"],
+                }
             if isinstance(bindings := data.get("forecast_dc_bindings_sha256"), str):
                 entry_resp["forecast_dc_bindings_sha256"] = bindings
             if isinstance(night := data.get("night_zero_slots"), list):

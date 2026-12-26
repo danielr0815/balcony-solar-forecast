@@ -127,7 +127,7 @@ async def test_registered_import_bootstrap_forwards_payload():
         _Call({"payload": {"a": 1}})
     )
     assert coord.imported == {"a": 1}
-    assert resp == {"result": {"bias_cells": 4}}
+    assert resp == {"result": {"bias_cells": 4, "target": {"entry_id": "e1"}}}
 
 
 async def test_registered_run_bootstrap_without_entry_is_a_clear_error():

@@ -72,6 +72,7 @@ async def async_get_config_entry_diagnostics(
     data: dict[str, Any] = current_forecast(coordinator)
     provenance = getattr(coordinator, "forecast_provenance", {})
     age_s = provenance.get("weather_age_seconds", data.get("weather_age_seconds"))
+    fetch_age_s = getattr(coordinator, "weather_age_seconds_live", age_s)
     diagnostics["state"] = {
         "last_update_success": bool(
             getattr(coordinator, "last_update_success", False)
@@ -80,7 +81,7 @@ async def async_get_config_entry_diagnostics(
         "degraded": provenance.get("degraded", data.get("degraded")),
         "weather_age_seconds": age_s,
         "last_fetch_age_min": (
-            None if age_s is None else round(float(age_s) / 60.0, 1)
+            None if fetch_age_s is None else round(float(fetch_age_s) / 60.0, 1)
         ),
         "last_error": provenance.get("last_error", data.get("last_error")),
         "computed_at": data.get("computed_at"),
@@ -90,6 +91,9 @@ async def async_get_config_entry_diagnostics(
                                     else {"state": "unknown", "reason": "not_started"})
     diagnostics["forecast"] = _forecast_summary(data)
     diagnostics["store"] = _store_stats(coordinator)
+    bootstrap_provenance = getattr(coordinator, "bootstrap_provenance", None)
+    if callable(bootstrap_provenance):
+        diagnostics["bootstrap_provenance"] = bootstrap_provenance()
     diagnostics["learners"] = async_redact_data(
         _learner_summary(coordinator, data), TO_REDACT
     )
@@ -114,6 +118,8 @@ async def async_get_config_entry_diagnostics(
     diagnostics["quantiles"] = async_redact_data(
         _quantile_summary(coordinator), TO_REDACT
     )
+    if isinstance(readiness := data.get("quantile_readiness"), dict):
+        diagnostics["quantile_readiness"] = async_redact_data(readiness, TO_REDACT)
     # v0.16 ensemble-weather bands: enable flag, cached-payload age, member count
     # and hours covered. Coordinate-free (spread factors are per-hour ratios);
     # still routed through the redactor as defence in depth (SPEC §11.3).

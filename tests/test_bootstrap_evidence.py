@@ -59,3 +59,39 @@ def test_export_provenance_only_counts_weather_from_contributing_days():
         provenance = core.build_bootstrap_json(acc, site)['weather_provenance']
         assert provenance['weather_source'] == source
         assert provenance['hours_by_weather_source'] == {source: 8}
+
+
+@pytest.mark.parametrize("bad", [-1, float("nan"), True])
+@pytest.mark.parametrize("order", ["standalone", "first", "last"])
+async def test_bootstrap_recorder_preserves_bad_hour_for_whole_day_gate(monkeypatch, bad, order):
+    from tests.helpers.coordinator import _make_coordinator
+    from tests.helpers.recorder import _patch_day_statistics
+
+    start = datetime(2026, 6, 21, 8, tzinfo=UTC)
+    hours = [core.HourlyWeather(start + timedelta(hours=i), 750, 800, 100, 20) for i in range(8)]
+    site = SiteConfig(52, 13, (PlaneConfig("A", 180, 30, 400, actual_entity="sensor.a"),), ())
+    coord = _make_coordinator()
+    # Full daylight evidence remains available even when the bad night label
+    # disappears. A genuine missing night row is distinct from broken evidence.
+    healthy = [{"start": hour.start.timestamp(), "mean": 160 + i * 7}
+               for i, hour in enumerate(hours)]
+    stamp = start.replace(hour=1).timestamp()
+    current = []
+
+    def read(*_):
+        return {"sensor.a": [*current, *healthy]}
+
+    _patch_day_statistics(monkeypatch, read)
+    for value in (None, bad):
+        row = {"start": stamp, "mean": value}
+        known = {"start": stamp, "mean": 0.0}
+        current = [row] if order == "standalone" else [row, known] if order == "first" else [known, row]
+        ha_actuals = await ha._read_hourly_actuals(coord.hass, site, start.date(), start.date())
+        cli_buckets = {"sensor.a": {}}
+        cli._parse_lts_result({"sensor.a": read()["sensor.a"]}, cli_buckets)
+        cli_actuals = {"A": cli_buckets["sensor.a"]}
+
+        scores = [core.process_day_hourly(core.BootstrapAccumulator(), site, hours, actuals,
+                                         svf_by_plane={}, tz=UTC)
+                  for actuals in (ha_actuals, cli_actuals)]
+        assert scores == [value is None] * 2

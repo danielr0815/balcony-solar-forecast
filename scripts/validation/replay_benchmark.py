@@ -10,6 +10,7 @@ import argparse
 import hashlib
 import json
 import math
+import re
 from collections import defaultdict
 from datetime import UTC, date, datetime, time, timedelta
 from itertools import combinations
@@ -79,6 +80,7 @@ def strata(row: dict, *, issue: datetime, start: datetime, tz: ZoneInfo) -> dict
         value = metadata.get(key)
         return value if isinstance(value, str) and value in allowed else 'unknown'
     elevation = metadata.get('sun_elevation_deg')
+    group = metadata.get('module_group')
     angle = ('unknown' if isinstance(elevation, bool) or not isinstance(elevation, (int, float))
              or not math.isfinite(elevation) else
              'below_10' if elevation < 10 else '10_to_30' if elevation < 30 else 'above_30')
@@ -92,6 +94,8 @@ def strata(row: dict, *, issue: datetime, start: datetime, tz: ZoneInfo) -> dict
         'observed_weather': category('observed_weather', ('clear', 'mixed', 'overcast')),
         'electrical_state': category('electrical_state', ('saturated', 'unsaturated')),
         'learning_state': category('learning_state', ('cold', 'partial', 'trained')),
+        'module_group': group if isinstance(group, str) and group.strip() else 'unknown',
+        'shade_phase': category('shade_phase', ('onset', 'transition', 'blocked', 'clear')),
     }
 
 
@@ -143,7 +147,7 @@ def _day_metrics(axes, *, model, tz):
         power = sorted(
             (start, forecasts[model] * 3600 / (end-start).total_seconds(),
              actual * 3600 / (end-start).total_seconds())
-            for start, end, forecasts, actual, _ in rows
+            for start, end, forecasts, actual, *_ in rows
         )
         forecast_peak, actual_peak = max(power, key=lambda r: r[1]), max(power, key=lambda r: r[2])
         if actual_peak[2] > 0:
@@ -229,7 +233,10 @@ def _previous_day_reference(row, issue, start, end, tz):
     return wh
 
 
-def _plan_by_phase(planned_axes, missing, tz, development_end, selection_end):
+_ISSUE_PERIODS = ('earlier', 'previous_evening', 'early_morning', 'intraday')
+
+
+def _plan_by_phase(planned_axes, late_targets, missing, tz, development_end, selection_end):
     """Attach planned but uncaptured hours without inventing an issue timestamp."""
     planned_by_phase = defaultdict(lambda: defaultdict(dict))
     for (split, day, issue), targets in planned_axes.items():
@@ -254,32 +261,129 @@ def _plan_by_phase(planned_axes, missing, tz, development_end, selection_end):
                 if target in by_target:
                     raise ValueError('A planned target cannot be missing twice or already captured')
                 by_target[target] = None
+    for (split, day, phase), targets in late_targets.items():
+        by_target = planned_by_phase[split, day][phase]
+        for target in targets:
+            by_target.setdefault(target, None)
+    if missing is not None:
         for axes in planned_by_phase.values():
             if any(axes[phase].keys() != axes[phases[0]].keys() for phase in phases):
                 raise ValueError('Prospective plan phases must cover identical target hours')
     return planned_by_phase
 
 
-def _capture_counts(plan, paired_axes):
-    paired = {key: {row[:2] for row in rows} for key, rows in paired_axes.items()}
+def _declared_targets(rows, tz, development_end, selection_end):
+    if not isinstance(rows, list) or not rows:
+        raise ValueError('A declared target plan must be a non-empty list')
+    planned = defaultdict(dict)
+    declare_periods = isinstance(rows[0], dict) and 'issue_periods' in rows[0]
+    for row in rows:
+        if not isinstance(row, dict) or not {'target_start', 'target_end'} <= row.keys():
+            raise ValueError('A planned target needs start and end timestamps')
+        start, end = timestamp(row['target_start']), timestamp(row['target_end'])
+        local_start = start.astimezone(tz)
+        local_day = local_start.date()
+        _, local_end = local_day_bounds(local_day, tz)
+        if not start < end <= local_end:
+            raise ValueError('A planned target must lie within one local day')
+        day = local_day.isoformat()
+        split = 'development' if day <= development_end else 'selection' if day <= selection_end else 'test'
+        if ('issue_periods' in row) != declare_periods:
+            raise ValueError('Declare planned issue periods for every target or omit them all')
+        periods = row.get('issue_periods')
+        if declare_periods and (
+            not isinstance(periods, list) or not periods
+            or any(period not in _ISSUE_PERIODS for period in periods)
+            or len(periods) != len(set(periods))
+            or ('intraday' in periods and local_start.hour < 6)
+        ):
+            raise ValueError('Invalid planned issue periods for target')
+        targets = planned[split, day]
+        target = (start, end)
+        if target in targets:
+            raise ValueError('Duplicate planned target interval')
+        targets[target] = periods
+    for targets in planned.values():
+        _axis_seconds(targets)
+    return planned
+
+
+def _restrict_to_declared_plan(plan, declared):
+    """Include uncaptured targets without giving them a fictitious issue time."""
+    observed_periods = {
+        phase for key, targets in declared.items() for phase, issues in plan.get(key, {}).items()
+        if targets.keys() & issues.keys()
+    }
+    fallback_periods = tuple(phase for phase in _ISSUE_PERIODS if phase in observed_periods)
+    restricted = {}
+    for key, targets in declared.items():
+        phases = defaultdict(dict)
+        observed = plan.get(key, {})
+        for target, periods in targets.items():
+            for phase in fallback_periods if periods is None else periods:
+                phases[phase][target] = observed.get(phase, {}).get(target)
+        restricted[key] = phases
+    return restricted
+
+
+def _capture_counts(plan, paired_axes, tz, *, require_calendar):
+    paired = {key: {row[:2]: row for row in rows} for key, rows in paired_axes.items()}
     counts = defaultdict(dict)
-    complete_days = defaultdict(set)
+    complete_days = defaultdict(dict)
+    calendar_periods = {phase for phases in plan.values() for phase in phases} if require_calendar else set()
     for (split, day), phases in plan.items():
-        complete = True
+        complete = bool(phases) and calendar_periods <= phases.keys()
+        matched_rows = []
+        start, end = local_day_bounds(date.fromisoformat(day), tz)
         for phase, targets in phases.items():
+            matches = [
+                paired[split, day, issue][target]
+                for target, issue in sorted(targets.items())
+                if target in paired.get((split, day, issue), ())
+            ]
             captured = sum(issue is not None for issue in targets.values())
-            matched = sum(target in paired.get((split, day, issue), ())
-                          for target, issue in targets.items() if issue is not None)
+            # Generic records alone do not prove a sub-day plan. Treat all
+            # required time as covered only if the axis spans both local midnights.
+            phase_complete = bool(targets) and len(matches) == len(targets)
+            if phase_complete and require_calendar:
+                try:
+                    phase_complete = _axis_seconds(targets) == (end - start).total_seconds()
+                except ValueError:
+                    phase_complete = False
             totals = counts[split].setdefault(phase, dict(planned_targets=0, captured_targets=0,
                                                           paired_targets=0, complete_planned_days=0))
             totals['planned_targets'] += len(targets)
             totals['captured_targets'] += captured
-            totals['paired_targets'] += matched
-            totals['complete_planned_days'] += matched == len(targets)
-            complete = complete and matched == len(targets)
+            totals['paired_targets'] += len(matches)
+            totals['complete_planned_days'] += phase_complete
+            complete = complete and phase_complete
+            matched_rows.extend(matches)
         if complete:
-            complete_days[split].add(day)
+            complete_days[split][day] = matched_rows
     return dict(counts), complete_days
+
+
+def _test_evidence(days, models):
+    rows = [row for day_rows in days.values() for row in day_rows]
+    report = {'complete_local_days': len(days), 'paired_targets': len(rows), 'models': {}, 'strata': {}}
+    for model in models:
+        report['models'][model] = {
+            **metrics([(row[2][model], row[3]) for row in rows]),
+            'intervals': _interval_summary([row[4][model] for row in rows if row[4][model] is not None], len(rows)),
+        }
+    grouped = defaultdict(list)
+    for row in rows:
+        for axis, category in row[5].items():
+            grouped[axis, category].append(row)
+    for (axis, category), group in sorted(grouped.items()):
+        report['strata'].setdefault(axis, {})[category] = {
+            model: {
+                **metrics([(row[2][model], row[3]) for row in group]),
+                'intervals': _interval_summary([row[4][model] for row in group if row[4][model] is not None], len(group)),
+            }
+            for model in models
+        }
+    return report
 
 
 def _phase_comparisons(planned_by_phase, eligible_axes, paired_axes, models, tz, conflicts):
@@ -290,7 +394,7 @@ def _phase_comparisons(planned_by_phase, eligible_axes, paired_axes, models, tz,
     for split in ('development', 'selection', 'test'):
         period_days = {day: axes for (s, day), axes in planned_by_phase.items() if s == split}
         present = {period for axes in period_days.values() for period in axes}
-        periods = [period for period in ('earlier', 'previous_evening', 'early_morning', 'intraday') if period in present]
+        periods = [period for period in _ISSUE_PERIODS if period in present]
         comparisons = []
         for phases in combinations(periods, 2):
             day_axes = {phase: [] for phase in phases}
@@ -357,7 +461,26 @@ def _phase_comparisons(planned_by_phase, eligible_axes, paired_axes, models, tz,
     return output
 
 
+def forecast_series(value: object) -> dict[str, str]:
+    """A deployed series is constant across learner updates and weather fetches."""
+    if not isinstance(value, dict) or set(value) != {"config_sha256", "status", "model_contract", "integration_version"}:
+        raise ValueError("Missing or incomplete forecast series")
+    if (not all(isinstance(item, str) for item in value.values())
+            or not re.fullmatch(r"[a-f0-9]{64}", value["config_sha256"])
+            or value["status"] not in ("fresh", "cached", "physics_fallback")
+            or any(not re.fullmatch(r"[a-zA-Z0-9._-]{1,80}", value[key])
+                   for key in ("model_contract", "integration_version"))):
+        raise ValueError("Invalid forecast series")
+    return dict(value)
+
+
 def compare(bundle: dict) -> dict:
+    # Generic experiments can supply model names alone. Once a capture
+    # carries an identity, dropping or mixing it cannot create a valid trial.
+    if "forecast_series" in bundle or any("forecast_series" in row for row in bundle.get("records", ())):
+        series = forecast_series(bundle.get("forecast_series"))
+        if any(row.get("forecast_series") != series for row in bundle["records"]):
+            raise ValueError("Mixed forecast series: export and evaluate each series separately")
     if bundle.get('schema_version') != 1 or bundle.get('basis') not in ('DC', 'AC'):
         raise ValueError('Unsupported schema or missing AC/DC basis')
     tz = ZoneInfo(bundle['timezone'])
@@ -369,11 +492,13 @@ def compare(bundle: dict) -> dict:
     if development_end >= selection_end:
         raise ValueError('Chronological split boundaries must be ordered')
     pairs = defaultdict(list)
-    paired_days = defaultdict(lambda: defaultdict(list))
+    exploratory_days = defaultdict(set)
     planned_axes = defaultdict(list)
+    late_targets = defaultdict(set)
     paired_axes = defaultdict(list)
     eligible_axes = defaultdict(list)
     availability = defaultdict(int)
+    forecast_availability = {}
     omitted = defaultdict(int)
     bands = defaultdict(list)
     eligible = defaultdict(int)
@@ -393,7 +518,14 @@ def compare(bundle: dict) -> dict:
         if identity in seen:
             raise ValueError('Duplicate issue/target interval')
         seen.add(identity)
+        local_day = start.astimezone(tz).date()
+        _, local_end = local_day_bounds(local_day, tz)
+        if end > local_end:
+            raise ValueError('Target interval crosses its local calendar day boundary')
+        day = local_day.isoformat()
+        split = 'development' if day <= development_end else 'selection' if day <= selection_end else 'test'
         if start < issue:
+            late_targets[split, day, issue_period(issue, start, tz)].add((start, end))
             omitted['target_not_fully_future'] += 1
             continue
         actual_available = timestamp(row['actual_available_at'])
@@ -402,13 +534,9 @@ def compare(bundle: dict) -> dict:
         for feature in row.get('features', []):
             if not timestamp(feature['end']) <= timestamp(feature['available_at']) <= issue:
                 raise ValueError('Future/unavailable feature would leak into its own forecast')
-        local_day = start.astimezone(tz).date()
-        _, local_end = local_day_bounds(local_day, tz)
-        if end > local_end:
-            raise ValueError('Target interval crosses its local calendar day boundary')
-        day = local_day.isoformat()
-        split = 'development' if day <= development_end else 'selection' if day <= selection_end else 'test'
         planned_axes[(split, day, issue)].append((start, end))
+        forecasts = {model: number(row.get('forecasts', {}).get(model)) for model in models}
+        forecast_availability[issue, start, end] = {model for model, value in forecasts.items() if value is not None}
         previous_day = _previous_day_reference(row, issue, start, end, tz)
         actual = number(row.get('actual_wh'))
         if actual is None or row.get('quality', 'valid') != 'valid':
@@ -419,14 +547,13 @@ def compare(bundle: dict) -> dict:
         target = (start, end)
         if actual_by_target.setdefault(target, actual) != actual:
             conflicts.add(target)
-        candidates.append((row, issue, start, end, day, split, previous_day, actual))
-    for row, issue, start, end, day, split, previous_day, actual in candidates:
+        candidates.append((row, issue, start, end, day, split, previous_day, actual, forecasts))
+    for row, issue, start, end, day, split, previous_day, actual, forecasts in candidates:
         if (start, end) in conflicts:
             omitted['conflicting_actual'] += 1
             continue
         eligible[split] += 1
         eligible_axes[(split, day, issue)].append((start, end))
-        forecasts = {model: number(row.get('forecasts', {}).get(model)) for model in models}
         for model, forecast in forecasts.items():
             if forecast is not None:
                 availability[(split, model)] += 1
@@ -434,9 +561,9 @@ def compare(bundle: dict) -> dict:
             omitted['unpaired_forecast'] += 1
             continue  # one common quality/availability mask for every ablation
         observations = {model: _interval_observation(row, model, actual) for model in models}
-        paired_axes[(split, day, issue)].append((start, end, forecasts, actual, observations))
-        baseline = forecasts[models[0]]
         axes = strata(row, issue=issue, start=start, tz=tz)
+        paired_axes[(split, day, issue)].append((start, end, forecasts, actual, observations, axes))
+        exploratory_days[split].add(day)
         if previous_day is not None:
             for period in ('all', axes['issue_period']):
                 reference_pairs[(split, period)].append((previous_day, forecasts, actual))
@@ -447,13 +574,13 @@ def compare(bundle: dict) -> dict:
                 stratified[key].append((forecast, actual))
                 if interval is not None and axis in ('issue_period', 'lead_minutes'):
                     stratified_bands[key].append(interval)
-            paired_days[(split, model)][day].append((abs(baseline-actual), abs(forecast-actual)))
             pairs[(split, model)].append((forecast, actual))
             if interval is not None:
                 bands[(split, model)].append(interval)
     selected = _select_day_issues(planned_axes, tz)
     report = {'schema_version': 1, 'basis': bundle['basis'], 'timezone': bundle['timezone'],
               'ablation': 'frozen_application', 'omitted': dict(omitted), 'splits': {},
+              'descriptive_metrics': 'exploratory_includes_partial_days',
               'day_issue_selection': 'greatest planned target duration, then latest issue',
               'phase_issue_selection': 'latest planned issue per target and period'}
     for split in ('development', 'selection', 'test'):
@@ -482,6 +609,8 @@ def compare(bundle: dict) -> dict:
         from .comparison_decision import paired_day_decision
     else:
         from comparison_decision import paired_day_decision
+    if 'forecast_series' in bundle:
+        report['forecast_series'] = dict(bundle['forecast_series'])
     report['comparison_baseline'] = models[0]
     report['strata'] = {}
     for key, values in sorted(stratified.items()):
@@ -505,34 +634,57 @@ def compare(bundle: dict) -> dict:
                            for model in models},
             }
     missing = bundle.get('missing_forecast_captures')
-    plan = _plan_by_phase(planned_axes, missing, tz, development_end, selection_end)
+    plan = _plan_by_phase(planned_axes, late_targets, missing, tz, development_end, selection_end)
+    if 'planned_targets' in bundle:
+        if missing is not None:
+            raise ValueError('Declare one target plan per bundle')
+        declared = _declared_targets(bundle['planned_targets'], tz, development_end, selection_end)
+        plan = _restrict_to_declared_plan(plan, declared)
+    else:
+        declared = None
     report['phase_comparisons'] = _phase_comparisons(plan, eligible_axes, paired_axes, models, tz, conflicts)
-    complete_test_days = None
-    if missing is not None:
-        counts, complete_days = _capture_counts(plan, paired_axes)
-        complete_test_days = complete_days['test']
+    counts, complete_days = _capture_counts(plan, paired_axes, tz,
+                                           require_calendar=missing is None and declared is None)
+    if missing is not None or declared is not None:
         report['capture_plan'] = counts
         for split, phases in counts.items():
             planned = sum(phase['planned_targets'] for phase in phases.values())
             captured = sum(phase['captured_targets'] for phase in phases.values())
             for model in models:
                 report['splits'][split][model].update(planned_targets=planned, captured_targets=captured)
+    complete_test_days = complete_days['test']
+    exploratory_test_days = exploratory_days['test']
+    evidence = _test_evidence(complete_test_days, models)
+    evidence['planned_local_days'] = sum(split == 'test' for split, _ in plan)
+    evidence['exploratory_only_local_days'] = len(exploratory_test_days - complete_test_days.keys())
+    available_test = [
+        forecast_availability.get((issue, *target), ())
+        for (split, _), phases in plan.items() if split == 'test'
+        for targets in phases.values() for target, issue in targets.items()
+    ]
+    available_by_model = {model: sum(model in available for available in available_test) for model in models}
+    evidence['availability'] = {
+        'planned_phase_targets': len(available_test),
+        'available_targets': available_by_model,
+        'scope': 'selected_planned_test_phase_targets_independent_of_actuals',
+    }
+    report['test_comparison_evidence'] = evidence
     report['test_comparisons'] = {}
     for model in models[1:]:
-        all_days = paired_days['test', model]
-        days = all_days if complete_test_days is None else {
-            day: errors for day, errors in all_days.items() if day in complete_test_days
+        days = {
+            day: [(abs(row[2][models[0]]-row[3]), abs(row[2][model]-row[3])) for row in rows]
+            for day, rows in complete_test_days.items()
         }
         decision = paired_day_decision(
-            days, baseline_available=availability['test', models[0]],
-            candidate_available=availability['test', model],
+            days, baseline_available=available_by_model[models[0]],
+            candidate_available=available_by_model[model],
+            lost_baseline_targets=sum(models[0] in available and model not in available for available in available_test),
             minimum_days=bundle.get('minimum_test_days', 30),
             minimum_relative_gain=bundle.get('minimum_relative_gain', .05),
         )
-        if complete_test_days is not None:
-            decision['complete_planned_days'] = len(complete_test_days)
-            if len(days) < decision['minimum_days'] <= len(all_days):
-                decision['status'] = 'insufficient_planned_coverage'
+        decision['complete_planned_days'] = len(complete_test_days)
+        if len(days) < decision['minimum_days'] <= len(exploratory_test_days):
+            decision['status'] = 'insufficient_planned_coverage'
         report['test_comparisons'][model] = decision
     return report
 
@@ -590,7 +742,7 @@ def main() -> None:
         print(text)
     if args.report:
         lines = [f"# Frozen forecast comparison ({report['basis']})", "",
-                 "Synthetic examples prove scoring arithmetic, not predictive improvement.", "",
+                 "Descriptive scores include partial days and are exploratory.", "",
                  "| Split | Model | Targets | Days | MAE Wh | WAPE | Available / planned or eligible |",
                  "|---|---|---:|---:|---:|---:|---:|"]
         for split, models in report['splits'].items():
@@ -607,7 +759,7 @@ def main() -> None:
                     lines.append(f"| {split} | {phase} | {counts['planned_targets']} | "
                                  f"{counts['captured_targets']} | {counts['paired_targets']} | "
                                  f"{counts['complete_planned_days']} |")
-        lines.extend(["", "## Test comparisons", ""])
+        lines.extend(["", "## Test comparisons on complete planned days", ""])
         for model, decision in report['test_comparisons'].items():
             lines.append(f"- {model}: {decision['status']}; day-cluster 95% gain interval: {decision['gain_ci95_wh']} Wh.")
         args.report.write_text('\n'.join(lines)+'\n', encoding='utf-8')

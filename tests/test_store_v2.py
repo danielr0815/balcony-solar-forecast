@@ -8,7 +8,7 @@ Covers the store contract (SPEC §16):
   * an unknown/future schema is discarded to an empty, well-formed state;
   * bootstrap ingestion validates the schema, clamps insane values, and caps
     the backfilled shademap bin credit (BOOTSTRAP_MAX_BIN_N);
-  * the last-good-payload write gating is unchanged (time-gated, eMMC budget);
+  * routine weather and learner writes share a fixed save cadence;
   * ring trims, idempotent record_*, snapshot ring, getters/setters.
 
 ``store.py`` imports Home Assistant (``Store``), so this whole module is
@@ -19,7 +19,7 @@ the pure state functions are exercised directly.
 
 from __future__ import annotations
 
-import time
+import asyncio
 
 import pytest
 
@@ -35,7 +35,6 @@ from custom_components.balcony_solar_forecast.const import (  # noqa: E402
     DAY_AHEAD_BIAS_MAX,
     DAY_AHEAD_BIAS_MIN,
     LEARNER_SNAPSHOT_RING,
-    PAYLOAD_MIN_SAVE_INTERVAL_SECONDS,
     RLS_MIN_SAMPLES,
     SHADEMAP_TAU_MAX,
     SHADEMAP_TAU_MIN,
@@ -496,7 +495,7 @@ def test_import_bootstrap_replaces_and_snapshots():
         shademap_bins={"10:15:1": {"tau": 0.3, "n": 99}},
         bias_cells={"fog|midday": {"theta": 0.9, "covariance": 2.0, "n": 4}},
     )
-    store.import_bootstrap(payload)
+    store.import_bootstrap(payload, allow_unverified_training=True)
 
     # New state is the (n-capped) bootstrap; the old M1 channel is gone (REPLACE).
     shade = store.get_shademap_state()
@@ -535,7 +534,7 @@ def test_import_bootstrap_with_quantile_key_replaces_ring():
         "version": 1,
         "bins": {"clear|midday": [["2026-07-01", 0.9], ["2026-07-02", 1.1]]},
     }
-    store.import_bootstrap(payload)
+    store.import_bootstrap(payload, allow_unverified_training=True)
 
     q = store.get_quantile_state()
     assert "clear|midday" in q.bins
@@ -556,7 +555,7 @@ def test_import_bootstrap_without_quantile_key_preserves_ring():
         bias_cells={"fog|midday": {"theta": 0.9, "covariance": 2.0, "n": 4}}
     )
     assert BOOTSTRAP_KEY_QUANTILE not in payload  # older backfill shape
-    store.import_bootstrap(payload)
+    store.import_bootstrap(payload, allow_unverified_training=True)
 
     # Bias/shademap swapped as usual, but the quantile ring is untouched.
     assert store.get_bias_state().cells  # bootstrap bias applied
@@ -626,35 +625,21 @@ def test_first_payload_write_scheduled():
     assert store.get_last_payload()["payload"] == {"p": 1}
 
 
-def test_payload_write_time_gated(monkeypatch):
-    """A second payload within the gate updates memory but NOT the disk."""
+def test_weather_updates_ride_the_pending_routine_save():
+    """Further weather updates use the existing deadline and latest data."""
     store = _store()
     fake = store._store  # type: ignore[attr-defined]
-
-    fake_now = [1000.0]
-    monkeypatch.setattr(time, "monotonic", lambda: fake_now[0])
 
     store.set_last_payload({"p": 1}, "t1")
     assert fake.delay_saves == 1
-
-    # 1 hour later — still inside the ~6 h gate: memory fresh, no new write.
-    fake_now[0] += 3600.0
     store.set_last_payload({"p": 2}, "t2")
-    assert fake.delay_saves == 1  # no additional disk write
-    assert store.get_last_payload()["payload"] == {"p": 2}  # memory updated
-
-    # Past the gate: a write is scheduled again.
-    fake_now[0] += PAYLOAD_MIN_SAVE_INTERVAL_SECONDS + 1.0
-    store.set_last_payload({"p": 3}, "t3")
-    assert fake.delay_saves == 2
+    assert fake.delay_saves == 1
+    assert fake.pending_snapshot()[STORE_KEY_LAST_PAYLOAD]["payload"] == {"p": 2}
 
 
-async def test_flush_writes_immediately_and_resets_gate(monkeypatch):
+async def test_flush_writes_immediately_and_replaces_pending_save():
     store = _store()
     fake = store._store  # type: ignore[attr-defined]
-
-    fake_now = [1000.0]
-    monkeypatch.setattr(time, "monotonic", lambda: fake_now[0])
 
     store.set_last_payload({"p": 1}, "t1")
     assert fake.delay_saves == 1  # first payload scheduled a delayed save
@@ -662,11 +647,42 @@ async def test_flush_writes_immediately_and_resets_gate(monkeypatch):
     assert fake.immediate_saves == 1
     assert fake.saved[STORE_KEY_LAST_PAYLOAD]["payload"] == {"p": 1}
 
-    # After a flush the gate is reset to "now"; an immediate follow-up write at
-    # the same instant is still gated (flush counts as the last disk write), so
-    # no ADDITIONAL delayed save beyond the first is scheduled.
+    # An urgent flush consumes the pending save. New changes can use the next
+    # routine deadline without charging the routine budget for the flush.
     store.set_last_payload({"p": 2}, "t2")
-    assert fake.delay_saves == 1  # unchanged: still inside the gate
+    assert fake.delay_saves == 2
+
+
+@pytest.mark.parametrize("write_fails", [False, True])
+async def test_cancelling_checkpoint_joins_the_inflight_store_write(write_fails):
+    entered, finish = asyncio.Event(), asyncio.Event()
+
+    class BlockingStore(FakeStore):
+        async def async_save(self, data):
+            entered.set()
+            await finish.wait()
+            if write_fails:
+                raise OSError("injected checkpoint failure")
+            await super().async_save(data)
+
+    backend = BlockingStore()
+    store = ForecastStore(None, "entry", store=backend)
+    store.mark_day_trained("2026-07-01")
+    task = asyncio.create_task(store.async_flush())
+    try:
+        await entered.wait()
+        task.cancel()
+        await asyncio.sleep(0)
+        assert not task.done(), "unload must wait for the in-flight write"
+    finally:
+        finish.set()
+        (outcome,) = await asyncio.gather(task, return_exceptions=True)
+    if write_fails:
+        assert isinstance(outcome, OSError)
+        assert store._dirty and store._changed_since_checkpoint
+    else:
+        assert task.cancelled()
+        assert backend.saved["trained_days"] == ["2026-07-01"]
 
 
 async def test_remove_deletes_file():
@@ -689,7 +705,7 @@ def test_setters_schedule_saves():
     store.push_snapshot(_snap("01"))
     store.record_issued("2026-07-06", {"status": "fresh"})
     store.record_actuals("2026-07-06", {"M1": 1.0})
-    assert fake.delay_saves == 6
+    assert fake.delay_saves == 1
 
 
 # ===========================================================================
@@ -922,3 +938,224 @@ def test_curve_audit_corrupt_loads_neutral_and_clamped():
     assert got["revisions_yesterday"] == {"d0": 0, "d1": 0, "d2": 0}
     # A malformed last_revision keeps only its well-formed fields.
     assert got["last_revision"]["payload_refreshed"] is False
+
+
+@pytest.mark.parametrize(('section', 'value'), [
+    (BOOTSTRAP_KEY_BIAS, None),
+    (BOOTSTRAP_KEY_BIAS, {}),
+    (BOOTSTRAP_KEY_BIAS, {'cells': {'clear|morning': []}}),
+    (BOOTSTRAP_KEY_SHADEMAP, {'channels': {'M4': []}}),
+    (BOOTSTRAP_KEY_SHADEMAP, {'channels': {'M4': {'1:1:0': []}}}),
+    (BOOTSTRAP_KEY_QUANTILE, {'bins': []}),
+    (BOOTSTRAP_KEY_QUANTILE, {'bins': {'clear|morning': [['2026-06-01', 'bad']]}}),
+])
+def test_malformed_nested_bootstrap_never_mutates_learners_or_snapshots(section, value):
+    store = _store()
+    store.set_bias_state(BiasState(cells={'clear|morning': BiasCell(n=25)}))
+    store.set_shademap_state(ShademapState(channels={'M1': {'1:1:0': ShademapBin(0.7, 30)}}))
+    store.set_quantile_state(QuantileState(bins={'clear|morning': [['2026-06-01', 1.05]]}))
+    before = (
+        store.get_bias_state(), store.get_shademap_state(), store.get_quantile_state(),
+        store.get_snapshots(),
+    )
+    payload = _bootstrap()
+    payload[section] = value
+    with pytest.raises(ValueError):
+        store.import_bootstrap(payload)
+    assert before == (
+        store.get_bias_state(), store.get_shademap_state(), store.get_quantile_state(),
+        store.get_snapshots(),
+    )
+
+
+def test_schema_only_bootstrap_never_replaces_learners():
+    store = _store()
+    store.set_bias_state(BiasState(cells={'clear|morning': BiasCell(n=25)}))
+    with pytest.raises(ValueError):
+        store.import_bootstrap({BOOTSTRAP_KEY_SCHEMA: BOOTSTRAP_SCHEMA_VERSION})
+    assert store.get_bias_state().cells['clear|morning'].n == 25
+    assert store.get_snapshots() == []
+
+
+@pytest.mark.parametrize('weather_source', [None, 'analysis_fallback'])
+def test_unverified_bootstrap_only_replaces_geometry_by_default(weather_source):
+    store = _store()
+    store.set_bias_state(BiasState(cells={'clear|morning': BiasCell(n=25)}))
+    store.set_quantile_state(QuantileState(bins={'clear|morning': [['2026-06-01', 1.05]]}))
+    payload = _bootstrap(
+        shademap_bins={'1:1:0': {'tau': 0.5, 'n': 4}},
+        bias_cells={'fog|midday': {'theta': 0.9, 'covariance': 2.0, 'n': 4}},
+    )
+    payload[BOOTSTRAP_KEY_QUANTILE] = {'bins': {'fog|midday': [['2026-06-03', 1.2]]}}
+    if weather_source is not None:
+        payload['weather_provenance'] = {'weather_source': weather_source}
+    store.import_bootstrap(payload)
+    assert store.get_bias_state().cells['clear|morning'].n == 25
+    assert store.get_quantile_state().bins == {'clear|morning': [['2026-06-01', 1.05]]}
+    assert store.get_shademap_state().channels['M4']['1:1:0'].tau == 0.5
+
+
+@pytest.mark.parametrize('contradiction', [
+    'analysis_range', 'mixed_range_without_issued_hours', 'analysis_on_issued_day',
+    'empty_bias', 'empty_shademap_channel', 'undated_quantile', 'different_quantile_day',
+    'absent_quantile',
+])
+def test_contradictory_bootstrap_evidence_is_rejected_atomically(contradiction):
+    store = _store()
+    store.set_bias_state(BiasState(cells={'clear|morning': BiasCell(n=25)}))
+    store.set_shademap_state(ShademapState(channels={'M1': {'1:1:0': ShademapBin(0.7, 30)}}))
+    store.set_quantile_state(QuantileState(bins={'clear|morning': [['2026-06-01', 1.05]]}))
+    before = (
+        store.get_bias_state(), store.get_shademap_state(), store.get_quantile_state(),
+        store.get_snapshots(), store.get_bootstrap_provenance(),
+    )
+    day = '2026-06-10'
+    signature = 'a' * 16
+    payload = _bootstrap(
+        shademap_bins={'1:1:0': {'tau': 0.5, 'n': 1}},
+        bias_cells={'fog|midday': {'theta': 0.9, 'covariance': 2.0, 'n': 1}},
+    )
+    payload['site_signature'] = signature
+    payload['training_provenance'] = {
+        learner: {day: ['as_issued']} for learner in ('shademap', 'bias', 'quantile')
+    }
+    payload[BOOTSTRAP_KEY_QUANTILE] = {'bins': {'fog|midday': [[day, 1.2]]}}
+    if contradiction == 'analysis_range':
+        payload['weather_provenance'] = {
+            'weather_source': 'analysis_fallback',
+            'hours_by_weather_source': {'analysis_fallback': 24},
+        }
+    elif contradiction == 'mixed_range_without_issued_hours':
+        payload['weather_provenance'] = {
+            'weather_source': 'mixed',
+            'hours_by_weather_source': {'analysis_fallback': 24, 'as_issued': 0},
+        }
+    elif contradiction == 'analysis_on_issued_day':
+        payload['training_provenance']['shademap'][day] = ['analysis_fallback']
+    elif contradiction == 'empty_bias':
+        payload[BOOTSTRAP_KEY_BIAS]['cells'] = {}
+    elif contradiction == 'empty_shademap_channel':
+        payload[BOOTSTRAP_KEY_SHADEMAP]['channels'] = {'M4': {}}
+    elif contradiction == 'undated_quantile':
+        payload[BOOTSTRAP_KEY_QUANTILE]['bins']['fog|midday'] = [1.2]
+    elif contradiction == 'different_quantile_day':
+        payload[BOOTSTRAP_KEY_QUANTILE]['bins']['fog|midday'] = [['2026-06-11', 1.2]]
+    else:
+        payload.pop(BOOTSTRAP_KEY_QUANTILE)
+
+    with pytest.raises(ValueError):
+        store.import_bootstrap(payload, expected_signature=signature, allow_unverified_training=True)
+    assert before == (
+        store.get_bias_state(), store.get_shademap_state(), store.get_quantile_state(),
+        store.get_snapshots(), store.get_bootstrap_provenance(),
+    )
+
+
+def test_mixed_weather_import_preserves_distinct_verified_and_analysis_days():
+    store = _store()
+    signature = 'a' * 16
+    day = '2026-06-10'
+    payload = _bootstrap(
+        shademap_bins={'1:1:0': {'tau': 0.5, 'n': 1}},
+        bias_cells={'fog|midday': {'theta': 0.9, 'covariance': 2.0, 'n': 1}},
+    )
+    payload['site_signature'] = signature
+    payload['weather_provenance'] = {
+        'weather_source': 'mixed',
+        'hours_by_weather_source': {'analysis_fallback': 24, 'as_issued': 24},
+    }
+    payload['training_provenance'] = {
+        'shademap': {'2026-06-09': ['analysis_fallback'], day: ['as_issued']},
+        'bias': {day: ['as_issued']},
+        'quantile': {day: ['as_issued']},
+    }
+    payload[BOOTSTRAP_KEY_QUANTILE] = {'bins': {'fog|midday': [[day, 1.2]]}}
+    assert set(store.import_bootstrap(payload, expected_signature=signature)) == {
+        'bias', 'shademap', 'quantile',
+    }
+    assert store.get_bootstrap_provenance()['shademap']['days']['2026-06-09'] == [
+        'analysis_fallback',
+    ]
+
+
+def test_review_physics_c_bootstrap_opaque_evidence_round_trips():
+    days = ["2026-06-02", "2026-06-03", "2026-06-04"]
+    payload = _bootstrap({"1:1:0": {"tau": 0.7, "n": 100, "opaque_evidence": days}})
+    shade, _ = ingest_bootstrap(ShademapState(), BiasState(), payload)
+    assert shade.to_dict()["channels"]["M4"]["1:1:0"]["opaque_evidence"] == days
+
+
+@pytest.mark.parametrize("days,n", [
+    ([], 3),
+    (["2026-06-02", "2026-06-02"], 3),
+    (["20260602"], 3),
+    (["2026-02-31"], 3),
+    (["2026-06-02"], 0),
+])
+def test_review_physics_c_bootstrap_malformed_opaque_evidence_is_rejected(days, n):
+    payload = _bootstrap({"1:1:0": {"tau": 0.7, "n": n, "opaque_evidence": days}})
+    with pytest.raises(ValueError, match="opaque_evidence"):
+        ingest_bootstrap(ShademapState(), BiasState(), payload)
+
+
+@pytest.mark.parametrize("damage", [
+    "sample_count", "bool_version", "text_theta", "missing_covariance",
+    "quantile_date", "quantile_value", "quantile_ring", "empty_learner_key",
+    "unrecognised_weather", "impossible_date", "empty_sources", "oversized_history",
+])
+def test_legacy_consent_does_not_bypass_integrity_checks(damage):
+    from datetime import date, timedelta
+
+    from custom_components.balcony_solar_forecast.const import BOOTSTRAP_MAX_RANGE_DAYS
+
+    store = _store()
+    store.import_bootstrap(_bootstrap(shademap_bins={"1:1:0": {"tau": .6, "n": 7}}))
+    before = (store.get_shademap_state(), store.get_snapshots(), store.get_bootstrap_provenance())
+    cell = {"theta": .8, "covariance": 1.2, "n": 8}
+    payload = _bootstrap(bias_cells={"clear|midday": cell})
+    if damage == "sample_count":
+        cell["n"] = True
+    elif damage == "bool_version":
+        payload[BOOTSTRAP_KEY_SHADEMAP]["version"] = True
+    elif damage == "text_theta":
+        cell["theta"] = "0.8"
+    elif damage == "missing_covariance":
+        del cell["covariance"]
+    elif damage.startswith("quantile_"):
+        broken = {"quantile_date": [["2025-02-29", .8]], "quantile_value": [["2026-01-02", False]],
+                  "quantile_ring": {"2026-01-02": .8}}
+        payload[BOOTSTRAP_KEY_QUANTILE] = {"bins": {"clear|midday": broken[damage]}}
+    elif damage == "empty_learner_key":
+        payload[BOOTSTRAP_KEY_BIAS]["cells"] = {"": cell}
+    else:
+        days = {
+            "unrecognised_weather": {"2026-06-01": ["not_a_provider"]},
+            "impossible_date": {"2026-06-31": ["as_issued"]},
+            "empty_sources": {"2026-06-01": []},
+        }.get(damage)
+        if days is None:
+            days = {(date(2019, 1, 1) + timedelta(days=i)).isoformat(): ["as_issued"]
+                    for i in range(BOOTSTRAP_MAX_RANGE_DAYS + 1)}
+        payload["training_provenance"] = {"shademap": {}, "bias": days, "quantile": {}}
+    with pytest.raises(ValueError):
+        store.import_bootstrap(payload, allow_unverified_training=True)
+    assert before == (store.get_shademap_state(), store.get_snapshots(), store.get_bootstrap_provenance())
+    assert not store.get_bias_state().cells and not store.get_quantile_state().bins
+
+
+async def test_bad_local_origin_does_not_discard_valid_sibling_or_bias_on_restart():
+    cell = {"theta": .8, "covariance": 1.2, "n": 8}
+    good = {"status": "geometry", "days": {"2026-04-04": ["analysis_fallback"]}}
+    saved = {
+        "schema_version": STORAGE_DATA_VERSION_V3,
+        STORE_KEY_BIAS_STATE: {"cells": {"clear|midday": cell}},
+        "bootstrap_provenance": {
+            "bias": {"status": "verified", "days": {"2026-04-31": ["as_issued"]}},
+            "shademap": good,
+            "quantile": {"status": "typo", "days": {}},
+        },
+    }
+    store = _store(saved)
+    await store.async_load()
+    assert store.get_bootstrap_provenance() == {"shademap": good}
+    assert store.get_bias_state().cells["clear|midday"].theta == .8

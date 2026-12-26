@@ -111,9 +111,9 @@ def test_headlines_match_engine_with_intraday_disabled(scalar, monkeypatch):
         "custom_components.balcony_solar_forecast.coordinator.bias_mod.day_ahead_factor_solar",
         lambda *args, **kwargs: 1.2,
     )
-    reference = compute_forecast(site, weather, NOW, hooks=coord._build_learner_hooks(weather, NOW))
+    reference = compute_forecast(site, weather, NOW, hooks=coord._build_learner_hooks(weather, NOW).hooks)
     coord._intraday_scalar = scalar
-    served = compute_forecast(site, weather, NOW, hooks=coord._build_learner_hooks(weather, NOW))
+    served = compute_forecast(site, weather, NOW, hooks=coord._build_learner_hooks(weather, NOW).hooks)
     assert served.total_watts != reference.total_watts
     assert served.ac_watts != reference.ac_watts
     date = NOW.date().isoformat()

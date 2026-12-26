@@ -1,8 +1,135 @@
 """Plan completeness and prediction inputs remain independent of target outcomes."""
 from datetime import UTC, datetime, timedelta
+from zoneinfo import ZoneInfo
+
+import pytest
 
 from scripts.validation.learning_replay import LearnerVariant, replay
 from scripts.validation.replay_benchmark import compare
+
+
+def test_generic_plan_needs_every_paired_target_on_thirty_local_days():
+    records, planned = [], []
+    for offset in range(30):
+        day = datetime(2026, 9, 3, 10, tzinfo=UTC) + timedelta(days=offset)
+        issue = (day - timedelta(hours=9)).isoformat()
+        for hour in range(2):
+            start = (day + timedelta(hours=hour)).isoformat()
+            end = (day + timedelta(hours=hour+1)).isoformat()
+            target = dict(target_start=start, target_end=end)
+            planned.append(target)
+            records.append(dict(target, issued_at=issue, available_at=issue,
+                                actual_available_at=end, actual_wh=100,
+                                forecasts={'raw': 120, 'served': 110},
+                                regime={'forecast_weather': 'mixed'},
+                                intervals={'served': [80, 110, 125]}))
+    bundle = dict(schema_version=1, basis='DC', timezone='UTC', planned_targets=planned,
+                  development_end='2026-09-01', selection_end='2026-09-02', models=['raw', 'served'])
+    observed_half = [dict(row, actual_wh=None) if i % 2 else row for i, row in enumerate(records)]
+    for partial in (dict(bundle, records=observed_half), dict(bundle, records=records[::2])):
+        report = compare(partial)
+        decision = report['test_comparisons']['served']
+        assert decision['status'] == 'insufficient_planned_coverage'
+        assert decision['distinct_local_days'] == 0
+        assert decision['gain_ci95_wh'] is None
+        assert report['splits']['test']['served']['n'] == 30
+
+    complete = compare(dict(bundle, records=records))
+    decision = complete['test_comparisons']['served']
+    assert decision['status'] == 'promising_requires_regime_review'
+    assert decision['distinct_local_days'] == 30
+    assert decision['gain_ci95_wh'] == [10, 10]
+    evidence = complete['test_comparison_evidence']
+    assert evidence['models']['served']['bias_wh'] == 10
+    assert evidence['models']['served']['wape'] == .1
+    assert evidence['models']['served']['intervals']['mean_width_wh'] == 45
+    assert evidence['models']['served']['intervals']['coverage'] == 1
+    assert evidence['strata']['forecast_weather']['mixed']['served']['n'] == 60
+
+    # Equal aggregate availability can conceal a candidate-only outage.
+    next_day = datetime.fromisoformat(records[-1]['target_start']) + timedelta(days=1, hours=-1)
+    next_issue = (next_day - timedelta(hours=9)).isoformat()
+    extra = []
+    for i, model in enumerate(('raw', 'served')):
+        start = next_day + timedelta(hours=i)
+        end = (start + timedelta(hours=1)).isoformat()
+        target = dict(target_start=start.isoformat(), target_end=end)
+        planned.append(target)
+        extra.append(dict(target, issued_at=next_issue, available_at=next_issue,
+                          actual_available_at=end, actual_wh=None, forecasts={model: 110}))
+    report = compare(dict(bundle, records=records + extra))
+    assert report['test_comparison_evidence']['availability']['available_targets'] == {'raw': 61, 'served': 61}
+    decision = report['test_comparisons']['served']
+    assert decision['complete_planned_days'] == 30
+    assert decision['status'] == 'availability_regression'
+
+    del bundle['planned_targets']
+    assert compare(dict(bundle, records=records))['test_comparisons']['served']['status'] == 'insufficient_planned_coverage'
+
+
+@pytest.mark.parametrize('declare_periods', [False, True])
+def test_generic_plan_counts_entirely_uncaptured_issue_periods(declare_periods):
+    records, planned = [], []
+    for day in range(31):
+        begin = datetime(2026, 9, 3, 12, tzinfo=UTC) + timedelta(days=day)
+        end = (begin + timedelta(hours=1)).isoformat()
+        target = dict(target_start=begin.isoformat(), target_end=end)
+        planned.append(dict(target, issue_periods=['previous_evening', 'intraday']) if declare_periods else target)
+        for lead in (17, .25) if day == 30 and not declare_periods else (17,):
+            issue = (begin - timedelta(hours=lead)).isoformat()
+            records.append(dict(target, issued_at=issue, available_at=issue,
+                                actual_available_at=end, actual_wh=100, forecasts={'raw': 50, 'served': 100}))
+    report = compare(dict(schema_version=1, basis='DC', timezone='UTC', planned_targets=planned,
+                          development_end='2026-09-01', selection_end='2026-09-02',
+                          models=['raw', 'served'], records=records))
+    decision = report['test_comparisons']['served']
+    assert decision['status'] == 'insufficient_planned_coverage'
+    paired_days = 0 if declare_periods else 1
+    assert decision['complete_planned_days'] == paired_days
+    assert report['capture_plan']['test']['intraday'] == dict(planned_targets=31, captured_targets=paired_days,
+                                                              paired_targets=paired_days,
+                                                              complete_planned_days=paired_days)
+    phases, = report['phase_comparisons']['test']
+    assert phases['planned_targets'] == 31
+    assert phases['paired_targets'] == paired_days
+
+
+def test_declared_issue_plan_ignores_outside_phases_and_keeps_late_targets():
+    planned, records = [], []
+    for day in range(30):
+        begin = datetime(2026, 9, 3, 12, tzinfo=UTC) + timedelta(days=day)
+        end = (begin + timedelta(hours=1)).isoformat()
+        target = dict(target_start=begin.isoformat(), target_end=end)
+        planned.append(dict(target, issue_periods=['intraday']))
+        # A previous-evening curve is outside the plan. The intraday capture
+        # on the first day came after start and cannot fill the planned target.
+        for issue in (begin - timedelta(hours=17), begin + timedelta(minutes=5 if day == 0 else -5)):
+            records.append(dict(target, issued_at=issue.isoformat(), available_at=issue.isoformat(),
+                                actual_available_at=end, actual_wh=100, forecasts={'raw': 50, 'served': 100}))
+    bundle = dict(schema_version=1, basis='DC', timezone='UTC', planned_targets=planned,
+                  development_end='2026-09-01', selection_end='2026-09-02', models=['raw', 'served'], records=records)
+    declared = compare(bundle)
+    assert declared['test_comparisons']['served']['status'] == 'insufficient_planned_coverage'
+    assert declared['omitted']['target_not_fully_future'] == 1
+    assert declared['capture_plan']['test'] == {
+        'intraday': dict(planned_targets=30, captured_targets=29, paired_targets=29, complete_planned_days=29),
+    }
+    assert declared['phase_comparisons']['test'] == []
+    # Here neither the phase nor its one delayed target has explicit metadata.
+    # Its missing forecast is still part of the planned availability denominator.
+    del bundle['planned_targets']
+    inferred = compare(bundle)['test_comparison_evidence']['availability']
+    assert inferred['planned_phase_targets'] == 60
+    assert inferred['available_targets'] == {'raw': 59, 'served': 59}
+
+
+@pytest.mark.parametrize('periods', [None, [], 'intraday', [1], ['typo'], ['earlier', 'earlier'], ['intraday']])
+def test_declared_plan_rejects_bad_issue_periods(periods):
+    target = dict(target_start='2026-09-03T05:00Z', target_end='2026-09-03T06:00Z', issue_periods=periods)
+    with pytest.raises(ValueError, match='planned issue periods'):
+        compare(dict(schema_version=1, basis='DC', timezone='UTC', planned_targets=[target],
+                     development_end='2026-09-01', selection_end='2026-09-02',
+                     models=['raw', 'served'], records=[]))
 
 
 def test_missing_phases_do_not_qualify_a_thirty_day_candidate():
@@ -35,6 +162,28 @@ def test_missing_phases_do_not_qualify_a_thirty_day_candidate():
     assert all(pair['planned_targets'] == 360 and pair['paired_targets'] == 0
                for pair in report['phase_comparisons']['test'])
     assert len(report['phase_comparisons']['test']) == 3
+
+
+def test_generic_calendar_evidence_accepts_complete_local_dst_days():
+    tz = ZoneInfo('Europe/Berlin')
+    local = datetime(2026, 3, 10, tzinfo=tz)
+    records = []
+    for day in range(30):
+        begin = (local + timedelta(days=day)).astimezone(UTC)
+        end = (local + timedelta(days=day+1)).astimezone(UTC)
+        issued = (begin - timedelta(hours=2)).isoformat()
+        for i in range((end-begin) // timedelta(hours=1)):
+            start = begin + timedelta(hours=i)
+            target_end = (start + timedelta(hours=1)).isoformat()
+            records.append(dict(issued_at=issued, available_at=issued, target_start=start.isoformat(),
+                                target_end=target_end, actual_available_at=target_end, actual_wh=100,
+                                forecasts={'raw': 120, 'served': 110}))
+    report = compare(dict(schema_version=1, basis='DC', timezone=tz.key, records=records,
+                          development_end='2026-03-08', selection_end='2026-03-09',
+                          models=['raw', 'served']))
+    assert report['test_comparison_evidence']['paired_targets'] == 719
+    assert report['test_comparisons']['served']['complete_planned_days'] == 30
+    assert report['test_comparisons']['served']['status'] == 'promising_requires_regime_review'
 
 
 def test_variants_cannot_read_observations_or_evaluation_only_fields():

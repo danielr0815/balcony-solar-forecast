@@ -47,8 +47,9 @@
 
 // Propagate the resource cache-buster to every local dependency (SPEC §18.5).
 const dependency = (name) => new URL(`./${name}${new URL(import.meta.url).search}`, import.meta.url);
+await import(dependency("forecast_summary.js"));
 const { connectionKey, ensureRegistry, stopRegistry, resolveEntities, callEntryService } = await import(dependency("card_data.js"));
-const { preserveUiState, pressed, describeChart, dataTable } = await import(dependency("card_ui.js"));
+const { preserveUiState, pressed, describeChart, dataTable, observePlotWidth, stopPlotWidth, plotWidth, inspectChart, cardControlsCss, sameCardState, svg, AXIS_COLOR, axisLabel, plotAxes } = await import(dependency("card_ui.js"));
 const { SiteCalendar } = await import(dependency("site_calendar.js"));
 
 const CARD_TAG = "balcony-power-history-card";
@@ -105,7 +106,21 @@ const I18N = {
     learningPartial: "Band partly learned", learningTrained: "Band learned",
     evidenceDays: "dated evidence days",
     learningCached: "Weather data cached", learningDegraded: "Weather source degraded",
-    coverage: "Measurement coverage (closed hours)", partialTotals: "* Partial sum: hours missing or day ongoing",
+    coverage: "{complete} of {total} displayed modules reported every closed hour.",
+    rejectionReasons: {
+      missing_statistics_metadata: "No statistics metadata yet",
+      not_arithmetic_mean: "Hourly mean unavailable",
+      not_power: "Statistic is not a power measurement",
+    },
+    coverageGap: "Reported hours by module", partialTotals: "* Partial sum: hours missing or day ongoing",
+    capturedTotal: "Measured modules",
+    partialSite: "Measurement covers part of the site. Site forecast comparison is unavailable.",
+    unknownSite: "Site coverage could not be verified. Site forecast comparison is unavailable.",
+    noSources: "No measurement sources are available to this account.",
+    recorderUnavailable: "Measurement history is unavailable because Recorder is not running.",
+    denied: "Measurement history access is unavailable.",
+    chartInstructions: "Point or tap for details. With the chart focused, use ← and →.",
+    measuredChartDescription: "Measured DC energy per module. Detailed values follow in a table.",
     chartDescription: "Measured DC energy per module and DC forecast. Detailed values follow in a table.",
     statisticsError: "Statistics lookup failed.", lastSuccess: "Last successful update:",
     title: "Hourly production per module",
@@ -119,15 +134,17 @@ const I18N = {
     // (measured per module) AND the dashed line (today: the live wh_period
     // model curve; past days: the issued ring's hourly_wh) are all DC — the
     // caption names the line's ORIGIN (SPEC §18.4), never a unit basis.
-    forecastLive: "Forecast (live)",
-    forecastIssued: "Forecast (archived issue)",
-    forecastLegacy: "Forecast (legacy archive)",
+    forecastLive: "DC forecast (live)",
+    forecastIssued: "DC forecast (archived issue)",
+    forecastLegacy: "DC forecast (legacy archive)",
     // Under-plot notes when NO past-day line is drawn ({d} = the date).
     forecastError: "Forecast lookup failed",
     forecastMissing:
       "No archived forecast for {d} — the archive fills with each nightly run.",
     archiveSince: " (archive since {d})",
-    loading: "…",
+    loading: "Loading measurement history…",
+    forecastMode: "DC forecast version", forecastModeLive: "Live forecast",
+    forecastModeIssued: "Nightly forecast", forecastLoading: "Loading the archived DC forecast…",
     viewDay: "Day",
     viewWeek: "Week",
     today: "Today",
@@ -142,7 +159,21 @@ const I18N = {
     learningPartial: "Band teilweise gelernt", learningTrained: "Band gelernt",
     evidenceDays: "datierte Evidenztage",
     learningCached: "Wetterdaten aus dem Cache", learningDegraded: "Wetterquelle eingeschränkt",
-    coverage: "Messabdeckung (abgeschlossene Stunden)", partialTotals: "* Teilsumme: Stunden fehlen oder Tag läuft",
+    coverage: "{complete} von {total} angezeigten Modulen meldeten alle abgeschlossenen Stunden.",
+    rejectionReasons: {
+      missing_statistics_metadata: "Statistik-Metadaten fehlen",
+      not_arithmetic_mean: "Stundenmittel fehlt",
+      not_power: "Statistik enthält keine Leistungsmessung",
+    },
+    coverageGap: "Gemeldete Stunden je Modul", partialTotals: "* Teilsumme: Stunden fehlen oder Tag läuft",
+    capturedTotal: "Erfasste Module",
+    partialSite: "Die Messung erfasst einen Teil der Anlage. Ein Vergleich mit der Anlagenprognose ist nicht verfügbar.",
+    unknownSite: "Die Messabdeckung der Anlage ist unbestätigt. Ein Vergleich mit der Anlagenprognose ist nicht verfügbar.",
+    noSources: "Für dieses Konto sind keine Messquellen verfügbar.",
+    recorderUnavailable: "Der Messverlauf ist nicht verfügbar, weil Recorder nicht läuft.",
+    denied: "Der Zugriff auf den Messverlauf ist nicht verfügbar.",
+    chartInstructions: "Zeigen oder tippen für Details. Im fokussierten Diagramm mit ← und → wechseln.",
+    measuredChartDescription: "Gemessene DC-Energie je Modul. Detailwerte stehen in der folgenden Tabelle.",
     chartDescription: "Gemessene DC-Energie je Modul und DC-Prognose. Detailwerte stehen in der folgenden Tabelle.",
     statisticsError: "Statistik-Abruf fehlgeschlagen.", lastSuccess: "Letzte erfolgreiche Aktualisierung:",
     title: "Stündliche Produktion je Modul",
@@ -157,15 +188,17 @@ const I18N = {
     // Modellkurve; Vergangenheit: hourly_wh aus dem Issued-Ring) sind alles
     // DC — die Beschriftung nennt die HERKUNFT der Linie (SPEC §18.4), keine
     // Einheiten-Basis.
-    forecastLive: "Prognose (live)",
-    forecastIssued: "Prognose (archivierter Stand)",
-    forecastLegacy: "Prognose (älteres Archiv)",
+    forecastLive: "DC-Prognose (aktuell)",
+    forecastIssued: "DC-Prognose (archivierter Stand)",
+    forecastLegacy: "DC-Prognose (älteres Archiv)",
     // Under-plot notes when NO past-day line is drawn ({d} = the date).
     forecastError: "Prognose-Abruf fehlgeschlagen",
     forecastMissing:
       "Keine archivierte Prognose für {d} — der Verlauf füllt sich mit jedem Nachtlauf.",
     archiveSince: " (Archiv seit {d})",
-    loading: "…",
+    loading: "Messverlauf wird geladen…",
+    forecastMode: "Stand der DC-Prognose", forecastModeLive: "Aktuelle Prognose",
+    forecastModeIssued: "Nachtprognose", forecastLoading: "Archivierte DC-Prognose wird geladen…",
     viewDay: "Tag",
     viewWeek: "Woche",
     today: "Heute",
@@ -175,21 +208,6 @@ const I18N = {
     weekdays: ["So", "Mo", "Di", "Mi", "Do", "Fr", "Sa"],
   },
 };
-
-const SVGNS = "http://www.w3.org/2000/svg";
-
-/** Create an SVG element with attributes (skips undefined/null) + children. */
-function svg(tag, attrs, children) {
-  const el = document.createElementNS(SVGNS, tag);
-  if (attrs) {
-    for (const k in attrs) {
-      const v = attrs[k];
-      if (v !== undefined && v !== null) el.setAttribute(k, v);
-    }
-  }
-  if (children) for (const c of children) el.appendChild(c);
-  return el;
-}
 
 /** Missing and corrupt labels must never become measured zero through coercion. */
 function energyValue(value) {
@@ -255,6 +273,7 @@ class BalconyPowerHistoryCard extends HTMLElement {
     // mode). A null date follows the live day as the site crosses midnight.
     this._view = "day"; // "day" | "week"
     this._selectedDate = null;
+    this._forecastMode = "live";
     // Last-seen forecast state object + module signature — identity/equality gate
     // the re-render on a real change (the async stats fetch re-renders itself).
     this._lastForecast = undefined;
@@ -278,6 +297,8 @@ class BalconyPowerHistoryCard extends HTMLElement {
     this._loadState = "loading"; // "loading" | "ok" | "empty" | "error"
     // Fetch bookkeeping.
     this._timer = null;
+    this._siteComparable = null;
+    this._accessIds = null;
     this._lastSuccess = null;
     this._weekForecastError = false;
     // localDayKey of the last kicked live fetch. Deliberately NOT named after
@@ -317,6 +338,7 @@ class BalconyPowerHistoryCard extends HTMLElement {
 
   connectedCallback() {
     if (this._hass) this.hass = this._hass;
+    observePlotWidth(this, () => this._render());
     if (!this._timer) {
       // Even a past view must refresh source permissions on a long-lived tab.
       this._timer = setInterval(() => this._fetch(), REFETCH_MS);
@@ -327,6 +349,7 @@ class BalconyPowerHistoryCard extends HTMLElement {
 
   disconnectedCallback() {
     stopRegistry(this);
+    stopPlotWidth(this);
     this._clearMeasurementHistory();
     if (this._timer) {
       clearInterval(this._timer);
@@ -341,7 +364,10 @@ class BalconyPowerHistoryCard extends HTMLElement {
     // Start connection-scoped registry discovery; failed attempts may retry.
     this._ensureRegistry(hass);
     const ids = this._resolveIds(hass);
-    const switched = connectionKey(previous) !== connectionKey(hass) || previous?.user?.id !== hass.user?.id;
+    const accessIds = [ids.entry_id, ids.total_sensor];
+    const switched = connectionKey(previous) !== connectionKey(hass) || previous?.user?.id !== hass.user?.id
+      || this._accessIds?.some((id, i) => id !== accessIds[i]);
+    this._accessIds = accessIds;
     if (switched) {
       this._lastForecast = undefined;
       this._dayForecast = this._weekForecast = null;
@@ -353,12 +379,12 @@ class BalconyPowerHistoryCard extends HTMLElement {
     }
     const forecast = hass.states[ids.forecast_sensor];
     const liveDay = this._view === "day" && this._isLive();
-    let needRender = !this._rendered;
+    let needRender = !this._rendered || previous?.language !== hass.language;
     this._ensureFetch();
     // In the live today view the dashed line tracks the forecast sensor's curve;
     // in a past/week view the forecast comes from the service fetch (or none), so
     // a forecast-sensor push must not touch it.
-    if (liveDay && forecast !== this._lastForecast) {
+    if (liveDay && this._forecastMode === "live" && !sameCardState(this._lastForecast, forecast)) {
       this._recomputeForecast(forecast);
       needRender = true;
     }
@@ -412,6 +438,7 @@ class BalconyPowerHistoryCard extends HTMLElement {
   _reload() {
     this._dayBars = {};
     this._weekBars = {};
+    this._weekCoverage = {};
     this._lastSuccess = null;
     this._weekForecastError = false;
     this._loadState = "loading";
@@ -530,6 +557,9 @@ class BalconyPowerHistoryCard extends HTMLElement {
   }
 
   _clearMeasurementHistory() {
+    this._siteComparable = null;
+    this._historyError = null;
+    this._rejectedSources = {};
     this._fetchSeq += 1;
     this._liveDayKey = undefined;
     this._dayBars = {};
@@ -557,11 +587,17 @@ class BalconyPowerHistoryCard extends HTMLElement {
         start_time: start.toISOString(), end_time: end.toISOString(),
       });
       if (!isArray(reply?.[A_SOURCES]) || !reply.statistics) throw new Error("Invalid measurement history");
-    } catch (_error) {
+    } catch (error) {
       if (current()) {
         // No fresh authorization is available. Discard the previous scope's
         // bindings and values, including a view kept open through a rights change.
+        const code = error?.code;
+        const denied = ["unauthorized", "not_found", "forbidden"].includes(code);
+        const lastSuccess = denied ? null : this._lastSuccess;
         this._clearMeasurementHistory();
+        this._lastSuccess = lastSuccess;
+        this._historyError = denied ? "denied" : code === "recorder_unavailable"
+          ? "recorderUnavailable" : "statisticsError";
         this._liveDayKey = this._calendar().key();
         this._loadState = "error";
         this._render();
@@ -569,8 +605,14 @@ class BalconyPowerHistoryCard extends HTMLElement {
       return null;
     }
     if (!current()) return null;
-    this._rebuildModules(reply);
+    this._historyError = null;
+    this._siteComparable = typeof reply.site_comparable === "boolean" ? reply.site_comparable : null;
     const sources = reply[A_SOURCES];
+    if (this._modules.length !== sources.length || this._modules.some((module) => !sources.includes(module.id))) {
+      this._weekForecastCache = {};
+    }
+    this._rebuildModules(reply);
+    this._rejectedSources = reply.rejected_sources || {};
     this._sourceLimits = {};
     for (let i = 0; i < sources.length; i++) {
       const limit = Number(reply[A_SOURCE_LIMITS]?.[i]);
@@ -607,15 +649,23 @@ class BalconyPowerHistoryCard extends HTMLElement {
     const result = await this._readHistory(hass, start, this._isLive() ? now : end, seq);
     if (!result || seq !== this._fetchSeq) return;
     this._ingestDay(result.statistics, result.sources);
+    this._issuedRequest = null;
     // Forecast line: TODAY uses the live wh_period curve; a PAST day reads the
     // archived issued curve via the read-only service (awaited below).
-    if (this._isLive()) {
-      const ids = this._resolveIds(hass);
-      this._recomputeForecast(hass.states[ids.forecast_sensor]);
+    if (this._isLive() && this._forecastMode === "live") {
+      const currentHass = this._hass;
+      const ids = this._resolveIds(currentHass);
+      this._recomputeForecast(currentHass.states[ids.forecast_sensor]);
       this._render();
       return;
     }
-    await this._fetchIssued(hass, this._calendar().key(start), seq);
+    this._dayForecast = null;
+    const compare = this._siteComparable === true && this._config.hours_forecast !== false;
+    this._forecastState = compare ? "loading" : "none";
+    // Apply the fresh authorization before a separate forecast request can wait.
+    this._render();
+    if (!compare) return;
+    await this._fetchIssued(hass, this._calendar().key(start), seq, this._isLive());
     if (seq !== this._fetchSeq) return;
     this._render();
   }
@@ -631,9 +681,12 @@ class BalconyPowerHistoryCard extends HTMLElement {
     const result = await this._readHistory(hass, start, end, seq);
     if (!result || seq !== this._fetchSeq) return;
     this._ingestWeek(result.statistics, result.sources, days);
+    this._weekForecast = null;
+    this._weekForecastError = false;
     // Bars render straight away; the per-day forecast overlay follows once the
     // (cached / concurrent) issued lookups land.
     this._render();
+    if (this._siteComparable !== true || this._config.hours_forecast === false) return;
     await this._fetchWeekForecast(hass, days, seq);
     if (seq !== this._fetchSeq) return;
     this._render();
@@ -655,7 +708,7 @@ class BalconyPowerHistoryCard extends HTMLElement {
     }
     const todayIso = this._calendar().key(new Date());
     const key = `${this._calendar().key(days[0])}_${this._calendar().key(days[6])}`;
-    const cached = this._weekForecastCache[key] || {};
+    const cached = { ...this._weekForecastCache[key] };
     const lookups = [];
     let failed = false;
     for (const d of days) {
@@ -720,12 +773,16 @@ class BalconyPowerHistoryCard extends HTMLElement {
   }
 
   /** Call the read-only get_issued_forecast action → the archived day line. */
-  async _fetchIssued(hass, iso, seq) {
+  async _fetchIssued(hass, iso, seq, liveSelection = false) {
     if (this._config.hours_forecast === false) {
       this._dayForecast = null;
       this._forecastState = "none";
       return;
     }
+    const request = {};
+    this._issuedRequest = request;
+    const current = () => seq === this._fetchSeq && this._issuedRequest === request
+      && (!liveSelection || (this._isLive() && this._forecastMode === "issued"));
     let result;
     try {
       // The frontend `callService` wrapper's return-response argument order has
@@ -733,17 +790,16 @@ class BalconyPowerHistoryCard extends HTMLElement {
       // `call_service` command with `return_response: true` (as the shade card).
       result = await callEntryService(this, hass, "get_issued_forecast", { date: iso });
     } catch (err) {
-      if (seq !== this._fetchSeq) return;
+      if (!current()) return;
       // The LOOKUP failed (websocket/service error) — NOT the same thing as
       // "no snapshot archived". Surface it as an explicit error note so the
       // operator never misreads a transport hiccup as a missing forecast.
       this._dayForecast = null;
       this._forecastState = "error";
-      this._forecastError =
-        err && err.message ? String(err.message) : "";
+      this._forecastError = typeof err?.message === "string" ? err.message : "";
       return;
     }
-    if (seq !== this._fetchSeq) return;
+    if (!current()) return;
     if (!result || typeof result !== "object" || result.available === false) {
       // No snapshot archived for that day → no line, explicit dated note
       // (plus "archive since <date>" when the service reports its oldest day).
@@ -855,17 +911,37 @@ class BalconyPowerHistoryCard extends HTMLElement {
     const ids = this._resolveIds(this._hass || {});
     const hasTotal =
       this._hass && this._hass.states && this._hass.states[ids.total_sensor];
-    if (!hasTotal || !this._modules.length) {
-      const message = hasTotal && this._loadState === "error"
-        ? this._statisticsError(t) : t.noEntities;
-      body.appendChild(this._message(message));
+    if (!hasTotal) {
+      body.appendChild(this._message(t.noEntities));
       return;
     }
 
     body.appendChild(this._header(t));
+    if (this._view === "day" && this._isLive() && this._config.hours_forecast !== false
+        && this._siteComparable === true) {
+      body.appendChild(this._forecastControls(t));
+    }
+    if (!this._modules.length || this._loadState !== "ok") {
+      const message = this._loadState === "loading" ? t.loading
+        : this._loadState === "error" ? this._statisticsError(t)
+        : !this._modules.length ? t.noSources
+        : this._isLive() && this._view === "day" ? t.noStats : t.noStatsRange;
+      const status = this._message(message);
+      status.setAttribute("role", "status");
+      body.appendChild(status);
+      if (!this._modules.length) return;
+    }
+    if (this._siteComparable !== true) {
+      body.appendChild(this._message(this._siteComparable === false ? t.partialSite : t.unknownSite));
+    }
+    const readout = document.createElement("div");
+    readout.className = "chart-readout";
+    readout.setAttribute("role", "status");
+    readout.textContent = t.chartInstructions;
+    this._plotReadout = readout;
     if (this._view === "week") {
       body.appendChild(this._weekPlot(t));
-      if (this._weekForecastError) {
+      if (this._siteComparable === true && this._weekForecastError) {
         const note = this._message(t.forecastError);
         note.setAttribute("role", "status");
         body.appendChild(note);
@@ -880,20 +956,59 @@ class BalconyPowerHistoryCard extends HTMLElement {
       const note = this._forecastNote(t);
       if (note) body.appendChild(note);
     }
+    body.appendChild(readout);
     const readiness = this._learningNote(t);
     if (readiness) body.appendChild(readiness);
     body.appendChild(this._legend(t));
-    body.appendChild(this._coverageNote(t));
+    const coverage = this._coverageNote(t);
+    if (coverage) body.appendChild(coverage);
     body.appendChild(this._table(t));
   }
 
+  _displayForecast(week = this._view === "week") {
+    return this._siteComparable === true ? (week ? this._weekForecast : this._dayForecast) : null;
+  }
+
   _coverageNote(t) {
+    const week = this._view === "week";
     const now = Date.now();
-    if (this._view === "week") return this._message(t.partialTotals);
-    const hours = this._dayHours();
-    const complete = hours.map((hour, index) => hour.getTime()+3600000 <= now ? index : -1).filter((i) => i >= 0);
-    const values = this._modules.map((mod) => `${mod.name}: ${complete.filter((i) => this._dayBars[mod.id]?.[i] != null).length}/${complete.length}`);
-    return this._message(`${t.coverage}: ${values.join("; ")}`);
+    const closed = this._dayHours().flatMap((hour, i) => hour.getTime() + 3600000 <= now ? [i] : []);
+    const gaps = [];
+    let complete = 0;
+    for (const mod of this._modules) {
+      const covered = closed.filter((i) => this._dayBars[mod.id]?.[i] != null).length;
+      const reason = t.rejectionReasons[this._rejectedSources?.[mod.id]];
+      if (typeof reason === "string") {
+        gaps.push(`${mod.name} · ${reason}`);
+      } else if (!week && covered < closed.length) {
+        gaps.push(`${mod.name} ${covered}/${closed.length}`);
+      } else {
+        complete += 1;
+      }
+    }
+    if (!week && !closed.length && !gaps.length) return null;
+    const summary = t.coverage.replace("{complete}", complete).replace("{total}", this._modules.length);
+    const wrap = document.createElement("div");
+    wrap.className = "coverage";
+    if (week || closed.length) wrap.appendChild(this._message(week ? t.partialTotals : summary));
+    if (gaps.length > 2) {
+      const details = document.createElement("details");
+      details.id = "power-coverage";
+      const label = document.createElement("summary");
+      label.textContent = t.coverageGap;
+      details.appendChild(label);
+      const list = document.createElement("ul");
+      for (const gap of gaps) {
+        const item = document.createElement("li");
+        item.textContent = gap;
+        list.appendChild(item);
+      }
+      details.appendChild(list);
+      wrap.appendChild(details);
+    } else if (gaps.length) {
+      wrap.appendChild(this._message(`${t.coverageGap} · ${gaps.join(" · ")}`));
+    }
+    return wrap;
   }
 
   _learningNote(t) {
@@ -915,7 +1030,7 @@ class BalconyPowerHistoryCard extends HTMLElement {
   }
 
   _statisticsError(t) {
-    return t.statisticsError + (this._lastSuccess
+    return (t[this._historyError] || t.statisticsError) + (this._lastSuccess
       ? ` ${t.lastSuccess} ${this._lastSuccess.toLocaleString(this._hass?.language || "en", {
         timeZone: this._calendar().timeZone })}` : "");
   }
@@ -923,24 +1038,26 @@ class BalconyPowerHistoryCard extends HTMLElement {
   _table(t) {
     const week = this._view === "week";
     const bars = week ? this._weekBars : this._dayBars;
-    const forecast = week ? this._weekForecast : this._dayForecast;
+    const forecast = this._displayForecast(week);
     const count = week ? 7 : this._dayHours().length;
-    const rows = Array.from({ length: count }, (_, i) => {
+    const rows = () => Array.from({ length: count }, (_, i) => {
       const date = week ? this._dayAt(-6 + i) : this._dayHours()[i];
       const values = this._modules.map((m) => bars[m.id]?.[i] ?? null);
       const expected = week ? this._calendar().hours(date).length : 1;
-      const partial = week && this._modules.some((mod) => (this._weekCoverage?.[mod.id]?.[i] || 0) < expected);
+      const partial = this._modules.map((mod) => week && (this._weekCoverage?.[mod.id]?.[i] || 0) < expected);
+      const measured = values.some((v) => v == null) ? "—"
+        : fmtVal(values.reduce((a, b) => a + b, 0)) + (partial.some(Boolean) ? " *" : "");
       return [week ? this._calendar().key(date) : this._calendar().hourLabel(date),
-        ...values.map((v, module) => v == null ? "—" : fmtVal(v)+(week && (this._weekCoverage?.[this._modules[module].id]?.[i] || 0) < expected ? " *" : "")),
-        values.some((v) => v == null) ? "—" : fmtVal(values.reduce((a, b) => a + b, 0))+(partial ? " *" : ""),
-        forecast?.[i] == null ? "—" : fmtVal(forecast[i])];
+        ...values.map((v, module) => v == null ? "—" : fmtVal(v) + (partial[module] ? " *" : "")),
+        measured, ...(forecast ? [forecast[i] == null ? "—" : fmtVal(forecast[i])] : [])];
     });
-    return dataTable(t.table, [t.time, ...this._modules.map((m) => m.name), t.total, t.forecast], rows);
+    const sum = this._siteComparable === true ? t.total : t.capturedTotal;
+    return dataTable(t.table, [t.time, ...this._modules.map((m) => m.name), sum, ...(forecast ? [t.forecast] : [])], rows);
   }
 
   /** Right-aligned caption above the day plot while a forecast line is drawn. */
   _provenanceCaption(t) {
-    if (!this._dayForecast) return null;
+    if (!this._displayForecast(false)) return null;
     let text = null;
     if (this._forecastState === "live") text = t.forecastLive;
     else if (this._forecastState === "issued") text = t.forecastIssued;
@@ -948,8 +1065,11 @@ class BalconyPowerHistoryCard extends HTMLElement {
     if (!text) return null;
     const div = document.createElement("div");
     div.className = "provenance";
-    if (this._forecastState !== "live" && this._issuedAt) {
-      const stamp = new Date(this._issuedAt);
+    const ids = this._resolveIds(this._hass);
+    const timestamp = this._forecastState === "live"
+      ? this._hass?.states?.[ids.forecast_sensor]?.last_updated : this._issuedAt;
+    if (timestamp) {
+      const stamp = new Date(timestamp);
       if (Number.isFinite(stamp.getTime())) text += ` · ${stamp.toLocaleString(this._hass?.language || "en", { timeZone: this._calendar().timeZone })}`;
     }
     div.textContent = text;
@@ -958,11 +1078,12 @@ class BalconyPowerHistoryCard extends HTMLElement {
 
   /** The day view's under-plot forecast note (or null): missing vs error. */
   _forecastNote(t) {
-    if (this._isLive()) return null;
+    if ((this._isLive() && this._forecastMode === "live") || this._siteComparable !== true) return null;
     let text = null;
-    if (this._forecastState === "error") {
+    if (this._forecastState === "loading") {
+      text = t.forecastLoading;
+    } else if (this._forecastState === "error") {
       text = t.forecastError;
-      if (this._forecastError) text += ` (${this._forecastError})`;
     } else if (this._forecastState === "missing") {
       text = t.forecastMissing.replace(
         "{d}",
@@ -978,6 +1099,7 @@ class BalconyPowerHistoryCard extends HTMLElement {
     if (!text) return null;
     const div = document.createElement("div");
     div.className = "note";
+    div.setAttribute("role", "status");
     div.textContent = text;
     return div;
   }
@@ -992,6 +1114,7 @@ class BalconyPowerHistoryCard extends HTMLElement {
     nav.className = "nav";
     const prev = document.createElement("button");
     prev.type = "button";
+    prev.id = "power-prev";
     prev.className = "nav-btn";
     prev.textContent = "◀";
     prev.title = t.prev;
@@ -1002,6 +1125,7 @@ class BalconyPowerHistoryCard extends HTMLElement {
     label.textContent = this._navLabel(t);
     const next = document.createElement("button");
     next.type = "button";
+    next.id = "power-next";
     next.className = "nav-btn";
     next.textContent = "▶";
     next.title = t.next;
@@ -1023,6 +1147,7 @@ class BalconyPowerHistoryCard extends HTMLElement {
     ]) {
       const btn = document.createElement("button");
       btn.type = "button";
+      btn.id = `power-view-${key}`;
       btn.textContent = text;
       btn.className = "toggle-btn" + (this._view === key ? " active" : "");
       pressed(btn, this._view === key);
@@ -1031,6 +1156,43 @@ class BalconyPowerHistoryCard extends HTMLElement {
     }
     wrap.appendChild(toggle);
     return wrap;
+  }
+
+  _forecastControls(t) {
+    const group = document.createElement("div");
+    group.className = "toggle forecast-controls";
+    group.setAttribute("role", "group");
+    group.setAttribute("aria-label", t.forecastMode);
+    for (const [mode, label] of [["live", t.forecastModeLive], ["issued", t.forecastModeIssued]]) {
+      const button = document.createElement("button");
+      button.id = `power-forecast-${mode}`;
+      button.type = "button";
+      button.textContent = label;
+      const active = this._forecastMode === mode;
+      button.className = active ? "toggle-btn active" : "toggle-btn";
+      pressed(button, active);
+      button.addEventListener("click", () => this._setForecastMode(mode));
+      group.appendChild(button);
+    }
+    return group;
+  }
+
+  async _setForecastMode(mode) {
+    if (mode === this._forecastMode || !this._isLive() || this._view !== "day" || this._siteComparable !== true) return;
+    this._forecastMode = mode;
+    this._issuedRequest = null;
+    const hass = this._hass;
+    if (mode === "live") {
+      this._recomputeForecast(hass.states[this._resolveIds(hass).forecast_sensor]);
+      this._render();
+      return;
+    }
+    this._dayForecast = null;
+    this._forecastState = "loading";
+    this._render();
+    const seq = this._fetchSeq;
+    await this._fetchIssued(hass, this._dateAt(), seq, true);
+    if (seq === this._fetchSeq && this._forecastMode === mode) this._render();
   }
 
   /** The nav label: Today/Yesterday/date (day) or the 7-day window (week). */
@@ -1054,18 +1216,19 @@ class BalconyPowerHistoryCard extends HTMLElement {
   _style() {
     const style = document.createElement("style");
     style.textContent = `
+      ${cardControlsCss}
       .content { padding: 0 16px 16px; }
       .header {
         display: flex; flex-wrap: wrap; align-items: center; gap: 12px;
         justify-content: space-between; padding: 4px 0 12px;
       }
-      .nav { display: inline-flex; align-items: center; gap: 8px; }
+      .nav { display: inline-flex; align-items: center; flex-wrap: wrap; gap: 8px; }
       .nav-btn {
         font: inherit; line-height: 1; cursor: pointer;
         color: var(--primary-text-color);
         background: var(--card-background-color, #fff);
         border: 1px solid var(--divider-color, #e0e0e0);
-        border-radius: 6px; min-height: 34px; min-width: 34px; padding: 4px 10px;
+        border-radius: 6px; min-height: 44px; min-width: 44px; padding: 4px 10px;
       }
       .nav-btn:disabled { opacity: 0.4; cursor: default; }
       .nav-label {
@@ -1074,19 +1237,19 @@ class BalconyPowerHistoryCard extends HTMLElement {
       }
       .toggle {
         display: inline-flex; border: 1px solid var(--divider-color, #e0e0e0);
-        border-radius: 6px; overflow: hidden; min-height: 34px;
+        border-radius: 6px; overflow: hidden; min-height: 44px;
       }
       .toggle-btn {
         font: inherit; color: var(--primary-text-color); cursor: pointer;
         background: var(--card-background-color, #fff); border: 0;
         padding: 6px 12px;
       }
+      .forecast-controls { margin-bottom: 6px; flex-wrap: wrap; }
       .toggle-btn + .toggle-btn { border-left: 1px solid var(--divider-color, #e0e0e0); }
-      .toggle-btn.active {
-        background: var(--primary-color, #03a9f4);
-        color: var(--text-primary-color, #fff); font-weight: 600;
-      }
       .plot { width: 100%; height: auto; display: block; }
+      .chart-readout { padding-top: 6px; min-height: 1.4em; font-size: 0.9rem; }
+      .coverage .msg { padding: 6px 0; }
+      .coverage details { font-size: 0.9rem; }
       .provenance {
         text-align: right; padding: 0 2px 2px;
         color: var(--secondary-text-color); font-size: 0.75rem;
@@ -1101,7 +1264,7 @@ class BalconyPowerHistoryCard extends HTMLElement {
       }
       .legend .item {
         display: inline-flex; align-items: center; gap: 6px;
-        font-size: 0.8rem; color: var(--primary-text-color);
+        min-width: 0; font-size: 0.8rem; color: var(--primary-text-color);
       }
       .legend .swatch {
         width: 12px; height: 12px; border-radius: 3px; flex: 0 0 auto;
@@ -1140,6 +1303,7 @@ class BalconyPowerHistoryCard extends HTMLElement {
   }
 
   _dayPlot(t) {
+    const forecast = this._displayForecast(false);
     // --- domains ---------------------------------------------------------
     let dataMax = 0;
     for (let h = 0; h < this._dayHours().length; h++) {
@@ -1149,8 +1313,8 @@ class BalconyPowerHistoryCard extends HTMLElement {
         if (v > 0) stack += v;
       }
       if (stack > dataMax) dataMax = stack;
-      if (this._dayForecast && this._dayForecast[h] > dataMax) {
-        dataMax = this._dayForecast[h];
+      if (forecast && forecast[h] > dataMax) {
+        dataMax = forecast[h];
       }
     }
     const axis = niceAxis(dataMax > 0 ? dataMax * 1.05 : 0);
@@ -1158,9 +1322,9 @@ class BalconyPowerHistoryCard extends HTMLElement {
     const unitKwh = yMax >= 1000;
 
     // --- layout (viewBox ~16:7) -----------------------------------------
-    const W = 800;
-    const H = 350;
-    const m = { top: 14, right: 16, bottom: 28, left: 52 };
+    const W = plotWidth(this, 800);
+    const H = Math.max(220, Math.min(350, Math.round(W * 0.44)));
+    const m = { top: 14, right: 16, bottom: 30, left: 60 };
     const plotW = W - m.left - m.right;
     const plotH = H - m.top - m.bottom;
     const colW = plotW / this._dayHours().length;
@@ -1174,7 +1338,7 @@ class BalconyPowerHistoryCard extends HTMLElement {
       role: "img",
     });
 
-    describeChart(el, t.chartDescription);
+    describeChart(el, forecast ? t.chartDescription : t.measuredChartDescription);
     el.appendChild(this._axes(X, Y, axis, unitKwh, m, plotW, plotH));
 
     // --- stacked bars ----------------------------------------------------
@@ -1201,11 +1365,11 @@ class BalconyPowerHistoryCard extends HTMLElement {
     }
 
     // Missing intervals break the line; a real zero remains on the baseline.
-    if (this._dayForecast) {
+    if (forecast) {
       const commands = [];
       let gap = true;
       for (let h = 0; h < this._dayHours().length; h++) {
-        const value = this._dayForecast[h];
+        const value = forecast[h];
         if (value == null) { gap = true; continue; }
         const y = Y(value);
         commands.push(`${gap ? "M" : "L"}${X(h)},${y} L${X(h + 1)},${y}`);
@@ -1216,25 +1380,7 @@ class BalconyPowerHistoryCard extends HTMLElement {
         "stroke-dasharray": "5 4", opacity: "0.7" }));
     }
 
-    // --- empty / loading note (bars absent) ------------------------------
-    if (this._loadState !== "ok") {
-      // A PAST day with no bars is "no statistics for this range" (the recorder
-      // may not have covered that day); today with none is "not yet".
-      const empty = this._isLive() ? t.noStats : t.noStatsRange;
-      const note = this._loadState === "loading" ? t.loading
-        : this._loadState === "error" ? this._statisticsError(t) : empty;
-      const text = svg("text", {
-        x: m.left + plotW / 2,
-        y: m.top + plotH / 2,
-        fill: "var(--secondary-text-color)",
-        "font-size": "13",
-        "text-anchor": "middle",
-      });
-      text.textContent = note;
-      el.appendChild(text);
-    }
-
-    // --- hover crosshair + floating readout panel ------------------------
+    // --- crosshair and chart readout ------------------------
     const crosshair = svg("g", { class: "crosshair" });
     el.appendChild(crosshair);
     const overlay = svg("rect", {
@@ -1256,25 +1402,24 @@ class BalconyPowerHistoryCard extends HTMLElement {
       cols: this._dayHours().length,
       modules: this._modules,
       bars: this._dayBars,
-      forecast: this._dayForecast,
+      forecast,
+      totalLabel: this._siteComparable === true ? t.total : t.capturedTotal,
+      readout: this._plotReadout,
       m,
       plotW,
       plotH,
       colW,
       W,
     };
-    const onMove = (ev) => this._hoverMove(ev, ctx);
-    const onLeave = () => this._hoverLeave(ctx);
-    overlay.addEventListener("mousemove", onMove);
-    overlay.addEventListener("mouseleave", onLeave);
-    overlay.addEventListener("touchstart", onMove, { passive: true });
-    overlay.addEventListener("touchmove", onMove, { passive: true });
+    inspectChart(el, overlay, ctx.cols, (event) => this._hoverMove(event, ctx),
+      (index) => this._drawHover(ctx, index), () => this._hoverLeave(ctx));
 
     return el;
   }
 
   /** Week view: 7 stacked day-bars + a dashed forecast segment per day. */
   _weekPlot(t) {
+    const forecast = this._displayForecast(true);
     const COLS = 7;
     const days = [];
     for (let i = 0; i < COLS; i++) days.push(this._dayAt(-6 + i));
@@ -1288,7 +1433,7 @@ class BalconyPowerHistoryCard extends HTMLElement {
         if (v > 0) stack += v;
       }
       if (stack > dataMax) dataMax = stack;
-      const f = this._weekForecast && this._weekForecast[i];
+      const f = forecast && forecast[i];
       if (typeof f === "number" && f > dataMax) dataMax = f;
     }
     const axis = niceAxis(dataMax > 0 ? dataMax * 1.05 : 0);
@@ -1296,9 +1441,9 @@ class BalconyPowerHistoryCard extends HTMLElement {
     const unitKwh = yMax >= 1000;
 
     // --- layout (same viewBox as the day view) ---------------------------
-    const W = 800;
-    const H = 350;
-    const m = { top: 14, right: 16, bottom: 34, left: 52 };
+    const W = plotWidth(this, 800);
+    const H = Math.max(220, Math.min(350, Math.round(W * 0.44)));
+    const m = { top: 14, right: 16, bottom: 40, left: 60 };
     const plotW = W - m.left - m.right;
     const plotH = H - m.top - m.bottom;
     const colW = plotW / COLS;
@@ -1312,8 +1457,8 @@ class BalconyPowerHistoryCard extends HTMLElement {
       role: "img",
     });
 
-    describeChart(el, t.chartDescription);
-    el.appendChild(this._weekAxes(X, Y, axis, unitKwh, m, plotW, plotH, days, t));
+    describeChart(el, forecast ? t.chartDescription : t.measuredChartDescription);
+    el.appendChild(this._weekAxes(Y, axis, unitKwh, m, plotW, plotH, days, t));
 
     // --- stacked day bars ------------------------------------------------
     const barW = Math.max(1, colW * 0.6);
@@ -1339,13 +1484,13 @@ class BalconyPowerHistoryCard extends HTMLElement {
     }
 
     // --- forecast: one dashed segment per day (issued past / live today) --
-    if (this._weekForecast) {
+    if (forecast) {
       // A horizontal dash at the day's forecast-total height, centred over its
       // column (same width as the bar). A day without an archived snapshot has
       // NO segment — an honest gap, mirroring the day view's missing note.
       const segHalf = colW * 0.3;
       for (let i = 0; i < COLS; i++) {
-        const v = this._weekForecast[i];
+        const v = forecast[i];
         if (typeof v !== "number") continue;
         const y = Y(v);
         const xc = X(i) + colW / 2;
@@ -1364,23 +1509,7 @@ class BalconyPowerHistoryCard extends HTMLElement {
       }
     }
 
-    // --- empty / loading note --------------------------------------------
-    if (this._loadState !== "ok") {
-      const note =
-        this._loadState === "loading" ? t.loading
-          : this._loadState === "error" ? this._statisticsError(t) : t.noStatsRange;
-      const text = svg("text", {
-        x: m.left + plotW / 2,
-        y: m.top + plotH / 2,
-        fill: "var(--secondary-text-color)",
-        "font-size": "13",
-        "text-anchor": "middle",
-      });
-      text.textContent = note;
-      el.appendChild(text);
-    }
-
-    // --- hover crosshair + floating readout panel (per day) --------------
+    // --- crosshair and chart readout (per day) --------------
     const crosshair = svg("g", { class: "crosshair" });
     el.appendChild(crosshair);
     const overlay = svg("rect", {
@@ -1402,182 +1531,47 @@ class BalconyPowerHistoryCard extends HTMLElement {
       days,
       modules: this._modules,
       bars: this._weekBars,
-      forecast: this._weekForecast,
+      partial: (id, index) => (this._weekCoverage?.[id]?.[index] || 0) < this._calendar().hours(days[index]).length,
+      forecast,
+      totalLabel: this._siteComparable === true ? t.total : t.capturedTotal,
+      readout: this._plotReadout,
       m,
       plotW,
       plotH,
       colW,
       W,
     };
-    const onMove = (ev) => this._hoverMove(ev, ctx);
-    const onLeave = () => this._hoverLeave(ctx);
-    overlay.addEventListener("mousemove", onMove);
-    overlay.addEventListener("mouseleave", onLeave);
-    overlay.addEventListener("touchstart", onMove, { passive: true });
-    overlay.addEventListener("touchmove", onMove, { passive: true });
+    inspectChart(el, overlay, ctx.cols, (event) => this._hoverMove(event, ctx),
+      (index) => this._drawHover(ctx, index), () => this._hoverLeave(ctx));
 
     return el;
   }
 
-  /** Week axis frame: y gridlines + Wh/kWh ticks, x weekday + date per day. */
-  _weekAxes(X, Y, axis, unitKwh, m, plotW, plotH, days, t) {
-    const g = svg("g", {});
-    const axisColor = "var(--secondary-text-color)";
-    const gridColor = "var(--divider-color, #e0e0e0)";
-
-    // Left + bottom frame.
-    g.appendChild(
-      svg("line", {
-        x1: m.left,
-        y1: m.top,
-        x2: m.left,
-        y2: m.top + plotH,
-        stroke: axisColor,
-        "stroke-width": "1",
-      }),
-    );
-    g.appendChild(
-      svg("line", {
-        x1: m.left,
-        y1: m.top + plotH,
-        x2: m.left + plotW,
-        y2: m.top + plotH,
-        stroke: axisColor,
-        "stroke-width": "1",
-      }),
-    );
-
-    // Y gridlines + labels.
-    for (const tick of axis.ticks) {
-      const y = Y(tick);
-      g.appendChild(
-        svg("line", {
-          x1: m.left,
-          y1: y,
-          x2: m.left + plotW,
-          y2: y,
-          stroke: gridColor,
-          "stroke-width": "1",
-        }),
-      );
-      const label = svg("text", {
-        x: m.left - 6,
-        y: y + 3,
-        fill: axisColor,
-        "font-size": "10",
-        "text-anchor": "end",
-      });
-      label.textContent = fmtTick(tick, unitKwh);
-      g.appendChild(label);
+  _weekAxes(Y, axis, unitKwh, m, plotW, plotH, days, t) {
+    const group = plotAxes(m, plotW, plotH, axis.ticks, Y, (tick) => fmtTick(tick, unitKwh));
+    const colW = plotW / days.length;
+    const bottom = m.top + plotH;
+    // On narrow layouts alternate date labels; the table still names every day.
+    for (let i = 0; i < days.length; i += colW >= 34 ? 1 : 2) {
+      const day = days[i];
+      const x = m.left + (i + 0.5) * colW;
+      axisLabel(group, x, bottom + 14, t.weekdays[this._calendar().weekday(day)]);
+      axisLabel(group, x, bottom + 30, this._calendar().shortDate(day));
     }
-
-    // X labels: short weekday over the "d.M." date, centred under each column.
-    const colW = plotW / 7;
-    for (let i = 0; i < 7; i++) {
-      const d = days[i];
-      const cx = m.left + i * colW + colW / 2;
-      const wd = svg("text", {
-        x: cx,
-        y: m.top + plotH + 14,
-        fill: axisColor,
-        "font-size": "10",
-        "text-anchor": "middle",
-      });
-      wd.textContent = (t.weekdays && t.weekdays[this._calendar().weekday(d)]) || "";
-      g.appendChild(wd);
-      const dt = svg("text", {
-        x: cx,
-        y: m.top + plotH + 25,
-        fill: axisColor,
-        "font-size": "9",
-        "text-anchor": "middle",
-      });
-      dt.textContent = this._calendar().shortDate(d);
-      g.appendChild(dt);
-    }
-
-    return g;
+    return group;
   }
 
-  /** Axis frame: y gridlines + Wh/kWh ticks, x hour ticks every 3 h. */
   _axes(X, Y, axis, unitKwh, m, plotW, plotH) {
-    const g = svg("g", {});
-    const axisColor = "var(--secondary-text-color)";
-    const gridColor = "var(--divider-color, #e0e0e0)";
-
-    // Left + bottom frame.
-    g.appendChild(
-      svg("line", {
-        x1: m.left,
-        y1: m.top,
-        x2: m.left,
-        y2: m.top + plotH,
-        stroke: axisColor,
-        "stroke-width": "1",
-      }),
-    );
-    g.appendChild(
-      svg("line", {
-        x1: m.left,
-        y1: m.top + plotH,
-        x2: m.left + plotW,
-        y2: m.top + plotH,
-        stroke: axisColor,
-        "stroke-width": "1",
-      }),
-    );
-
-    // Y gridlines + labels.
-    for (const tick of axis.ticks) {
-      const y = Y(tick);
-      g.appendChild(
-        svg("line", {
-          x1: m.left,
-          y1: y,
-          x2: m.left + plotW,
-          y2: y,
-          stroke: gridColor,
-          "stroke-width": "1",
-        }),
-      );
-      const label = svg("text", {
-        x: m.left - 6,
-        y: y + 3,
-        fill: axisColor,
-        "font-size": "10",
-        "text-anchor": "end",
-      });
-      label.textContent = fmtTick(tick, unitKwh);
-      g.appendChild(label);
-    }
-
-    // X ticks every three elapsed hours; DST days contain 23 or 25 bins.
-    for (let h = 0; h <= this._dayHours().length; h += 3) {
+    const group = plotAxes(m, plotW, plotH, axis.ticks, Y, (tick) => fmtTick(tick, unitKwh));
+    const hours = this._dayHours();
+    const step = plotW / hours.length * 3 >= 32 ? 3 : 6;
+    const bottom = m.top + plotH;
+    for (let h = 0; h <= hours.length; h += step) {
       const x = X(h);
-      if (h < this._dayHours().length) {
-        const label = svg("text", {
-          x: X(h + 0.5),
-          y: m.top + plotH + 14,
-          fill: axisColor,
-          "font-size": "10",
-          "text-anchor": "middle",
-        });
-        label.textContent = this._calendar().parts(this._dayHours()[h]).hour;
-        g.appendChild(label);
-      }
-      g.appendChild(
-        svg("line", {
-          x1: x,
-          y1: m.top + plotH,
-          x2: x,
-          y2: m.top + plotH + 4,
-          stroke: axisColor,
-          "stroke-width": "1",
-        }),
-      );
+      if (h < hours.length) axisLabel(group, X(h + 0.5), bottom + 14, this._calendar().parts(hours[h]).hour);
+      group.appendChild(svg("line", { x1: x, y1: bottom, x2: x, y2: bottom + 4, stroke: AXIS_COLOR }));
     }
-
-    return g;
+    return group;
   }
 
   // --- hover crosshair ----------------------------------------------------
@@ -1594,10 +1588,12 @@ class BalconyPowerHistoryCard extends HTMLElement {
     if (i < 0) i = 0;
     if (i > ctx.cols - 1) i = ctx.cols - 1;
     this._drawHover(ctx, i);
+    return i;
   }
 
   /** Pointer left the plot → drop the crosshair + panel. */
   _hoverLeave(ctx) {
+    if (ctx.readout) ctx.readout.textContent = ctx.t.chartInstructions;
     const g = ctx.crosshair;
     while (g.firstChild) g.removeChild(g.firstChild);
   }
@@ -1614,15 +1610,18 @@ class BalconyPowerHistoryCard extends HTMLElement {
     }
     let total = 0;
     let complete = true;
+    let partial = false;
     for (const mod of ctx.modules) {
       const v = ctx.bars[mod.id]?.[i] ?? null;
+      const incomplete = ctx.partial?.(mod.id, i) || false;
+      partial ||= incomplete;
       if (v == null) complete = false;
       else total += v;
       if (v == null || v > 0.5) {
-        rows.push({ kind: "mod", color: mod.color, name: mod.name, val: v });
+        rows.push({ kind: "mod", color: mod.color, name: mod.name, val: v, partial: incomplete });
       }
     }
-    rows.push({ kind: "total", name: ctx.t.total, val: complete ? total : null });
+    rows.push({ kind: "total", name: ctx.totalLabel || ctx.t.total, val: complete ? total : null, partial });
     // Day view: the hourly line value. Week view: the day's forecast total —
     // null on a gap day (no archived snapshot), rendered as "—".
     if (ctx.forecast) {
@@ -1631,7 +1630,7 @@ class BalconyPowerHistoryCard extends HTMLElement {
     return rows;
   }
 
-  /** (Re)build the crosshair column highlight + floating readout for column i. */
+  /** (Re)build the crosshair column highlight and readout for column i. */
   _drawHover(ctx, i) {
     const g = ctx.crosshair;
     while (g.firstChild) g.removeChild(g.firstChild);
@@ -1664,110 +1663,12 @@ class BalconyPowerHistoryCard extends HTMLElement {
       }),
     );
 
-    // (c) readout rows: title, per-module nonzero, total (bold), forecast.
-    const rows = this._readoutRows(ctx, i);
+    if (ctx.readout) {
+      ctx.readout.textContent = this._readoutRows(ctx, i).map((row) =>
+        row.kind === "title" ? row.text : `${row.name} ${Number.isFinite(row.val) ? fmtVal(row.val) + (row.partial ? " *" : "") : "—"}`
+      ).join(" · ");
+    }
 
-    // (d) panel geometry — anchored left/right of the crosshair, flip at midline
-    //     so it never clips the plot edge. Everything is derived from the readout
-    //     font `fs` so the box, rows and glyphs scale as one unit. The text is in
-    //     viewBox units (W=800) and so shrinks with the card width — at 11 it
-    //     rendered only ~7 px on a narrow card, dwarfed by the HTML title/legend;
-    //     `fs` lifts it to a legible size and the rest follows proportionally.
-    const fs = 16;
-    const rowH = Math.round(fs * 1.5);
-    const padX = Math.round(fs * 0.7);
-    const padY = Math.round(fs * 0.5);
-    const glyph = Math.round(fs * 0.85);
-    const nameX = padX + glyph + 6;
-    const base = Math.round(fs * 1.05);
-    const panelW = Math.round((176 * fs) / 11);
-    const panelH = padY * 2 + rows.length * rowH;
-    const rightSide = xc < ctx.W / 2;
-    let px = rightSide ? xc + 10 : xc - 10 - panelW;
-    const minX = m.left + 2;
-    const maxX = m.left + ctx.plotW - panelW - 2;
-    if (px < minX) px = minX;
-    if (px > maxX) px = maxX;
-    let py = m.top + 4;
-    const maxY = m.top + ctx.plotH - panelH - 2;
-    if (py > maxY) py = Math.max(m.top + 2, maxY);
-
-    g.appendChild(
-      svg("rect", {
-        x: px,
-        y: py,
-        width: panelW,
-        height: panelH,
-        rx: 8,
-        fill: "var(--card-background-color, #fff)",
-        stroke: "var(--divider-color, #e0e0e0)",
-        "stroke-width": "1",
-        opacity: "0.98",
-      }),
-    );
-
-    rows.forEach((row, i) => {
-      const cy = py + padY + i * rowH + base;
-      if (row.kind === "title") {
-        const tx = svg("text", {
-          x: px + padX,
-          y: cy,
-          fill: "var(--primary-text-color)",
-          "font-size": String(fs),
-          "font-weight": "700",
-        });
-        tx.textContent = row.text;
-        g.appendChild(tx);
-        return;
-      }
-      // Left glyph: colour swatch (module) / dashed tick (forecast).
-      if (row.kind === "mod") {
-        g.appendChild(
-          svg("rect", {
-            x: px + padX,
-            y: cy - glyph + 2,
-            width: glyph,
-            height: glyph,
-            rx: 2,
-            fill: row.color,
-          }),
-        );
-      } else if (row.kind === "forecast") {
-        const ty = cy - Math.round(glyph * 0.4);
-        g.appendChild(
-          svg("line", {
-            x1: px + padX,
-            y1: ty,
-            x2: px + padX + glyph,
-            y2: ty,
-            stroke: "var(--primary-text-color)",
-            "stroke-width": "2",
-            "stroke-dasharray": "3 2",
-            opacity: "0.7",
-          }),
-        );
-      }
-      const bold = row.kind === "total";
-      const name = svg("text", {
-        x: px + nameX,
-        y: cy,
-        fill: "var(--primary-text-color)",
-        "font-size": String(fs),
-        "font-weight": bold ? "700" : "400",
-      });
-      name.textContent = row.name;
-      g.appendChild(name);
-      const val = svg("text", {
-        x: px + panelW - padX,
-        y: cy,
-        fill: "var(--primary-text-color)",
-        "font-size": String(fs),
-        "font-weight": bold ? "700" : "400",
-        "text-anchor": "end",
-      });
-      val.textContent = typeof row.val === "number" ? fmtVal(row.val) : "—";
-      g.appendChild(val);
-    });
   }
 }
 

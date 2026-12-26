@@ -3,7 +3,7 @@
 Two halves:
 
   * PURE builder tests (``_dashboard.build_dashboard_config`` /
-    ``collect_entity_map``): card inventory vs. the shipped YAML, the bundled
+    ``collect_entity_map``): four-view card inventory, the bundled
     shade-profile card wired to the three real ids, missing-entity omission, and
     the entity-map prefix/disabled/foreign-entry filtering.
   * HANDLER tests driven against fake hass / lovelace / coordinator doubles
@@ -51,11 +51,15 @@ def _full_entity_map() -> dict[str, str]:
     return {key: f"sensor.real_{key}" for key in d.DASHBOARD_ENTITY_KEYS}
 
 
+def _cards(config: dict) -> list[dict]:
+    return [card for view in config["views"] for card in view["cards"]]
+
+
 def _card_types(config: dict) -> list[str]:
-    return [c["type"] for c in config["views"][0]["cards"]]
+    return [c["type"] for c in _cards(config)]
 
 
-def test_build_full_inventory_matches_shipped_yaml():
+def test_build_four_view_inventory():
     entity_map = _full_entity_map()
     config = d.build_dashboard_config(
         entity_map=entity_map,
@@ -65,20 +69,18 @@ def test_build_full_inventory_matches_shipped_yaml():
     # Marker present, carries the version.
     assert config[d.MANAGED_MARKER] == INTEGRATION_VERSION
     assert d.is_managed(config)
-    # One view mirroring the shipped YAML's single "Forecast" view.
     views = config["views"]
-    assert len(views) == 1
-    assert views[0]["path"] == "forecast"
-    # 9 cards: the shipped YAML's built-in-card inventory MINUS the redundant
-    # "Shade profile (per date & module)" entities card (its module/date/fraction
-    # controls are embedded in the bundled diagram card) — apexcharts markdown ->
-    # bundled shade card, and the measured-DC-power history-graph -> bundled
-    # power-history card (one card either way) — MINUS the per-module LTS
-    # statistics-graph (the bundled power-history card charts the same daily
-    # means of the same sensors, stacked and with the forecast overlay) — PLUS
-    # the Phase-4 "DC model & inverter calibration (diagnostic)" entities card.
-    cards = views[0]["cards"]
-    assert len(cards) == 9
+    assert [(view["path"], view["title"]) for view in views] == [
+        ("forecast", "Today"), ("history", "History"), ("modules", "Modules"),
+        ("diagnostics", "Diagnostics"),
+    ]
+    assert [card.get("title") for card in views[0]["cards"]][:2] == [
+        "AC power and energy", "Expected end-of-day energy (AC)",
+    ]
+    assert any(card["type"] == "custom:balcony-power-history-card" for card in views[1]["cards"])
+    assert any(card["type"] == "custom:balcony-shade-profile-card" for card in views[2]["cards"])
+    assert any(card["title"] == "Last forecast evaluation (DC)" for card in views[3]["cards"])
+    cards = _cards(config)
     types = _card_types(config)
     for required in ("markdown", "entities", "history-graph"):
         assert required in types
@@ -214,12 +216,12 @@ def test_build_omits_missing_entities():
     assert types.count("history-graph") == 1  # forecast graph only; drift + measured gone
     # The one static markdown card (the shademap how-to) remains.
     markdowns = [
-        c for c in config["views"][0]["cards"] if c["type"] == "markdown"
+        c for c in _cards(config) if c.get("title", "").startswith("Shademap")
     ]
     assert len(markdowns) == 1
     # Scoreboard survived with its two engine rows.
     scoreboard = next(
-        c for c in config["views"][0]["cards"] if c.get("title") == "Skill scoreboard"
+        c for c in _cards(config) if c.get("title") == "Skill scoreboard"
     )
     names = [r.get("name") for r in scoreboard["entities"]]
     assert names == ["Forecast daily-kWh MAE", "Forecast hourly MAE"]
@@ -239,7 +241,7 @@ def test_build_measured_cards_use_measured_entities():
         measured_entities=[("M1", "sensor.a"), ("M2", "sensor.b"), ("M3", "sensor.c")],
         version="0.0.0",
     )
-    cards = config["views"][0]["cards"]
+    cards = _cards(config)
     # With the measured-total sensor present, the per-module view is the bundled
     # power-history card (it reads its own module list + hourly LTS), not a
     # per-module history-graph.
@@ -255,32 +257,23 @@ def test_build_measured_cards_use_measured_entities():
     assert not any(c["type"] == "statistics-graph" for c in cards)
 
 
-def test_build_measured_power_falls_back_to_history_graph():
-    """No measured-total sensor in the map (registered-but-disabled) but the site
-    still has actual_entity planes -> keep the OLD per-module history-graph so a
-    partial install still renders a measured view."""
+def test_missing_total_sensor_does_not_publish_private_module_bindings():
+    """Generated configs are shared, even when individual meters are restricted."""
     entity_map = _full_entity_map()
     entity_map.pop("measured_dc_power_total")
     config = d.build_dashboard_config(
         entity_map=entity_map,
-        measured_entities=[("M1", "sensor.a"), ("M2", "sensor.b")],
+        measured_entities=[("Private east module", "sensor.private_east"), ("Private west module", "sensor.private_west")],
         version="0.0.0",
     )
-    cards = config["views"][0]["cards"]
-    # The bundled power-history card is gated on the measured-total id: absent.
-    assert not any(
-        c["type"] == "custom:balcony-power-history-card" for c in cards
-    )
-    # The fallback per-module history-graph carries plane-name labels.
-    hist = next(
-        c for c in cards if c.get("title", "").startswith("Measured DC power")
-    )
-    assert [(r["entity"], r["name"]) for r in hist["entities"]] == [
-        ("sensor.a", "M1"),
-        ("sensor.b", "M2"),
-    ]
-    # Still no LTS statistics-graph on the fallback path either.
-    assert not any(c["type"] == "statistics-graph" for c in cards)
+    serialized = json.dumps(config)
+    assert "private_east" not in serialized
+    assert "private_west" not in serialized
+    assert "Private east module" not in serialized
+    assert "Private west module" not in serialized
+    history = next(view["cards"] for view in config["views"] if view["path"] == "history")
+    assert not any(c["type"] == "custom:balcony-power-history-card" for c in history)
+    assert any(c.get("content") == "Module history requires an available DC total sensor." for c in history)
 
 
 def test_forecast_card_survives_without_measured_row():
@@ -295,7 +288,7 @@ def test_forecast_card_survives_without_measured_row():
     )
     card = next(
         c
-        for c in config["views"][0]["cards"]
+        for c in _cards(config)
         if c.get("title") == "Forecast (AC power)"
     )
     assert [(r["entity"], r["name"]) for r in card["entities"]] == [
@@ -314,7 +307,7 @@ def test_forecast_card_dc_fallback_without_ac_meter():
     )
     card = next(
         c
-        for c in config["views"][0]["cards"]
+        for c in _cards(config)
         if c.get("title") == "Forecast vs. measured (DC power)"
     )
     assert [(r["entity"], r["name"]) for r in card["entities"]] == [
@@ -330,7 +323,7 @@ def test_forecast_card_without_dc_forecast_does_not_mix_bases():
     config = d.build_dashboard_config(
         entity_map=entity_map, measured_entities=[], version="0.0.0",
     )
-    card = next(c for c in config["views"][0]["cards"] if c.get("title") == "Forecast (AC power)")
+    card = next(c for c in _cards(config) if c.get("title") == "Forecast (AC power)")
     assert card["entities"] == [{"entity": "sensor.real_power_production_now", "name": "Forecast"}]
 
 
@@ -345,7 +338,7 @@ def test_dc_diagnostics_card_gated_on_dc_sensors():
     )
     assert any(
         c.get("title") == "DC model & inverter calibration (diagnostic)"
-        for c in full["views"][0]["cards"]
+        for c in _cards(full)
     )
     # Drop both DC diagnostic sensors -> the whole card is omitted.
     entity_map = _full_entity_map()
@@ -358,7 +351,7 @@ def test_dc_diagnostics_card_gated_on_dc_sensors():
     )
     assert not any(
         c.get("title") == "DC model & inverter calibration (diagnostic)"
-        for c in gone["views"][0]["cards"]
+        for c in _cards(gone)
     )
 
 
@@ -374,7 +367,7 @@ def test_forecast_card_omitted_without_forecast_entities():
     )
     assert not any(
         str(c.get("title", "")).startswith(("Forecast vs. measured", "Forecast (AC power)"))
-        for c in config["views"][0]["cards"]
+        for c in _cards(config)
     )
 
 
@@ -468,7 +461,8 @@ class _FakeLovelace:
 
 
 class _FakeHass:
-    def __init__(self, store, lovelace):
+    def __init__(self, store, lovelace, language="en"):
+        self.config = type("Config", (), {"language": language})()
         self.data = {DOMAIN: store}
         if lovelace is not None:
             self.data[LOVELACE_DATA] = lovelace
@@ -573,7 +567,7 @@ async def test_marker_bearing_refreshed_without_overwrite(monkeypatch):
     # Idempotent refresh: overwritten freely, marker re-stamped with our version.
     assert dash.saved is not None
     assert dash.saved[d.MANAGED_MARKER] == INTEGRATION_VERSION
-    assert resp["result"]["views"] == 1
+    assert resp["result"]["views"] == 4
 
 
 async def test_empty_dashboard_saved_with_counts(monkeypatch):
@@ -590,17 +584,13 @@ async def test_empty_dashboard_saved_with_counts(monkeypatch):
     assert dash.saved is not None
     result = resp["result"]
     assert result["dashboard"] == "balcony-solar"
-    assert result["views"] == 1
+    assert result["views"] == 4
     assert result["cards"] > 0
     assert result["missing_entities"] == []  # all keys registered
-    cards = dash.saved["views"][0]["cards"]
+    cards = _cards(dash.saved)
     all_ids = _all_entity_ids(cards)
-    # The per-plane ids are NOT enumerated anywhere on this path (0.20.6): the
-    # bundled power-history card resolves its module list at runtime from the
-    # measured-total sensor's `sources`, and the LTS statistics-graph that used
-    # to list them is no longer generated. They are still spelled out on the
-    # history-graph fallback path — see
-    # test_build_measured_power_falls_back_to_history_graph.
+    # Shared Lovelace configuration does not carry individual meter IDs.
+    # The bundled history card resolves its sources for the current reader.
     assert "sensor.inv_1" not in all_ids and "sensor.inv_2" not in all_ids
     power_hist = next(
         c for c in cards if c["type"] == "custom:balcony-power-history-card"
@@ -667,9 +657,105 @@ async def test_generated_cards_bind_services_to_selected_entry(monkeypatch):
     await svc._handle_install_dashboard(
         hass, _Call({"dashboard": "balcony-solar", "entry_id": "e2"})
     )
-    cards = [c for c in dash.saved["views"][0]["cards"]
+    cards = [c for c in _cards(dash.saved)
              if c["type"].startswith("custom:balcony-")]
-    assert len(cards) == 2
+    assert len(cards) == 6
     assert all(c.get("entry_id") == "e2" for c in cards)
     for card in cards:
-        assert not set(card) & {"total_sensor", "forecast_sensor", "sensor", "module_select", "date_entity"}
+        assert not set(card) & {
+            "total_sensor", "forecast_sensor", "sensor", "module_select", "date_entity",
+            "projection_sensor", "score_sensor", "dc_sensor", "ac_sensor",
+        }
+
+
+@pytest.mark.parametrize(("mask", "expected"), [
+    (0b0000, None), (0b0001, "solo_ac"), (0b0010, None), (0b0011, "pair_ac"),
+    (0b0100, "solo_dc"), (0b0101, "solo_ac"), (0b0110, "solo_dc"), (0b0111, "pair_ac"),
+    (0b1000, None), (0b1001, "solo_ac"), (0b1010, None), (0b1011, "pair_ac"),
+    (0b1100, "pair_dc"), (0b1101, "pair_dc"), (0b1110, "pair_dc"), (0b1111, "pair_ac"),
+])
+def test_forecast_history_all_registry_combinations(mask, expected):
+    keys = (
+        "power_production_now", "measured_ac_power",
+        "power_production_now_dc", "measured_dc_power_total",
+    )
+    entity_map = {key: f"sensor.key_{key}" for i, key in enumerate(keys) if mask & (1 << i)}
+    config = d.build_dashboard_config(entity_map=entity_map, measured_entities=[], version="1")
+    graphs = [c for c in _cards(config) if c["type"] == "history-graph"]
+    if expected is None:
+        assert graphs == []
+        return
+    title, indices = {
+        "solo_ac": ("Forecast (AC power)", (0,)),
+        "solo_dc": ("Forecast (DC power)", (2,)),
+        "pair_ac": ("Forecast vs. measured (AC power)", (0, 1)),
+        "pair_dc": ("Forecast vs. measured (DC power)", (2, 3)),
+    }[expected]
+    assert len(graphs) == 1
+    assert graphs[0]["title"] == title
+    assert [row["entity"] for row in graphs[0]["entities"]] == [f"sensor.key_{keys[i]}" for i in indices]
+
+
+def test_partial_dc_measurement_is_not_compared_with_full_site_forecast():
+    config = d.build_dashboard_config(
+        entity_map={"power_production_now_dc": "sensor.forecast",
+                    "measured_dc_power_total": "sensor.partial_measurement"},
+        measured_entities=[("East", "sensor.east")], version="1", dc_full_site=False,
+    )
+    graph, = (c for c in _cards(config) if c["type"] == "history-graph")
+    assert graph["title"] == "Forecast (DC power)"
+    assert graph["entities"] == [{"entity": "sensor.forecast", "name": "Forecast"}]
+
+
+@pytest.mark.parametrize(("language", "expected"), [
+    ("de-DE", ("Heute", "Verlauf", "Module", "Diagnose")),
+    ("fr", ("Today", "History", "Modules", "Diagnostics")),
+])
+def test_localized_views_keep_user_module_bindings_private(language, expected):
+    config = d.build_dashboard_config(
+        entity_map={"power_production_now_dc": "sensor.forecast"},
+        measured_entities=[("Measured", "sensor.east")], version="1", language=language,
+    )
+    assert tuple(view["title"] for view in config["views"]) == expected
+    assert "sensor.east" not in json.dumps(config)
+    fallback = ("Der Modulverlauf setzt einen verfügbaren DC-Summensensor voraus."
+                if language == "de-DE" else "Module history requires an available DC total sensor.")
+    assert any(card.get("content") == fallback for card in _cards(config))
+
+
+async def test_install_uses_home_assistant_language_and_existing_dashboard_selection(monkeypatch):
+    empty = _FakeDash(load_missing=True)
+    customized = _FakeDash(existing={
+        d.MANAGED_MARKER: "0.6.0",
+        "views": [{"cards": [{"type": "markdown", "content": "Meine Änderungen"}]}],
+    })
+    hass = _FakeHass({"e1": _FakeCoordinator()}, lovelace=_FakeLovelace({
+        "balcony-solar": empty, "mein-dashboard": customized,
+    }), language="de")
+    _patch_registry(monkeypatch, _registry_for_all_keys())
+    await svc._handle_install_dashboard(hass, _Call({"dashboard": "balcony-solar"}))
+    assert tuple(v["title"] for v in empty.saved["views"]) == ("Heute", "Verlauf", "Module", "Diagnose")
+    assert customized.saved is None
+
+
+def test_generated_live_summaries_do_not_use_server_side_templates():
+    config = d.build_dashboard_config(
+        entity_map=_full_entity_map(), measured_entities=[], version="1", language="de",
+    )
+    cards = _cards(config)
+    for card in cards:
+        if card["type"] == "markdown":
+            assert not any(delimiter in card["content"] for delimiter in ("{{", "{%", "{#"))
+    summaries = [card for card in cards if card["type"] == "custom:balcony-forecast-summary-card"]
+    assert summaries == [
+        {"type": "custom:balcony-forecast-summary-card", "display": "projection",
+         "title": "Erwarteter Tagesertrag (AC)", "projection_sensor": "sensor.real_day_projection_ac"},
+        {"type": "custom:balcony-forecast-summary-card", "display": "health",
+         "title": "Verfügbarkeit der Messungen", "dc_sensor": "sensor.real_measured_dc_power_total",
+         "ac_sensor": "sensor.real_measured_ac_power"},
+        {"type": "custom:balcony-forecast-summary-card", "display": "health",
+         "title": "Verfügbarkeit der Messungen", "dc_sensor": "sensor.real_measured_dc_power_total",
+         "ac_sensor": "sensor.real_measured_ac_power"},
+        {"type": "custom:balcony-forecast-summary-card", "display": "score",
+         "title": "Letzte Prognosebewertung (DC)", "score_sensor": "sensor.real_daily_kwh_mae"},
+    ]

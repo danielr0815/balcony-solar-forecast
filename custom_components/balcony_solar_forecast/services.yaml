@@ -28,11 +28,12 @@ get_forecast:
 import_bootstrap:
   name: Import learner bootstrap
   description: >-
-    Ingest a bootstrap JSON produced offline by scripts/backfill.py to pre-seed
-    the day-ahead bias and shademap learner states before the first live
-    season. The payload is validated and clamped; an unknown schema version is
-    rejected and backfilled shademap bins are capped so live data overrides
-    them quickly.
+    For Home Assistant administrators. Enable the dry run to see the target,
+    available dates, and before and after counts for each learner. Applying the
+    import saves a rollback point and replaces each eligible learner in full.
+    Suitable analysis weather can replace the shademap. Bias and quantiles keep
+    their current values unless eligible for replacement. An omitted quantile
+    section preserves the existing quantiles.
   fields:
     entry_id:
       name: Config entry
@@ -49,7 +50,7 @@ import_bootstrap:
         The bootstrap object inline, either as a JSON object or a JSON string.
         Provide this OR "path", not both.
       required: false
-      example: '{"schema_version": 1, "bias_state": {}, "shademap_state": {}}'
+      example: '{"schema_version": 1, "bias_state": {"cells": {}}, "shademap_state": {"channels": {}}}'
       selector:
         object:
     path:
@@ -63,18 +64,33 @@ import_bootstrap:
       selector:
         text:
 
+    dry_run:
+      name: Preview import
+      description: Validate and show planned replacements without changing the learners.
+      required: false
+      default: false
+      selector:
+        boolean:
+    allow_unverified_training:
+      name: Allow unverified training
+      description: >-
+        Allow a legacy file with unknown provenance to replace day-ahead bias
+        and any included quantiles. Known weather analysis can replace only
+        the shademap.
+      required: false
+      default: false
+      selector:
+        boolean:
+
 run_bootstrap:
   name: Re-bootstrap learners (in-process)
   description: >-
-    Rebuild the day-ahead bias, shademap and quantile learner states from your
-    measured history WITHOUT the offline backfill script — in-process, with no
-    token and using this install's live config. Fetches Open-Meteo Previous-Runs
-    weather and reads the recorder's long-term statistics for the planes'
-    measured entities, then reconstructs the bootstrap. Safe by default: dry_run
-    is ON, so the first call only reports a summary; run again with dry_run off
-    to actually import (a rollback snapshot is taken, exactly like
-    import_bootstrap). Runs for a few minutes; a second concurrent call is
-    rejected.
+    For Home Assistant administrators. Reconstruct the learners from Open-Meteo
+    weather and recorded measurements using the current site configuration. The
+    default dry run shows the target, available dates, and which states would be
+    replaced or preserved, with counts before and after the planned import.
+    Turning it off imports eligible learner states and saves a rollback point.
+    Suitable analysis weather can train the shademap only.
   fields:
     entry_id:
       name: Config entry
@@ -119,10 +135,8 @@ run_bootstrap:
 rollback_learners:
   name: Roll back learner state
   description: >-
-    Restore the day-ahead bias and shademap learner states from the nightly
-    rollback ring (SPEC §9.8). Restores state only — the per-layer enable
-    switches and any drift auto-disable stay untouched; re-enable a layer in
-    the integration options afterwards if needed.
+    For Home Assistant administrators. Restore day-ahead bias, shademap,
+    quantiles and their bootstrap provenance from the rollback ring (SPEC §9.8).
   fields:
     entry_id:
       name: Config entry
@@ -148,12 +162,9 @@ rollback_learners:
 reset_day_ahead_bias:
   name: Reset day-ahead bias
   description: >-
-    Clear the learned day-ahead bias cells so the forecast returns to pure
-    physics + shademap immediately, then re-learns each (cloud class x day part)
-    cell from scratch over the following nights. Use when a mis-trained cell is
-    distorting the served curve (e.g. after the solar day-part binning change).
-    Does not touch the shademap, the per-layer enable switches or the rollback
-    ring. Returns the number of cells cleared.
+    For Home Assistant administrators. Clear the learned day-ahead bias cells.
+    The forecast immediately uses physics and the shademap while the cells learn
+    again over the following nights. Returns the number of cells cleared.
   fields:
     entry_id:
       name: Config entry

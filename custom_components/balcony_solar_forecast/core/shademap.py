@@ -24,7 +24,8 @@ SHADEMAP_MIN_BEAM_SHARE of Wp.
 The learned map REPLACES the static horizon transmittance of the bin; clamp
 [SHADEMAP_TAU_MIN, SHADEMAP_TAU_MAX] (full occlusion representable — building
 wall). Cold start: bins inherit the static horizon prior, blended via
-shrinkage w = n / (n + SHADEMAP_SHRINKAGE_K) — no hard min-sample switch.
+shrinkage w = n / (n + SHADEMAP_SHRINKAGE_K). An opaque prior requires
+repeated independent days of direct evidence for that plane.
 Applied to beam + circumsolar only.
 
 Frozen public contract (7 implementers depend on these exact signatures):
@@ -62,8 +63,11 @@ from ..const import (
     SHADEMAP_KC_LO_HIGH_SUN,
     SHADEMAP_KC_LO_LOW_SUN,
     SHADEMAP_KC_PIVOT_ELEV_DEG,
+    SHADEMAP_MEASURED_CLEAR_MIN_FRAC,
     SHADEMAP_MIN_BEAM_SHARE,
     SHADEMAP_NEIGHBOUR_STABILITY,
+    SHADEMAP_OPAQUE_MIN_EVIDENCE_DAYS,
+    SHADEMAP_OPAQUE_MIN_OBSERVED_TAU,
     SHADEMAP_SHRINKAGE_K,
     SHADEMAP_TAU_MAX,
     SHADEMAP_TAU_MIN,
@@ -361,6 +365,61 @@ def beam_referenced_t(
 # ---------------------------------------------------------------------------
 
 
+def day_energy_supports_geometry(modeled_dc_wh: float, measured_dc_wh: float) -> bool:
+    """Day-level gate. A dark model needs positive independent meter evidence."""
+    return measured_dc_wh > 0.0 and measured_dc_wh >= (
+        SHADEMAP_MEASURED_CLEAR_MIN_FRAC * modeled_dc_wh
+    )
+
+
+def geometry_transmittance(
+    *,
+    measured: float, diffuse: float, beam: float, static_prior: float,
+    kc: float, sun_el: float, beam_share: float,
+    stability_ratio: float | None, neighbour_ratio: float | None,
+) -> float | None:
+    """Apply the shared live/Bootstrap gate to one observed hourly DC sample."""
+    if not is_quasi_clear(
+        kc=kc, sun_el=sun_el, beam_share=beam_share,
+        stability_ratio=stability_ratio, neighbour_ratio=neighbour_ratio,
+    ):
+        return None
+    if static_prior == 0.0 and (
+        beam <= 0.0 or not math.isfinite(measured) or measured < 0.0
+        or measured > diffuse + SHADEMAP_TAU_MAX * beam
+    ):
+        # An opaquely screened bin must never open on a clipped, physically
+        # impossible reading, even if ordinary tau clamping would accept it.
+        return None
+    return beam_referenced_t(measured, diffuse, beam)
+
+
+def update_bin_sample(
+    old: ShademapBin | None, measured_t: float, *, opaque_day: str | None = None,
+) -> ShademapBin:
+    """Update an EMA cell and record at most one opaque-bin sample per UTC day."""
+    sample = _clamp_tau(measured_t)
+    if old is None:
+        old = ShademapBin(tau=sample)
+    evidence = old.opaque_evidence
+    if opaque_day is not None:
+        if sample < SHADEMAP_OPAQUE_MIN_OBSERVED_TAU:
+            # At the diffuse floor, the static wall is consistent with the data.
+            return ShademapBin(tau=0.0, n=old.n + 1)
+        if opaque_day in evidence:
+            return old
+        # Drop unverified credit when beginning to challenge the opaque prior.
+        if not evidence:
+            old = ShademapBin(tau=sample)
+        evidence = tuple(sorted((*evidence, opaque_day))[-SHADEMAP_OPAQUE_MIN_EVIDENCE_DAYS:])
+    a = max(SHADEMAP_EMA_ALPHA, 1.0 / (old.n + 1))
+    return ShademapBin(_clamp_tau((1.0 - a) * old.tau + a * sample), old.n + 1, evidence)
+
+
+def _opaque_bin_open(cell: ShademapBin | None) -> bool:
+    return cell is not None and len(cell.opaque_evidence) >= SHADEMAP_OPAQUE_MIN_EVIDENCE_DAYS
+
+
 def update_bin(
     state: ShademapState,
     *,
@@ -369,6 +428,7 @@ def update_bin(
     sun_el: float,
     doy: int,
     measured_t: float,
+    opaque_day: str | None = None,
 ) -> ShademapState:
     """EMA-update one channel's bin with a measured beam-referenced T.
 
@@ -391,25 +451,12 @@ def update_bin(
     ``n`` at BOOTSTRAP_MAX_BIN_N via :func:`ingest_bootstrap_shademap`; live
     updates here are uncapped.
     """
-    sample = _clamp_tau(measured_t)
     key = shademap_bin_key(sun_az, sun_el, doy)
-
-    # Shallow-copy the nested dicts so the input state stays untouched.
-    channels: dict[str, dict[str, ShademapBin]] = {
-        ch: dict(bins) for ch, bins in state.channels.items()
-    }
-    bins = channels.setdefault(channel, {})
-    old = bins.get(key)
-    if old is None:
-        new_tau = sample
-        new_n = 1
-    else:
-        # Adaptive warm-up alpha: 1/(n_old+1) while it exceeds the fixed EMA
-        # alpha (young bins -> exact arithmetic mean), then the fixed alpha.
-        a = max(SHADEMAP_EMA_ALPHA, 1.0 / (old.n + 1))
-        new_tau = _clamp_tau((1.0 - a) * old.tau + a * sample)
-        new_n = old.n + 1
-    bins[key] = ShademapBin(tau=new_tau, n=new_n)
+    old = state.channels.get(channel, {}).get(key)
+    updated = update_bin_sample(old, measured_t, opaque_day=opaque_day)
+    if updated is old:
+        return state
+    channels = {**state.channels, channel: {**state.channels.get(channel, {}), key: updated}}
 
     return ShademapState(channels=channels, version=state.version)
 
@@ -458,7 +505,7 @@ def effective_tau(
         return prior
     key = shademap_bin_key(sun_az, sun_el, doy)
     binv = bins.get(key)
-    if binv is None or binv.n <= 0:
+    if binv is None or binv.n <= 0 or (prior == 0.0 and not _opaque_bin_open(binv)):
         return prior
     w = _shrinkage_weight(binv.n)
     if w <= 0.0:
@@ -507,6 +554,7 @@ def effective_tau_pooled(
     sun_el: float,
     doy: int,
     static_prior: float,
+    channel: str | None = None,
 ) -> float:
     """READ-TIME pooled transmittance over several channels/one bin (SPEC §9.1).
 
@@ -533,6 +581,15 @@ def effective_tau_pooled(
     """
     prior = _clamp_tau(static_prior)
     key = shademap_bin_key(sun_az, sun_el, doy)
+    if prior == 0.0:
+        owner = channel or (channels[0] if len(channels) == 1 else None)
+        if owner is None:
+            return prior
+        # A sibling's geometry cannot establish a gap in this plane's wall.
+        cell = state.channels.get(owner, {}).get(key)
+        if not _opaque_bin_open(cell):
+            return prior
+        channels = (owner,)
     contributions = _pool_contributions(state, key, channels)
     if not contributions:
         return prior
@@ -658,7 +715,7 @@ def ingest_bootstrap_shademap(raw: object, *, max_bin_n: int) -> ShademapState:
     for channel, bins in base.channels.items():
         capped_bins: dict[str, ShademapBin] = {}
         for bin_key, binv in bins.items():
-            capped_bins[bin_key] = ShademapBin(tau=binv.tau, n=min(binv.n, cap))
+            capped_bins[bin_key] = ShademapBin(tau=binv.tau, n=min(binv.n, cap), opaque_evidence=binv.opaque_evidence[:cap])
         channels[channel] = capped_bins
     return ShademapState(channels=channels, version=base.version)
 

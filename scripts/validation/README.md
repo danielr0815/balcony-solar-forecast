@@ -236,6 +236,56 @@ uv run --no-sync python -m scripts.validation.capture_lead_time plan.json captur
 uv run --no-sync python scripts/validation/replay_benchmark.py replay/manifest.json --output replay-report.json
 ```
 
+### Comparable evidence and deployment changes
+
+Use the decision contract in [SPEC §21](../../docs/SPEC.md).
+Use `test_comparison_evidence` to review common complete days. The split,
+stratum and lead-time tables describe partial data too. Record the signed
+bias, WAPE, MAE, available versus planned targets, interval width and empirical
+coverage for each basis. The test period starts after selection. A positive
+screen requires at least 30 complete local days, at least 5% lower MAE, a
+positive lower 95% bound for the gain and no lost baseline targets.
+Review weather regimes, operating limits, seasonal gaps and module groups
+before any manual decision.
+
+For generic input, `planned_targets` declares non-overlapping intervals as
+a list of objects with `target_start` and `target_end`. Each target may declare the planned
+`issue_periods` explicitly. If used, supply a non-empty list on every
+target, choosing from `earlier`, `previous_evening`, `early_morning` and
+`intraday`. Otherwise every phase observed for a planned target applies
+to the entire study, including days when no such issue arrived. Late
+forecasts remain in the denominator as missed issues. Without a declaration the whole
+local calendar day is required. Prospective captures instead carry
+`missing_forecast_captures` for the frozen plan across all three phases.
+Keep the two plan formats separate. An invalid weather interval cannot
+become a valid pair just because the physical replay uses a numeric
+placeholder internally.
+
+The opt-in capture response exposes `forecast_series` from the published
+calculation. It contains `integration_version`, `model_contract`,
+`config_sha256` and `status`. Each capture also records calculation,
+publication and collection times. The series configuration includes unrounded site geometry, site time zone,
+learning options, active layer policy and band switches. Evolving learner
+samples do not start a new series. The binding hash treats HA meter IDs
+case-insensitively. A capture without a complete series identity cannot
+enter this export. Keep such older files separately for descriptive review.
+One series produces the usual `manifest.json`. With multiple series the
+command returns `series.json`. Run the same offline benchmark on **each**
+relative manifest listed there. All series keep the original planned axis,
+including targets covered only by another configuration.
+
+For the M4/M8 wall, use
+`scripts.validation.shade_phases.compare_shade_phases(bundle)`.
+Provide the usual DC benchmark header and a `panels` object keyed by
+`M4` and `M8`. Each module supplies its own `records` and `planned_targets`.
+Every planned interval has a pre-issue `declared_at` and an independent
+`shade_phase` of `clear`, `onset`, `transition` or `blocked`.
+Use the frozen timetable and matching measurement resolution. Do not
+subdivide an hourly total to infer a shorter transition. Missing phases
+are reported as null. The synthetic example in
+`tests/test_shade_phases.py` has different transition times for both panels.
+This diagnostic does not change the passive model.
+
 The tool records HA's calculation/publication timestamps and the client receipt
 time. Both publication and receipt must precede the target and fall within its
 phase. Synchronize the HA and capture-host clocks. The bundle hashes identify the

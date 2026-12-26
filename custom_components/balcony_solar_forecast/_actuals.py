@@ -18,10 +18,11 @@ from __future__ import annotations
 import logging
 import math
 from datetime import UTC, date, datetime, timedelta, tzinfo
-from typing import NamedTuple
+from typing import Literal, NamedTuple
 
 from homeassistant.util import dt as dt_util
 
+from ._meter_bindings import conflicting_meters, dc_bindings, meter_id
 from .const import (
     CHANNEL_PLAUSIBILITY_MAX_WP_FRAC,
     DAY_ACTUALS_MIN_DAYLIGHT_COVERAGE,
@@ -42,8 +43,19 @@ from .core.measurement_quality import (
 _LOGGER = logging.getLogger(__name__)
 
 
-def power_statistics(hass, start: datetime, end: datetime, entities: set[str]) -> dict:
-    """Read verified power statistics in watts from the Recorder executor."""
+def power_statistics(
+    hass, start: datetime, end: datetime, entities: set[str],
+    *, period: Literal["5minute", "hour"] = "5minute",
+    fields: set[Literal["min", "mean", "max"]] | None = None,
+    signed: bool = True,
+    retain_invalid: bool = False,
+    rejected_out: dict[str, str] | None = None,
+) -> dict:
+    """Read arithmetic mean power in watts on the Recorder executor.
+
+    With retain_invalid, damaged values remain NaN for the whole-day quality
+    gate. A missing value remains absent evidence.
+    """
     from homeassistant.components.recorder.models import StatisticMeanType
     from homeassistant.components.recorder.statistics import (
         get_metadata,
@@ -51,24 +63,47 @@ def power_statistics(hass, start: datetime, end: datetime, entities: set[str]) -
     )
     from homeassistant.util.unit_conversion import PowerConverter
 
+    entities = {entity for value in entities if (entity := meter_id(value))}
     if not entities:
         return {}
-    # Recorder rejects combining a statistic-type filter with explicit IDs.
+    # Recorder converts units only when the statistic matches the requested
+    # converter. Passing {"power": "W"} is no proof of the original dimension.
     metadata = get_metadata(hass, statistic_ids=entities)
-    # Recorder's requested unit only affects a matching converter. Other
-    # series (e.g. temperature) otherwise come back in their original unit.
-    power_ids = {
-        entity for entity, (_, meta) in metadata.items()
-        if entity in entities
-        and meta.get("mean_type") == StatisticMeanType.ARITHMETIC
-        and meta.get("unit_class") in (None, PowerConverter.UNIT_CLASS)
-        and meta.get("unit_of_measurement") in PowerConverter.VALID_UNITS
-    }
+    power_ids = set()
+    for entity in sorted(entities):
+        entry = metadata.get(entity)
+        if entry is None:
+            reason = "missing_statistics_metadata"
+        elif entry[1].get("mean_type") != StatisticMeanType.ARITHMETIC:
+            reason = "not_arithmetic_mean"
+        elif (entry[1].get("unit_class") not in (None, PowerConverter.UNIT_CLASS)
+              or entry[1].get("unit_of_measurement") not in PowerConverter.VALID_UNITS):
+            reason = "not_power"
+        else:
+            power_ids.add(entity)
+            continue
+        if rejected_out is not None:
+            rejected_out[entity] = reason
+        _LOGGER.debug("Excluded Recorder power statistic %s: %s", entity, reason)
     if not power_ids:
         return {}
-    return statistics_during_period(
-        hass, start, end, power_ids, "5minute", {"power": "W"}, {"min", "mean", "max"},
-    )
+    fields = fields if fields is not None else {"min", "mean", "max"}
+    stats = statistics_during_period(hass, start, end, power_ids, period, {"power": "W"}, fields)
+    def convert(value: object) -> float | None:
+        watts = power_watts(value, signed=signed)
+        return math.nan if retain_invalid and value is not None and watts is None else watts
+
+    # Keep timestamps of unusable rows so duplicate bins stay ambiguous even
+    # when only one of the duplicate values was usable.
+    return {
+        entity: [
+            {"start": row.get("start"), **{
+                field: convert(row.get(field)) for field in fields
+            }}
+            for row in stats[entity]
+        ]
+        for entity in power_ids if entity in stats
+    }
 
 
 async def async_read_actuals(
@@ -97,12 +132,8 @@ async def async_read_actuals(
     coord._last_actuals_local_edges_complete = False
     coord._last_actuals_first_edge_production = None
     coord._last_actuals_shademap_clip_hours = {}
-    entity_by_module = {
-        p.name: p.actual_entity
-        for p in coord._site.planes
-        if p.actual_entity
-    }
-    if not entity_by_module:
+    entity_by_module = dc_bindings(coord._site)
+    if not entity_by_module or conflicting_meters(coord._site):
         return {}, {}
 
     start = dt_util.start_of_local_day(
@@ -120,23 +151,15 @@ async def async_read_actuals(
         dict[str, float], dict[str, dict[str, float]], dict[str, object] | None,
         bool, str | None, dict[str, list[str]],
     ]:
-        from homeassistant.components.recorder.statistics import (
-            statistics_during_period,
-        )
-
         stat_ids = set(entity_by_module.values())
         utc_start = dt_util.as_utc(start)
         first_bucket = utc_start.replace(
             minute=utc_start.minute - utc_start.minute % 5, second=0, microsecond=0,
         )
-        stats = statistics_during_period(
-            coord.hass,
-            first_bucket,
-            _next_utc_hour_boundary(end),
-            stat_ids,
-            "5minute",
-            {"power": "W"},
-            {"min", "mean", "max"},
+        rejections: dict[str, str] = {}
+        stats = power_statistics(
+            coord.hass, first_bucket, _next_utc_hour_boundary(end), stat_ids,
+            signed=False, rejected_out=rejections,
         )
         daylight_keys = _daylight_hour_keys_in_local_day(
             coord._site, start, end
@@ -169,6 +192,8 @@ async def async_read_actuals(
             edge_production_out=edge_production,
             shademap_clip_hours_out=clip_hours,
         )
+        if dropout and rejections:
+            dropout["statistics_rejections"] = rejections
         first = min(edge_production).isoformat() if edge_production and daily else None
         edges_complete = bool(daily) and all(edge_proof.values())
         return daily, hourly, (dropout or None), edges_complete, first, clip_hours
@@ -210,6 +235,7 @@ async def async_read_ac_actuals(
     an implausible (e.g. still-negative net-export) reading, so this reader stays
     a thin, sign-correct energy read.
     """
+    ac_entity = meter_id(ac_entity)
     if not ac_entity:
         return {}
     # Local-midnight bounds built directly from ``tz`` (zoneinfo-aware, so DST
@@ -221,13 +247,8 @@ async def async_read_ac_actuals(
     from homeassistant.components.recorder import get_instance
 
     def _read() -> dict[str, float]:
-        from homeassistant.components.recorder.statistics import (
-            statistics_during_period,
-        )
-
-        stats = statistics_during_period(
-            hass, _next_utc_hour_boundary(start), _next_utc_hour_boundary(end),
-            {ac_entity}, "5minute", {"power": "W"}, {"min", "mean", "max"},
+        stats = power_statistics(
+            hass, _next_utc_hour_boundary(start), _next_utc_hour_boundary(end), {ac_entity},
         )
         rows = _complete_hourly_rows(_five_minute_buckets(stats.get(ac_entity), signed=True))
         return _ac_hourly_from_stats(rows, invert=invert)

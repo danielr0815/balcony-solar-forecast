@@ -1,271 +1,309 @@
-"""Pure (HA-free) validation of the config-flow site object.
-
-Split out of ``config_flow.py`` so it can be unit-tested with plain pytest
-without importing Home Assistant or voluptuous. Imports only the pure core
-types and ``const`` — nothing from ``homeassistant``.
-
-``validate_site`` round-trips a raw site dict through ``SiteConfig.from_dict``
-and applies the SPEC range checks (azimuth 0..360, tilt 0..90, wp > 0, tau
-0..1, horizon rows sorted by ascending azimuth). It raises
-``SiteValidationError`` carrying a translation-key ``code`` on the first
-problem found; the config flow surfaces that code as a field error.
-"""
+"""HA-free validation of editable site objects (SPEC §7)."""
 
 from __future__ import annotations
 
-import math
+import re
 from dataclasses import replace
+from sys import float_info
 from typing import Any
 
+from ._meter_bindings import meter_id
 from .const import (
+    CONF_AC_ACTUAL_ENTITY,
+    CONF_AC_ACTUAL_INVERT,
+    CONF_ACTUAL_ENTITY,
+    CONF_AZIMUTH,
+    CONF_EFFICIENCY,
+    CONF_GROUP_AC_LIMIT,
+    CONF_GROUP_INVERTER_EFFICIENCY,
+    CONF_GROUP_NAME,
+    CONF_GROUP_PLANES,
+    CONF_GROUPS,
+    CONF_HORIZON,
+    CONF_HZ_AZIMUTH,
+    CONF_HZ_DIFFUSE_TAU,
+    CONF_HZ_ELEVATION,
+    CONF_HZ_SEASONAL,
+    CONF_HZ_TAU,
+    CONF_HZ_TAU_BARE,
+    CONF_HZ_TAU_LEAFED,
+    CONF_HZ_TAU_POINTS,
+    CONF_HZ_TAU_POINTS_BARE,
+    CONF_LATITUDE,
+    CONF_LONGITUDE,
     CONF_PLANE_DISPLAY_NAME,
+    CONF_PLANE_NAME,
     CONF_PLANES,
+    CONF_ROSS_COEFF,
     CONF_SHADE_GROUP,
+    CONF_SITE_ALBEDO,
+    CONF_SITE_BEAM_GAIN,
+    CONF_TILT,
+    CONF_WP,
     HZ_DIFFUSE_TAU_MAX,
+    INVERTER_EFFICIENCY_MAX,
+    INVERTER_EFFICIENCY_MIN,
+    SITE_ALBEDO_MAX,
+    SITE_ALBEDO_MIN,
+    SITE_BEAM_GAIN_MAX,
+    SITE_BEAM_GAIN_MIN,
     SITE_MAX_HORIZON_POINTS,
     SITE_MAX_PLANES,
     SITE_MAX_SHADE_GROUPS,
 )
-from .core.types import PlaneConfig, SiteConfig
+from .core.types import SiteConfig
 
-# Upper sanity bound for an inverter-group AC limit (W). Local guard only;
-# not a physical hard limit — large string inverters exist.
+# Local sanity bound, not a physical hard limit for string inverters.
 AC_LIMIT_MAX_W = 100000.0
+
+_SITE_FIELDS = {
+    CONF_LATITUDE, CONF_LONGITUDE, CONF_PLANES, CONF_GROUPS,
+    CONF_AC_ACTUAL_ENTITY, CONF_AC_ACTUAL_INVERT, CONF_SITE_ALBEDO, CONF_SITE_BEAM_GAIN,
+}
+_PLANE_FIELDS = {
+    CONF_PLANE_NAME, CONF_PLANE_DISPLAY_NAME, CONF_AZIMUTH, CONF_TILT, CONF_WP,
+    CONF_EFFICIENCY, CONF_HORIZON, CONF_ACTUAL_ENTITY, CONF_SHADE_GROUP, CONF_ROSS_COEFF,
+}
+_HORIZON_FIELDS = {
+    CONF_HZ_AZIMUTH, CONF_HZ_ELEVATION, CONF_HZ_TAU, CONF_HZ_SEASONAL,
+    CONF_HZ_TAU_LEAFED, CONF_HZ_TAU_BARE, CONF_HZ_TAU_POINTS, CONF_HZ_TAU_POINTS_BARE,
+    CONF_HZ_DIFFUSE_TAU,
+}
+_GROUP_FIELDS = {
+    CONF_GROUP_NAME, CONF_GROUP_PLANES, CONF_GROUP_AC_LIMIT, CONF_GROUP_INVERTER_EFFICIENCY,
+}
+# HA object IDs start and end with a letter or digit. The sensor domain is
+# fixed here because both roles refer to a single HA power sensor.
+_SENSOR_ID = re.compile(r"sensor\.(?!_)[\da-z_]+(?<!_)")
 
 
 class SiteValidationError(Exception):
-    """Raised with an error *code* (translation key) for a bad site object."""
+    """Report a translation key and the offending field in the editor."""
 
-    def __init__(self, code: str) -> None:
+    def __init__(self, code: str, path: str = "site") -> None:
         super().__init__(code)
         self.code = code
+        self.path = path
+
+
+def _object(raw: Any, fields: set[str], path: str, code: str = "site_malformed") -> dict:
+    if not isinstance(raw, dict):
+        raise SiteValidationError(code, path)
+    for key in raw:
+        if key not in fields:
+            address = f"{path}.{key}" if isinstance(key, str) and key.isidentifier() else f"{path}[{ascii(key)}]"
+            raise SiteValidationError("site_unknown_key", address)
+    return raw
+
+
+def _list(raw: Any, path: str, code: str = "site_malformed") -> list:
+    if not isinstance(raw, list):
+        raise SiteValidationError(code, path)
+    return raw
+
+
+def _name(raw: Any, path: str, code: str) -> str:
+    if not isinstance(raw, str) or not raw.strip():
+        raise SiteValidationError(code, path)
+    return raw
+
+
+def _number(raw: Any, low: float, high: float, path: str, code: str) -> float:
+    # bool is an int subclass. Bound ints before float conversion so even a
+    # very large pasted integer produces a field error.
+    if type(raw) not in (int, float) or not low <= raw <= high:
+        raise SiteValidationError(code, path)
+    return float(raw)
+
+
+def _optional_number(raw: Any, low: float, high: float, path: str, code: str) -> None:
+    if raw is not None:
+        _number(raw, low, high, path, code)
+
+
+def _boolean(raw: Any, path: str) -> bool:
+    if not isinstance(raw, bool):
+        raise SiteValidationError("site_malformed", path)
+    return raw
+
+
+def _sensor(raw: Any, path: str, *, allow_blank: bool = False) -> str | None:
+    if raw is None or (allow_blank and isinstance(raw, str) and not raw.strip()):
+        return None
+    entity = meter_id(raw)
+    if entity is None or not _SENSOR_ID.fullmatch(entity):
+        raise SiteValidationError("invalid_sensor_id", path)
+    return entity
 
 
 def validate_site(raw: Any) -> SiteConfig:
-    """Validate a raw site dict and return a *normalised* ``SiteConfig``.
+    """Check editor inputs before the tolerant stored-entry loader sees them."""
+    site = _object(raw, _SITE_FIELDS, "site", "site_not_object")
+    _number(site.get(CONF_LATITUDE), -90, 90, "site.latitude", "site_malformed")
+    _number(site.get(CONF_LONGITUDE), -180, 180, "site.longitude", "site_malformed")
+    ac = _sensor(site.get(CONF_AC_ACTUAL_ENTITY), "site.ac_actual_entity", allow_blank=True)
+    _boolean(site.get(CONF_AC_ACTUAL_INVERT, False), "site.ac_actual_invert")
+    _optional_number(site.get(CONF_SITE_ALBEDO), SITE_ALBEDO_MIN, SITE_ALBEDO_MAX, "site.albedo", "bad_albedo")
+    _optional_number(site.get(CONF_SITE_BEAM_GAIN), SITE_BEAM_GAIN_MIN, SITE_BEAM_GAIN_MAX,
+                     "site.bifacial_beam_gain", "bad_beam_gain")
 
-    Range-checks every field and raises ``SiteValidationError`` with a
-    translation-key code on the first problem found. Each plane's horizon
-    rows are **stable-sorted by ascending azimuth** in the returned config
-    so downstream linear interpolation (``horizon.py``) always sees an
-    ordered table — the config flow persists this canonical form. A merely
-    out-of-order table is therefore normalised, not rejected; only genuinely
-    invalid values fail.
-    """
-    if not isinstance(raw, dict):
-        raise SiteValidationError("site_not_object")
+    planes = _list(site.get(CONF_PLANES, []), "site.planes")
+    if not planes:
+        raise SiteValidationError("no_planes", "site.planes")
 
-    # Structural parse first (missing keys / wrong types -> generic error).
-    try:
-        site = SiteConfig.from_dict(raw)
-    except (KeyError, TypeError, ValueError, OverflowError):
-        raise SiteValidationError("site_malformed") from None
+    # The pooled-shading cap has precedence when both limits are exceeded.
+    shade_groups = set()
+    for i, raw_plane in enumerate(planes):
+        path = f"site.planes[{i}]"
+        plane = _object(raw_plane, _PLANE_FIELDS, path)
+        shade_group = plane.get(CONF_SHADE_GROUP)
+        if shade_group is not None:
+            shade_groups.add(_name(shade_group, f"{path}.shade_group", "shade_group_empty").strip())
+        if len(shade_groups) > SITE_MAX_SHADE_GROUPS:
+            raise SiteValidationError("too_many_shade_groups", f"{path}.shade_group")
+    if len(planes) > SITE_MAX_PLANES:
+        raise SiteValidationError("too_many_planes", "site.planes")
 
-    if not site.planes:
-        raise SiteValidationError("no_planes")
-
-    # Cardinality caps (SPEC §7.2-§7.4): the site object arrives as free JSON
-    # via the object selector, so bound what a pasted/crafted object can
-    # allocate. The shade-group pool is checked FIRST: each distinct group is
-    # a whole pooled shademap channel (the costlier object), and with the
-    # plane cap at SITE_MAX_PLANES an over-limit group count can only occur
-    # together with too many planes — report the more specific limit.
-    n_groups = len({p.shade_group for p in site.planes if p.shade_group})
-    if n_groups > SITE_MAX_SHADE_GROUPS:
-        raise SiteValidationError("too_many_shade_groups")
-    if len(site.planes) > SITE_MAX_PLANES:
-        raise SiteValidationError("too_many_planes")
-
-    # Raw plane dicts (parallel to ``site.planes``; from_dict + the horizon-only
-    # sort preserve plane order) so an EXPLICIT empty/whitespace shade_group can
-    # be rejected — from_dict has already normalised such a value to None, so the
-    # parsed config alone cannot tell "blank field" from "no field".
-    raw_planes = raw.get(CONF_PLANES, [])
-    if not isinstance(raw_planes, list):
-        raw_planes = []
-
-    plane_names: set[str] = set()
+    plane_names: dict[str, str | None] = {}
     actual_sources: set[str] = set()
     labels: set[str] = set()
-    normalised_planes: list[PlaneConfig] = []
-    for idx, plane in enumerate(site.planes):
-        if not plane.name:
-            raise SiteValidationError("plane_no_name")
-        if plane.name in plane_names:
-            raise SiteValidationError("plane_dup_name")
-        plane_names.add(plane.name)
-        if plane.actual_entity:
-            if plane.actual_entity in actual_sources:
-                raise SiteValidationError("duplicate_actual_entity")
-            actual_sources.add(plane.actual_entity)
-
-        raw_plane = raw_planes[idx] if idx < len(raw_planes) else None
-        if isinstance(raw_plane, dict) and CONF_PLANE_DISPLAY_NAME in raw_plane:
-            label = raw_plane[CONF_PLANE_DISPLAY_NAME]
-            if not isinstance(label, str) or not label.strip() or len(label.strip()) > 100 or any(ord(c) < 32 for c in label):
-                raise SiteValidationError("bad_display_name")
-        if plane.label in labels:
-            raise SiteValidationError("duplicate_display_name")
-        labels.add(plane.label)
-        if isinstance(raw_plane, dict) and CONF_SHADE_GROUP in raw_plane:
-            raw_group = raw_plane.get(CONF_SHADE_GROUP)
-            # A present-but-blank value is a fat-finger, not "no group": reject
-            # it rather than silently dropping the operator's grouping intent.
-            if raw_group is not None and (
-                not isinstance(raw_group, str) or not raw_group.strip()
-            ):
-                raise SiteValidationError("shade_group_empty")
-
-        if not 0.0 <= plane.azimuth_deg <= 360.0:
-            raise SiteValidationError("bad_azimuth")
-        if not 0.0 <= plane.tilt_deg <= 90.0:
-            raise SiteValidationError("bad_tilt")
-        if not (math.isfinite(plane.wp) and plane.wp > 0.0):
-            raise SiteValidationError("bad_wp")
-        if not 0.0 <= plane.efficiency <= 1.0:
-            raise SiteValidationError("bad_efficiency")
-        # Optional Ross override: a generous physical band (Ross/Skoplaki
-        # literature spans ~0.02..0.056; the [0.005, 0.12] guard just rejects
-        # nonsense / non-finite values, not tuning choices).
-        if plane.ross_coeff is not None and not (
-            math.isfinite(plane.ross_coeff)
-            and 0.005 <= plane.ross_coeff <= 0.12
+    for i, plane in enumerate(planes):
+        path = f"site.planes[{i}]"
+        name = _name(plane.get(CONF_PLANE_NAME), f"{path}.name", "plane_no_name")
+        if name in plane_names:
+            raise SiteValidationError("plane_dup_name", f"{path}.name")
+        group = plane.get(CONF_SHADE_GROUP)
+        plane_names[name] = group.strip() if group is not None else None
+        label = plane.get(CONF_PLANE_DISPLAY_NAME, name)
+        if CONF_PLANE_DISPLAY_NAME in plane and (
+            not isinstance(label, str) or not label.strip() or len(label.strip()) > 100 or any(ord(c) < 32 for c in label)
         ):
-            raise SiteValidationError("bad_ross_coeff")
+            raise SiteValidationError("bad_display_name", f"{path}.display_name")
+        label = label.strip() if CONF_PLANE_DISPLAY_NAME in plane else name
+        if label in labels:
+            field = CONF_PLANE_DISPLAY_NAME if CONF_PLANE_DISPLAY_NAME in plane else CONF_PLANE_NAME
+            raise SiteValidationError("duplicate_display_name", f"{path}.{field}")
+        labels.add(label)
+        entity_path = f"{path}.actual_entity"
+        entity = _sensor(plane.get(CONF_ACTUAL_ENTITY), entity_path)
+        if entity is not None:
+            if entity in actual_sources:
+                raise SiteValidationError("duplicate_actual_entity", entity_path)
+            actual_sources.add(entity)
 
-        sorted_horizon = _validate_horizon(plane.horizon)
-        normalised_planes.append(replace(plane, horizon=sorted_horizon))
+        _number(plane.get(CONF_AZIMUTH), 0, 360, f"{path}.azimuth_deg", "bad_azimuth")
+        _number(plane.get(CONF_TILT), 0, 90, f"{path}.tilt_deg", "bad_tilt")
+        wp = _number(plane.get(CONF_WP), 0, float_info.max, f"{path}.wp", "bad_wp")
+        if wp == 0:
+            raise SiteValidationError("bad_wp", f"{path}.wp")
+        if CONF_EFFICIENCY in plane:
+            _number(plane[CONF_EFFICIENCY], 0, 1, f"{path}.efficiency", "bad_efficiency")
+        # Ross/Skoplaki literature spans ~0.02–0.056; this wider band permits
+        # tuning for different mountings while rejecting invalid coefficients.
+        _optional_number(plane.get(CONF_ROSS_COEFF), .005, .12, f"{path}.ross_coeff", "bad_ross_coeff")
+        _validate_horizon(plane.get(CONF_HORIZON, []), f"{path}.horizon")
 
-    if site.ac_actual_entity and site.ac_actual_entity in actual_sources:
-        raise SiteValidationError("measurement_role_collision")
+    if ac in actual_sources:
+        raise SiteValidationError("measurement_role_collision", "site.ac_actual_entity")
+    _validate_groups(site.get(CONF_GROUPS, []), plane_names)
+    # A group named after one of its members is allowed. A non-member
+    # would otherwise use the same channel for its own shading (SPEC §9.2).
+    for i, group in enumerate(plane_names.values()):
+        if group in plane_names and plane_names[group] != group:
+            raise SiteValidationError("shade_group_collision", f"site.planes[{i}].shade_group")
 
-    _validate_groups(site, plane_names)
-    _validate_shade_groups(site)
-    return replace(site, planes=tuple(normalised_planes))
+    parsed = SiteConfig.from_dict(site)
+    # Canonicalize meter IDs and stable-sort duplicate horizon breakpoints so
+    # interpolation always sees ordered azimuth and preserves their order.
+    return replace(parsed, ac_actual_entity=ac, planes=tuple(
+        replace(p, actual_entity=meter_id(p.actual_entity), horizon=tuple(sorted(p.horizon, key=lambda row: row.azimuth_deg)))
+        for p in parsed.planes
+    ))
 
 
-def _validate_horizon(horizon) -> tuple:
-    """Range-check each horizon row; return the rows stable-sorted by azimuth.
-
-    A stable sort keeps the relative order of rows sharing an azimuth (e.g.
-    the shipped 100.0 / 100.01 far-field breakpoints), so canonicalising is
-    lossless for the interpolator.
-    """
-    # Row-count cap first (SPEC §7.4): the per-slot interpolation cost scales
-    # with the table length, and the object selector accepts free JSON.
+def _validate_horizon(raw: Any, path: str) -> None:
+    horizon = _list(raw, path)
     if len(horizon) > SITE_MAX_HORIZON_POINTS:
-        raise SiteValidationError("too_many_horizon_points")
-    for row in horizon:
-        if not 0.0 <= row.azimuth_deg <= 360.0:
-            raise SiteValidationError("bad_horizon_azimuth")
-        if not 0.0 <= row.elevation_deg <= 90.0:
-            raise SiteValidationError("bad_horizon_elevation")
-        if not 0.0 <= row.tau <= 1.0:
-            raise SiteValidationError("bad_tau")
-        for opt_tau in (row.tau_leafed, row.tau_bare):
-            if opt_tau is not None and not 0.0 <= opt_tau <= 1.0:
-                raise SiteValidationError("bad_tau")
-        if row.seasonal and (row.tau_leafed is None or row.tau_bare is None):
-            raise SiteValidationError("seasonal_missing_tau")
-        # Diffuse override (ADR §3.7, v0.22 D2): 0 <= diffuse_tau <= 0.8, valid
-        # independently of tau / tau_points. The 0.8 cap is a guard-rail — values
-        # near 1 ("sector invisible to the diffuse") would cloak the beam-bound
-        # rest the field is deliberately NOT meant to hide (ADR §3.4).
-        if row.diffuse_tau is not None and not (
-            math.isfinite(row.diffuse_tau)
-            and 0.0 <= row.diffuse_tau <= HZ_DIFFUSE_TAU_MAX
-        ):
-            raise SiteValidationError("bad_diffuse_tau")
-        _validate_tau_points(row)
-
-    return tuple(sorted(horizon, key=lambda r: r.azimuth_deg))
-
-
-def _validate_tau_points(row) -> None:
-    """Range-check an inline elevation profile ``tau_points`` (ADR §2.5, v0.22).
-
-    Rules (additive; a row without ``tau_points`` is untouched, backward
-    compatible):
-      1. 1..12 ``(el, tau)`` pairs when present (``bad_tau_points``).
-      2. ``el`` strictly ascending; ``0 <= el <= elevation_deg`` of the row —
-         a knot above the edge is meaningless (above the edge tau is 1 by
-         definition) and rejected as ``tau_points_above_edge``.
-      3. ``0 <= tau <= 1`` per knot (``bad_tau``, the existing key).
-      4. ``tau_points_bare`` only with a ``seasonal`` row that also has
-         ``tau_points``, and then with the SAME length and identical el raster
-         (``seasonal_points_mismatch``); its taus obey rule 3 too.
-      NO monotonicity is enforced — real canopies have gaps (the measured
-      7-8 deg dip below 6-7 deg is legitimate).
-    """
-    pts = row.tau_points
-    if pts is None:
-        # A bare profile without a leafed one is a mismatch (nothing to blend).
-        if row.tau_points_bare is not None:
-            raise SiteValidationError("seasonal_points_mismatch")
-        return
-    if not 1 <= len(pts) <= 12:
-        raise SiteValidationError("bad_tau_points")
-    prev_el: float | None = None
-    for el, tau in pts:
-        if not 0.0 <= el <= row.elevation_deg:
-            raise SiteValidationError("tau_points_above_edge")
-        if prev_el is not None and not el > prev_el:
-            raise SiteValidationError("bad_tau_points")
-        prev_el = el
-        if not 0.0 <= tau <= 1.0:
-            raise SiteValidationError("bad_tau")
-
-    bare = row.tau_points_bare
-    if bare is not None:
-        if not row.seasonal or len(bare) != len(pts):
-            raise SiteValidationError("seasonal_points_mismatch")
-        for (el, _t), (bel, btau) in zip(pts, bare, strict=False):
-            if not math.isfinite(bel) or abs(el - bel) > 1e-9:
-                raise SiteValidationError("seasonal_points_mismatch")
-            if not 0.0 <= btau <= 1.0:
-                raise SiteValidationError("bad_tau")
+        raise SiteValidationError("too_many_horizon_points", path)
+    for i, raw_row in enumerate(horizon):
+        row_path = f"{path}[{i}]"
+        row = _object(raw_row, _HORIZON_FIELDS, row_path)
+        _number(row.get(CONF_HZ_AZIMUTH), 0, 360, f"{row_path}.azimuth_deg", "bad_horizon_azimuth")
+        edge = _number(row.get(CONF_HZ_ELEVATION), 0, 90, f"{row_path}.elevation_deg", "bad_horizon_elevation")
+        _number(row.get(CONF_HZ_TAU), 0, 1, f"{row_path}.tau", "bad_tau")
+        seasonal = _boolean(row.get(CONF_HZ_SEASONAL, False), f"{row_path}.seasonal")
+        for key in (CONF_HZ_TAU_LEAFED, CONF_HZ_TAU_BARE):
+            tau = row.get(key)
+            if seasonal and tau is None:
+                raise SiteValidationError("seasonal_missing_tau", f"{row_path}.{key}")
+            _optional_number(tau, 0, 1, f"{row_path}.{key}", "bad_tau")
+        # More than 0.8 would make a blocked sector nearly disappear from
+        # the diffuse integral even though it still blocks the direct beam.
+        _optional_number(row.get(CONF_HZ_DIFFUSE_TAU), 0, HZ_DIFFUSE_TAU_MAX,
+                         f"{row_path}.diffuse_tau", "bad_diffuse_tau")
+        profile = row.get(CONF_HZ_TAU_POINTS)
+        leafed = _validate_tau_points(profile, edge, f"{row_path}.tau_points") if profile is not None else []
+        bare_profile = row.get(CONF_HZ_TAU_POINTS_BARE)
+        if bare_profile is not None:
+            bare_path = f"{row_path}.tau_points_bare"
+            bare = _list(bare_profile, bare_path, "bad_tau_points")
+            if not seasonal or not leafed or len(bare) != len(leafed):
+                raise SiteValidationError("seasonal_points_mismatch", bare_path)
+            for k, point in enumerate(bare):
+                el = _validate_tau_point(point, edge, f"{bare_path}[{k}]", "seasonal_points_mismatch")
+                if abs(el - leafed[k]) > 1e-9:
+                    raise SiteValidationError("seasonal_points_mismatch", f"{bare_path}[{k}][0]")
 
 
-def _validate_shade_groups(site: SiteConfig) -> None:
-    """Guard the shade-group → shademap-channel aliasing (SPEC §9.2).
-
-    A ``shade_group`` is the shademap channel its member planes pool their shade
-    learning into (``PlaneConfig.shade_channel``). It must not equal the NAME of
-    a plane that does NOT itself carry that same group: otherwise that plane's
-    OWN per-plane channel (``shade_channel == name``) would silently collide with
-    the group's pooled channel, aliasing a non-member's learning into the pool.
-    A group named after one of its own members is allowed and means "the others
-    share that module's shading" (the named plane carries the group too).
-    """
-    for plane in site.planes:
-        group = plane.shade_group
-        if group is None:
-            continue
-        named = site.plane_by_name(group)
-        if named is not None and named.shade_group != group:
-            raise SiteValidationError("shade_group_collision")
+def _validate_tau_point(
+    raw: Any, edge: float, path: str, elevation_code: str = "tau_points_above_edge",
+) -> float:
+    point = _list(raw, path, "bad_tau_points")
+    if len(point) != 2:
+        raise SiteValidationError("bad_tau_points", path)
+    elevation = _number(point[0], 0, edge, f"{path}[0]", elevation_code)
+    _number(point[1], 0, 1, f"{path}[1]", "bad_tau")
+    return elevation
 
 
-def _validate_groups(site: SiteConfig, plane_names: set[str]) -> None:
-    """Check inverter groups reference real planes and have a sane AC limit."""
+def _validate_tau_points(raw: Any, edge: float, path: str) -> list[float]:
+    points = _list(raw, path, "bad_tau_points")
+    if not 1 <= len(points) <= 12:
+        raise SiteValidationError("bad_tau_points", path)
+    elevations: list[float] = []
+    for i, point in enumerate(points):
+        el = _validate_tau_point(point, edge, f"{path}[{i}]")
+        if elevations and el <= elevations[-1]:
+            raise SiteValidationError("bad_tau_points", f"{path}[{i}][0]")
+        elevations.append(el)
+    return elevations
+
+
+def _validate_groups(raw: Any, plane_names: dict[str, str | None]) -> None:
+    groups = _list(raw, "site.groups")
     group_names: set[str] = set()
     grouped_planes: set[str] = set()
-    for group in site.groups:
-        if not group.name:
-            raise SiteValidationError("group_no_name")
-        if group.name in group_names:
-            raise SiteValidationError("group_dup_name")
-        group_names.add(group.name)
-        if not group.plane_names:
-            raise SiteValidationError("group_no_planes")
-        for pn in group.plane_names:
-            if pn not in plane_names:
-                raise SiteValidationError("group_unknown_plane")
-            if pn in grouped_planes:
-                # One physical DC port can feed exactly one inverter group.
-                # Repeating it within a group double-counts its power; placing
-                # it in two groups applies two incompatible clip ceilings.
-                raise SiteValidationError("group_duplicate_plane")
-            grouped_planes.add(pn)
-        if not 0.0 < group.ac_limit_w <= AC_LIMIT_MAX_W:
-            raise SiteValidationError("bad_ac_limit")
+    for i, raw_group in enumerate(groups):
+        path = f"site.groups[{i}]"
+        group = _object(raw_group, _GROUP_FIELDS, path)
+        name = _name(group.get(CONF_GROUP_NAME), f"{path}.name", "group_no_name")
+        if name in group_names:
+            raise SiteValidationError("group_dup_name", f"{path}.name")
+        group_names.add(name)
+        members = _list(group.get(CONF_GROUP_PLANES, []), f"{path}.plane_names")
+        if not members:
+            raise SiteValidationError("group_no_planes", f"{path}.plane_names")
+        for j, member in enumerate(members):
+            member_path = f"{path}.plane_names[{j}]"
+            if not isinstance(member, str) or member not in plane_names:
+                raise SiteValidationError("group_unknown_plane", member_path)
+            if member in grouped_planes:
+                # A DC port can contribute to one inverter clamp only.
+                raise SiteValidationError("group_duplicate_plane", member_path)
+            grouped_planes.add(member)
+        limit = _number(group.get(CONF_GROUP_AC_LIMIT), 0, AC_LIMIT_MAX_W, f"{path}.ac_limit_w", "bad_ac_limit")
+        if limit == 0:
+            raise SiteValidationError("bad_ac_limit", f"{path}.ac_limit_w")
+        if CONF_GROUP_INVERTER_EFFICIENCY in group:
+            _number(group[CONF_GROUP_INVERTER_EFFICIENCY], INVERTER_EFFICIENCY_MIN, INVERTER_EFFICIENCY_MAX,
+                    f"{path}.inverter_efficiency", "bad_inverter_efficiency")

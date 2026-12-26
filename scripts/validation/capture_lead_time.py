@@ -11,7 +11,7 @@ from zoneinfo import ZoneInfo
 
 from .bsf_data import parse_epoch
 from .bsf_fetch import DOMAIN, MiniWS, Rest
-from .replay_benchmark import issue_period, number, timestamp
+from .replay_benchmark import forecast_series, issue_period, number, timestamp
 
 HOUR = timedelta(hours=1)
 FIVE_MIN = timedelta(minutes=5)
@@ -38,6 +38,17 @@ def _write(path: Path, value: dict) -> str:
     return _sha(data)
 
 
+def _canonical_sources(sources: object) -> dict[str, str]:
+    if not isinstance(sources, dict) or not sources or any(
+        not name or not isinstance(source, str) or not source.strip() for name, source in sources.items()
+    ):
+        raise ValueError("Each module needs a DC measurement entity")
+    canonical = {name: source.strip().lower() for name, source in sources.items()}
+    if len(set(canonical.values())) != len(canonical):
+        raise ValueError("Map each stable module name to its own DC measurement entity")
+    return canonical
+
+
 def load_plan(path: Path) -> tuple[dict, str]:
     plan, digest = _load(path)
     tz = ZoneInfo(plan["timezone"])
@@ -51,18 +62,14 @@ def load_plan(path: Path) -> tuple[dict, str]:
     if any(start.astimezone(tz).date() != (start + HOUR - timedelta(microseconds=1)).astimezone(tz).date()
            for start in targets):
         raise ValueError("A target hour may not cross the local day boundary")
-    sources = plan["dc_sources"]
-    if (not isinstance(sources, dict) or not sources
-            or any(not name or not isinstance(source, str) or not source for name, source in sources.items())
-            or len(set(sources.values())) != len(sources)):
-        raise ValueError("Map each stable module name to its own DC measurement entity")
+    plan["dc_sources"] = _canonical_sources(plan["dc_sources"])
     if any(not isinstance(plan[key], str) or not plan[key].strip() for key in ("entry_id", "licence")):
         raise ValueError("Plan requires a config entry and data licence")
     return plan, digest
 
 
 def _binding_sha256(plan: dict) -> str:
-    binding = {"entry_id": plan["entry_id"], "dc_sources": plan["dc_sources"]}
+    binding = {"entry_id": plan["entry_id"], "dc_sources": _canonical_sources(plan["dc_sources"])}
     return _sha(json.dumps(binding, sort_keys=True, separators=(",", ":")).encode())
 
 
@@ -167,6 +174,7 @@ def forecast_capture(
         records.append(record)
     return {
         "kind": "forecast", "phase": phase, "day": day, "plan_sha256": plan_sha256,
+        "forecast_series": forecast_series(entry.get("forecast_series")),
         "computed_at": computed.isoformat(), "published_at": published.isoformat(),
         "captured_at": captured_at.isoformat(), "unmetered_modules": unmetered, "records": records,
         "dc_bindings_sha256": bindings,
@@ -352,9 +360,9 @@ def export_bundle(plan: dict, plan_sha256: str, folder: Path, output: Path,
 
     if not forecasts:
         raise ValueError("No frozen forecasts to export")
-    records = []
+    groups = {}
     missing_actual = set()
-    for (_, start), (forecast, snapshot) in sorted(forecasts.items(), key=lambda item: (item[0][1], item[0][0])):
+    for (phase, start), (forecast, snapshot) in sorted(forecasts.items(), key=lambda item: (item[0][1], item[0][0])):
         if start not in actuals:
             missing_actual.add(start)
             continue
@@ -363,6 +371,8 @@ def export_bundle(plan: dict, plan_sha256: str, folder: Path, output: Path,
         record = {
             **forecast,
             "target_end": (start + HOUR).isoformat(),
+            "forecast_series": forecast_series(snapshot.get("forecast_series")),
+            "computed_at": snapshot["computed_at"],
             "issued_at": snapshot["published_at"], "available_at": snapshot["published_at"],
             "forecast_captured_at": snapshot["captured_at"],
             "actual_available_at": observed.isoformat(),
@@ -372,22 +382,42 @@ def export_bundle(plan: dict, plan_sha256: str, folder: Path, output: Path,
         }
         if start in by_start:
             record.setdefault("regime", {})["observed_weather"] = by_start[start]
-        records.append(record)
+        key = _sha(json.dumps(record["forecast_series"], sort_keys=True).encode())
+        groups.setdefault(key, {})[phase, start] = record
     if missing_actual:
         raise ValueError("Capture closed measurements for every frozen target before export")
+    if len(groups) == 1:
+        return _write_series(output, next(iter(groups.values())), targets, plan, plan_sha256, hashes, weather_source)
+
+    # Keep the original plan for each cohort. In particular, changing version
+    # between two lead times cannot make an incomplete day count in either.
+    output.mkdir()
+    index = []
+    for key, rows in sorted(groups.items()):
+        manifest = _write_series(output / key, rows, targets, plan, plan_sha256, hashes, weather_source)
+        index.append({"manifest": manifest.relative_to(output).as_posix(),
+                      "forecast_series": next(iter(rows.values()))["forecast_series"]})
+    _write(output / "series.json", {"series": index, "plan_sha256": plan_sha256})
+    return output / "series.json"
+
+
+def _write_series(output: Path, rows: dict, targets: set, plan: dict, plan_sha256: str,
+                  hashes: dict, weather_source: dict | None) -> Path:
+    records = list(rows.values())
+    series = records[0]["forecast_series"]
     missing_forecasts = {
-        phase: [start.isoformat() for start in sorted(targets) if (phase, start) not in forecasts]
+        phase: [start.isoformat() for start in sorted(targets) if (phase, start) not in rows]
         for phase in PHASES
     }
     bundle = {"schema_version": 1, "basis": "DC", "timezone": plan["timezone"],
-              "models": ["raw", "served"], "records": records,
+              "models": ["raw", "served"], "records": records, "forecast_series": series,
               "missing_forecast_captures": missing_forecasts,
               "development_end": plan["development_end"], "selection_end": plan["selection_end"]}
     output.mkdir()
     digest = _write(output / "bundle.json", bundle)
     manifest = {"basis": "DC", "timezone": plan["timezone"], "licence": plan["licence"],
                 "input": {"path": "bundle.json", "sha256": digest}, "captured_at": _now().isoformat(),
-                "source_role": "prospective_ha_forecast_and_closed_recorder_dc",
+                "source_role": "prospective_ha_forecast_and_closed_recorder_dc", "forecast_series": series,
                 "plan_sha256": plan_sha256, "captures_sha256": hashes,
                 "dc_bindings_sha256": _binding_sha256(plan)}
     if weather_source:

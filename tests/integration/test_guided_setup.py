@@ -14,21 +14,29 @@ async def test_real_guided_setup_two_orientations_and_review(real_hass):
     assert flow['step_id'] == 'guided'
     flow = await hass.config_entries.flow.async_configure(flow['flow_id'], {'name': 'Generic balcony', 'latitude': 35, 'longitude': 139})
     assert flow['step_id'] == 'guided_panel'
-    east = {'name': 'East', 'azimuth_deg': 90, 'tilt_deg': 70, 'wp': 400,
-            'group_name': 'Common inverter', 'ac_limit_w': 600, 'inverter_efficiency': .96, 'add_panel': True}
+    east = {'name': 'East', 'azimuth_deg': 90, 'tilt_deg': 70, 'wp': 400, 'add_panel': True}
     flow = await hass.config_entries.flow.async_configure(flow['flow_id'], east)
+    assert flow['step_id'] == 'guided_group'
+    flow = await hass.config_entries.flow.async_configure(flow['flow_id'], {
+        'name': 'Common inverter', 'ac_limit_w': 600, 'inverter_efficiency': .96,
+    })
     assert flow['step_id'] == 'guided_panel'
     assert not hass.config_entries.async_entries(DOMAIN)
-    west = {**east, 'name': 'West', 'azimuth_deg': 270, 'add_panel': False}
-    conflicting = {**west, 'ac_limit_w': 800}
-    error = await hass.config_entries.flow.async_configure(flow['flow_id'], conflicting)
-    assert error['errors'] == {'group_name': 'guided_group_conflict'}
-    review = await hass.config_entries.flow.async_configure(error['flow_id'], west)
+    west = {**east, 'name': 'West', 'azimuth_deg': 270, 'group': '1', 'add_panel': False}
+    review = await hass.config_entries.flow.async_configure(flow['flow_id'], west)
     assert review['step_id'] == 'guided_review'
     assert 'East' in review['description_placeholders']['panels']
     assert 'West' in review['description_placeholders']['groups']
     assert not hass.config_entries.async_entries(DOMAIN)
-    created = await hass.config_entries.flow.async_configure(review['flow_id'], {'advanced': False})
+    choose = await hass.config_entries.flow.async_configure(review['flow_id'], {'action': 'edit_panel'})
+    assert choose['step_id'] == 'guided_choose'
+    edit = await hass.config_entries.flow.async_configure(choose['flow_id'], {'name': 'West'})
+    assert edit['step_id'] == 'guided_panel'
+    review = await hass.config_entries.flow.async_configure(edit['flow_id'], {
+        **{key: value for key, value in west.items() if key != 'add_panel'},
+        'tilt_deg': 55,
+    })
+    created = await hass.config_entries.flow.async_configure(review['flow_id'], {'action': 'create'})
     assert created['type'] == FlowResultType.CREATE_ENTRY
     await hass.async_block_till_done()
     entry = created['result']
@@ -36,6 +44,7 @@ async def test_real_guided_setup_two_orientations_and_review(real_hass):
     site = entry.data['site']
     assert (site['latitude'], site['longitude']) == (35, 139)
     assert [p['azimuth_deg'] for p in site['planes']] == [90, 270]
+    assert [p['tilt_deg'] for p in site['planes']] == [70, 55]
     assert all(not p.get('actual_entity') for p in site['planes'])
     assert site['groups'][0]['plane_names'] == ['East', 'West']
     assert len(site['groups']) == 1
@@ -48,8 +57,12 @@ async def test_guided_review_can_open_advanced_editor_without_losing_panels(real
     flow = await hass.config_entries.flow.async_configure(flow['flow_id'], {'name': 'One panel', 'latitude': 52, 'longitude': 13})
     flow = await hass.config_entries.flow.async_configure(flow['flow_id'], {
         'name': 'Panel A', 'azimuth_deg': 180, 'tilt_deg': 30, 'wp': 450,
-        'group_name': 'Inverter A', 'ac_limit_w': 800, 'inverter_efficiency': .96, 'add_panel': False})
-    advanced = await hass.config_entries.flow.async_configure(flow['flow_id'], {'advanced': True})
+        'add_panel': False})
+    assert flow['step_id'] == 'guided_group'
+    flow = await hass.config_entries.flow.async_configure(flow['flow_id'], {
+        'name': 'Inverter A', 'ac_limit_w': 800, 'inverter_efficiency': .96,
+    })
+    advanced = await hass.config_entries.flow.async_configure(flow['flow_id'], {'action': 'advanced'})
     assert advanced['type'] == FlowResultType.FORM
     assert not hass.config_entries.async_entries(DOMAIN)
     values = {key.schema: key.default() for key in advanced['data_schema'].schema if callable(key.default)}

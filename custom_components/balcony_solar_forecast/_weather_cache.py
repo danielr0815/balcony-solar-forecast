@@ -16,14 +16,13 @@ from .const import (
     FETCH_INTERVAL_SECONDS,
     MAX_PAYLOAD_AGE_HOURS,
     MAX_PHYSICS_FALLBACK_AGE_HOURS,
-    SLOT_MINUTES,
     STATUS_CACHED,
     STATUS_FRESH,
     STATUS_PHYSICS_FALLBACK,
     STATUS_UNAVAILABLE,
 )
 from .core.types import WeatherSeries
-from .fetcher import FetchError, parse_weather
+from .fetcher import FetchError, forecast_coverage, parse_weather, require_forecast
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -36,12 +35,6 @@ class WeatherCandidate:
     retain_prior: bool
 
 
-def future_coverage(weather: WeatherSeries, now: datetime) -> int:
-    """Count physically usable intervals whose end is still in the future."""
-    duration = timedelta(minutes=SLOT_MINUTES)
-    return sum(slot.usable and slot.start + duration > now for slot in weather.slots)
-
-
 def prepare_candidate(payload: dict, prior: dict | None,
                       prior_age: timedelta | None, now: datetime) -> WeatherCandidate:
     """Validate before persistence; expired history cannot veto recovery.
@@ -52,15 +45,13 @@ def prepare_candidate(payload: dict, prior: dict | None,
     usable replacement.
     """
     weather = parse_weather(payload)
-    coverage = future_coverage(weather, now)
-    if coverage == 0:
-        raise FetchError("Payload has no usable future weather intervals")
+    coverage = require_forecast(weather, now)
     retain = False
     if (prior is not None and prior_age is not None
             and prior_age <= timedelta(hours=MAX_PAYLOAD_AGE_HOURS)):
         try:
             previous = parse_weather(prior)
-            retain = future_coverage(previous, now) > coverage
+            retain = forecast_coverage(previous, now) > coverage
         except FetchError:
             pass
     return WeatherCandidate(weather, retain)
@@ -87,19 +78,21 @@ class WeatherCache:
 
     def restore(self, stored: dict | None, *, request_key: dict | None = None) -> None:
         """Adopt persisted weather without claiming a successful live fetch."""
-        if request_key is not None and stored and stored.get("request_key") != request_key:
-            stored = None
-        payload = stored.get("payload") if stored else None
+        if not isinstance(stored, dict) or (request_key is not None and stored.get("request_key") != request_key):
+            stored = {}
+        stamp = stored.get("fetched_at")
+        try:
+            fetched = datetime.fromisoformat(stamp) if isinstance(stamp, str) else None
+            if fetched is not None:
+                fetched = fetched.replace(tzinfo=UTC) if fetched.tzinfo is None else fetched.astimezone(UTC)
+        except (ValueError, OverflowError):
+            # Converting a legal year 1/9999 with an offset can exceed UTC's
+            # date range. An undated image has no verifiable freshness.
+            fetched = None
+        payload = stored.get("payload") if fetched is not None else None
         if payload is not self.payload:
             self._parsed = None
         self.payload = payload
-        stamp = stored.get("fetched_at") if stored else None
-        try:
-            fetched = datetime.fromisoformat(stamp) if isinstance(stamp, str) else None
-        except ValueError:
-            fetched = None
-        if fetched is not None:
-            fetched = fetched.replace(tzinfo=UTC) if fetched.tzinfo is None else fetched.astimezone(UTC)
         self.fetched_at = fetched
 
     def weather(self) -> WeatherSeries | None:
