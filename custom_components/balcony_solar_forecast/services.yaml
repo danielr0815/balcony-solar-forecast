@@ -354,3 +354,23 @@ get_issued_forecast:
       default: false
       selector:
         boolean:
+
+review_dc_day:
+  name: Review a DC day
+  description: >-
+    Review one closed local day against the original forecast and Recorder
+    measurements. Admin only. Returns a report without modifying stored scores
+    or training data.
+  fields:
+    entry_id:
+      name: Config entry
+      description: Target config entry. Omit only if a single site is configured.
+      required: false
+      selector:
+        text:
+    date:
+      name: Date
+      description: Closed local date in YYYY-MM-DD format.
+      required: true
+      selector:
+        date:

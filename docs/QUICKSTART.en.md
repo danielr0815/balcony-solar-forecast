@@ -102,3 +102,15 @@ Code is [MIT licensed](../LICENSE). Weather data is provided by
 [Open-Meteo](https://open-meteo.com/); its data attribution and licence are
 separate from the integration's code licence. Preserve provider attribution
 when sharing datasets and include each dataset's own provenance/licence.
+
+### Check a day with missing DC readings
+
+The dashboard shows matched DC hours separately from the strict whole-day
+score. In Developer Tools → Actions an administrator can run
+`balcony_solar_forecast.review_dc_day` with a closed local `date` (YYYY-MM-DD)
+and, for multiple sites, `entry_id`. This read-only report compares archived
+forecasts with Recorder data. Check `modules` for missing UTC hours.
+`sleep_consistent` requires matching inverter transitions and port counters
+through the next wake-up. Its optional day estimate never trains the model.
+The diagnostics download groups new M4/M8 quarter-hour comparisons by wall
+phase and integration version under `shadow_trial.wall_phases`.

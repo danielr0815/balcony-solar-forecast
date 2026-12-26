@@ -13,6 +13,32 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.36.0] - 2026-12-26
+
+### Added
+
+- The daily MAE sensor and forecast card now show how many complete DC
+  hours can be compared on days with gaps. Diagnostics list missing hours
+  and internal gaps by module, along with reasons for excluded days.
+- A separate daily energy estimate is available when both Hoymiles ports
+  show consistent sleep transitions, low boundary power, no faults and
+  matching counter evidence through the next morning. Estimates never
+  enter strict daily scores or learner updates.
+- Administrators can use `balcony_solar_forecast.review_dc_day` with
+  `date` in YYYY-MM-DD format to check one completed local day without
+  changing stored results. Historical checks require retained Recorder
+  data and a verifiable meter assignment.
+- The passive M4/M8 comparison archives both forecasts at 15-minute resolution
+  and compares matching measurements across the operating window and
+  the phases of wall shading. Results are grouped by software version.
+
+### Upgrade notes
+
+- The new M4/M8 comparison starts with forecasts issued after the upgrade.
+  Older hourly forecasts remain available for the existing comparisons.
+- Check diagnostics after the inverters wake the following morning.
+  A missing reading alone never counts as zero production.
+
 ## [0.35.0] - 2026-12-26
 
 ### Upgrade notes

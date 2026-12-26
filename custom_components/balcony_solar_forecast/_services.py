@@ -1,7 +1,7 @@
 """Integration-wide services: ``get_forecast``, ``import_bootstrap``,
 ``run_bootstrap``, ``dump_shademap``, ``rollback_learners``,
 ``install_dashboard``, ``suggest_shade_groups``, ``get_shade_profile`` and
-``get_issued_forecast``.
+``get_issued_forecast`` and ``review_dc_day``.
 
   * ``run_bootstrap`` (SPEC §12.2, ``SupportsResponse.ONLY``): rebuild the learner
     bootstrap IN-PROCESS from the live config — no token, no ``site.json``, no
@@ -115,6 +115,7 @@ from .const import (
     SERVICE_IMPORT_BOOTSTRAP,
     SERVICE_INSTALL_DASHBOARD,
     SERVICE_RESET_DAY_AHEAD_BIAS,
+    SERVICE_REVIEW_DC_DAY,
     SERVICE_ROLLBACK_LEARNERS,
     SERVICE_RUN_BOOTSTRAP,
     SERVICE_SUGGEST_SHADE_GROUPS,
@@ -384,6 +385,18 @@ def async_register_services(hass: HomeAssistant) -> None:
             supports_response=SupportsResponse.ONLY,
         )
 
+    if not hass.services.has_service(DOMAIN, SERVICE_REVIEW_DC_DAY):
+        async def _review_dc_day(call: ServiceCall) -> ServiceResponse:
+            return await _handle_review_dc_day(hass, call)
+
+        # This reads historical per-port measurements, even for entities the
+        # caller may have no right to see through the ordinary frontend.
+        async_register_admin_service(
+            hass, DOMAIN, SERVICE_REVIEW_DC_DAY, _review_dc_day,
+            schema=vol.Schema({vol.Optional(ATTR_ENTRY_ID): str, vol.Required(ATTR_DATE): str}),
+            supports_response=SupportsResponse.ONLY,
+        )
+
     if not hass.services.has_service(DOMAIN, SERVICE_GET_ISSUED_FORECAST):
 
         async def _get_issued_forecast(call: ServiceCall) -> ServiceResponse:
@@ -396,6 +409,30 @@ def async_register_services(hass: HomeAssistant) -> None:
             schema=GET_ISSUED_FORECAST_SCHEMA,
             supports_response=SupportsResponse.ONLY,
         )
+
+
+async def _handle_review_dc_day(hass: HomeAssistant, call: ServiceCall) -> ServiceResponse:
+    from . import _dc_review
+
+    target = _resolve_single_coordinator(hass, call.data.get(ATTR_ENTRY_ID))
+    try:
+        day = date.fromisoformat(call.data[ATTR_DATE])
+    except ValueError:
+        raise ServiceValidationError("Expected a date in YYYY-MM-DD format.") from None
+    if day.isoformat() != call.data[ATTR_DATE]:
+        raise ServiceValidationError("Expected a date in YYYY-MM-DD format.")
+    try:
+        # Read-only, but the issue, late veto and Recorder evidence must
+        # describe one revision, even if a nightly catch-up is in progress.
+        async with target._operations.work(mutate=True):
+            if hass.data.get(DOMAIN, {}).get(target.entry.entry_id) is not target:
+                raise RuntimeError("Entry replaced")
+            report = await _dc_review.historical(target, day)
+    except Exception:
+        raise HomeAssistantError("Could not verify the DC measurements for this date.") from None
+    if hass.data.get(DOMAIN, {}).get(target.entry.entry_id) is not target:
+        raise ServiceValidationError("The selected entry changed during the review.")
+    return {"result": report}
 
 
 def _measurement_coordinator(

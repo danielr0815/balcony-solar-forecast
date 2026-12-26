@@ -15,7 +15,7 @@ from .const import (
     CLOUD_CLASSES,
     NIGHTLY_CATCHUP_MAX_DAYS,
 )
-from .core import IssuedSnapshot, shadow_trial
+from .core import IssuedSnapshot, shadow_trial, shadow_trial_phases
 from .core.config_fingerprint import site_fingerprint
 from .core.measurement_quality import dc_power
 from .core.provenance import dc_bindings_digest, digest
@@ -61,16 +61,17 @@ async def capture(coord, day, raw, generation, data):
     if coord._issued_after_cutoff(snap, day):
         return
     identity = _identity(coord)
-    candidate = await coord.hass.async_add_executor_job(
-        shadow_trial.calculate, site, context.weather, context.now, context.tz, context.hooks, day,
+    curves = await coord.hass.async_add_executor_job(
+        shadow_trial.calculate_curves, site, context.weather, context.now, context.tz, context.hooks, day,
     )
     iso = day.isoformat()
-    if (not candidate or not has_current_time_zone(coord, context) or coord._store.get_issued(iso) is not raw
+    if (curves is None or not has_current_time_zone(coord, context) or coord._store.get_issued(iso) is not raw
             or identity != _identity(coord) or not coord._scoreboard_enabled):
         return
     # The challenger cannot inherit an earlier publication timestamp.
     finished = dt_util.utcnow().isoformat()
     hours = _nightly._local_day_hour_keys(day)
+    candidate = curves.hourly_wh
     if not all(_curve(candidate.get(m), hours) for m in _MODULES):
         return
     trial = {
@@ -80,6 +81,10 @@ async def capture(coord, day, raw, generation, data):
     timing, _ = _trial_timing(coord, snap, day, {**trial, "forecast": candidate})
     if timing is not IssueTiming.ELIGIBLE:
         return
+    if phase_forecast := shadow_trial_phases.capture(
+        raw, generation, day, context.tz, curves, hours, context.dc_bindings,
+    ):
+        trial["phase_forecast"] = phase_forecast
     bindings = _counter_bindings(coord)
     if sources := {m: bindings[m].source for m in _MODULES if m in bindings}:
         trial["counter_sources"] = sources
@@ -148,7 +153,57 @@ def _error_sums(pairs):
                for i, name in enumerate(_ERROR_FIELDS)}}
 
 
-def assess(coord, day, *, before_refresh=False):
+def _phase_evidence(coord, day, raw, trial, five_minute, ready, *, collapse=None):
+    saved = shadow_trial_phases.archive(raw, trial, trial["forecast"]["M4"])
+    if (saved is None or not _matches_phase_binding(coord, saved)
+            or ready is None or dt_util.utcnow() < dt_util.as_utc(_nightly._local_day_bounds(day)[1])):
+        return None
+    iso = day.isoformat()
+    previous = trial.get("phase_evidence")
+    if isinstance(previous, dict) and previous.get("status") == "late":
+        status = "late"
+    else:
+        status = shadow_trial_phases.timing(saved, five_minute or {}, ready)
+        # A partial reread cannot overturn a previously proven collapse.
+        unresolved = collapse is None and isinstance(previous, dict) and previous.get("status") == "collapse_day"
+        if status != "late" and (collapse or unresolved or coord._is_collapse_day(iso, raw, coord._store.get_actuals(iso))):
+            status = "collapse_day"
+    if five_minute is None and status == "assessed":
+        return None
+    return saved, shadow_trial_phases.evidence(saved, five_minute or {}, status=status, ready=ready)
+
+
+def _matches_phase_binding(coord, saved):
+    return saved.get("dc_bindings_sha256") == dc_bindings_digest(coord.entry.entry_id, coord._site)
+
+
+def _phase_report(raw, saved, evidence, ready, *, issue_status=None):
+    return {
+        **shadow_trial_phases.for_diagnostics(saved, evidence, ready, issue_status=issue_status),
+        "issue_time_zone": raw.get("issue_time_zone"),
+        "effective_issue_at_utc": dt_util.as_utc(ready).isoformat() if ready is not None else None,
+    }
+
+
+def phase_review(coord, day, five_minute, *, collapse=None):
+    """Reassess the recorded quarter-hour issue without writing a diagnostic or score."""
+    if not getattr(coord, "_scoreboard_enabled", False) or conflicting_meters(coord._site):
+        return None
+    raw = coord._store.get_issued(day.isoformat())
+    trial = _archived_trial(raw, day, _identity(coord))
+    if trial is None:
+        return None
+    timing, ready = _trial_timing(coord, IssuedSnapshot.from_dict(raw), day, trial)
+    if timing is not IssueTiming.ELIGIBLE:
+        return None
+    review = _phase_evidence(coord, day, raw, trial, five_minute, ready, collapse=collapse)
+    if review is None:
+        return None
+    saved, evidence = review
+    return _phase_report(raw, saved, evidence, ready)
+
+
+def assess(coord, day, *, before_refresh=False, five_minute=None, collapse=None):
     """Refresh only measurement evidence, never the two archived forecasts."""
     if conflicting_meters(coord._site):
         return
@@ -163,18 +218,34 @@ def assess(coord, day, *, before_refresh=False):
         if trial is None or trial.get("late"):
             return
         snap = IssuedSnapshot.from_dict(raw)
-        timing, _ = _trial_timing(coord, snap, day, trial)
+        timing, ready = _trial_timing(coord, snap, day, trial)
         if timing is IssueTiming.LATE:
             updated = _late_trial(trial)
         elif (timing is IssueTiming.UNVERIFIED or before_refresh
-                or not coord._scoreboard_enabled or _nightly.needs_power_verification(coord, iso)):
+                or not coord._scoreboard_enabled):
             return
         else:
-            evidence, weather = _evidence(coord, day, raw, trial) or (None, None)
-            if trial.get("evidence") == evidence and (trial.get("weather_evidence") or None) == (weather or None):
-                return
-            updated = {**trial, "evidence": evidence, "weather_evidence": weather}
-        coord._store.record_issued(iso, {**raw, "shadow_trial": updated})
+            updated = trial
+            if not _nightly.needs_power_verification(coord, iso):
+                evidence, weather = _evidence(coord, day, raw, trial) or (None, None)
+                if trial.get("evidence") != evidence or (trial.get("weather_evidence") or None) != (weather or None):
+                    updated = {**trial, "evidence": evidence, "weather_evidence": weather}
+            if trial.get("phase_forecast"):
+                # The trial's old sums remain usable when the optional new evidence fails.
+                try:
+                    reviewed = _phase_evidence(coord, day, raw, trial, five_minute, ready, collapse=collapse)
+                    if reviewed is not None:
+                        saved, current = reviewed
+                        previous = trial.get("phase_evidence")
+                        evidence = shadow_trial_phases.retain_after_gap(
+                            saved, previous, current, ready, five_minute or {},
+                        )
+                        if evidence != previous:
+                            updated = {**updated, "phase_evidence": evidence}
+                except Exception:
+                    _LOGGER.warning("Shadow phase comparison skipped for %s", iso, exc_info=True)
+        if updated != trial:
+            coord._store.record_issued(iso, {**raw, "shadow_trial": updated})
     except Exception:
         _LOGGER.warning("Shadow comparison skipped for %s", iso, exc_info=True)
 
@@ -214,7 +285,9 @@ def _trial_timing(coord, snap, day, trial):
 
 
 def _late_trial(trial):
-    return {**trial, "late": True, "evidence": None, "counter_evidence": None, "weather_evidence": None}
+    updated = {**trial, "late": True, "evidence": None, "counter_evidence": None, "weather_evidence": None}
+    updated.pop("phase_evidence", None)
+    return updated
 
 
 def _counter_issue(coord, day, raw, snap, trial):
@@ -423,10 +496,13 @@ def public_day(raw, day):
         stamp = datetime.fromisoformat(trial["computed_at"])
         if stamp.tzinfo is None or not all(_curve(curves[m], hours) for m in _MODULES):
             return None
-        return {"model": _MODEL, "basis": "DC", "computed_at": stamp.isoformat(),
-                "hourly_wh": {m: dict(curves[m]) for m in _MODULES}}
+        result = {"model": _MODEL, "basis": "DC", "computed_at": stamp.isoformat(),
+                  "hourly_wh": {m: dict(curves[m]) for m in _MODULES}}
     except (KeyError, TypeError, ValueError, OverflowError):
         return None
+    if saved := shadow_trial_phases.archive(raw, trial, hours):
+        result["quarter_hourly_wh"] = shadow_trial_phases.public(saved)
+    return result
 
 
 def _valid_evidence(evidence, hour_count):
@@ -481,6 +557,7 @@ def summary(coord):
     if not getattr(coord, "_scoreboard_enabled", False) or not hasattr(store, "issued_dates"):
         return None
     dates, paired, scores = [], [], []
+    phase_days = {}
     by_weather = {label: [] for label in CLOUD_CLASSES}
     identity = None
     try:
@@ -499,7 +576,13 @@ def summary(coord):
                 continue
             dates.append(iso)
             evidence = trial.get("evidence")
-            timing, _ = _trial_timing(coord, IssuedSnapshot.from_dict(raw), day, trial)
+            timing, ready = _trial_timing(coord, IssuedSnapshot.from_dict(raw), day, trial)
+            saved = shadow_trial_phases.archive(raw, trial, trial["forecast"]["M4"])
+            if saved is not None and _matches_phase_binding(coord, saved):
+                phase_days[iso] = _phase_report(
+                    raw, saved, trial.get("phase_evidence"), ready,
+                    issue_status=timing.value if timing is not IssueTiming.ELIGIBLE else None,
+                )
             if timing is not IssueTiming.ELIGIBLE or not _valid_evidence(evidence, len(trial["forecast"]["M4"])):
                 continue
             paired.append(iso)
@@ -518,4 +601,5 @@ def summary(coord):
             "hourly_by_weather": {label: {m: _errors(groups, m) for m in _MODULES}
                                   for label, groups in by_weather.items()},
             "pair_hourly_10_14": _errors(scores, "pair_hourly_10_14"),
-            "pair_production_day": _errors(scores, "pair_production_day")}
+            "pair_production_day": _errors(scores, "pair_production_day"),
+            **({"wall_phases": shadow_trial_phases.summary(phase_days)} if phase_days else {})}

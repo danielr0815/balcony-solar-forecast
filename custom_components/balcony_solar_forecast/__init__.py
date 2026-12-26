@@ -43,9 +43,9 @@ type BalconySolarConfigEntry = ConfigEntry[BalconySolarCoordinator]
 async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     """Register the integration services (quality-scale ``action-setup``).
 
-    All 10 services (get_forecast / import_bootstrap / run_bootstrap /
+    All 11 services (get_forecast / import_bootstrap / run_bootstrap /
     rollback_learners / reset_day_ahead_bias / dump_shademap / install_dashboard
-    / suggest_shade_groups / get_shade_profile / get_issued_forecast) are
+    / suggest_shade_groups / get_shade_profile / get_issued_forecast / review_dc_day) are
     registered here — once, independent of any config entry — and stay
     registered, so an automation firing while no entry is loaded gets a clear
     ServiceValidationError instead of "Service not found". The handlers resolve
