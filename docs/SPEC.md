@@ -1,6 +1,6 @@
 # Spezifikation: Balcony Solar Forecast — Mehrebenen-PV-Prognose mit Selbstlernen
 
-> **Gilt für Version: 0.35.0** · Zuletzt aktualisiert: 2026-12-26
+> **Gilt für Version: 0.36.0** · Zuletzt aktualisiert: 2026-12-26
 >
 > Diese Spezifikation beschreibt **ausschließlich den Ist-Stand dieser Version**:
 > was die Integration `balcony_solar_forecast` heute tut und tun muss. Sie
@@ -2221,6 +2221,89 @@ für bis zu 14 gewertete Tage. Ein bestätigter verspäteter Ausgabetermin
 zieht auch die zugehörige AC-Wertung im Nachholfenster zurück. Der Vergleich
 ändert weder Lerner noch ausgegebene Leistung oder DC-Wertung.
 
+**Eigenständige DC-Stundenwertung und Randenergie.** Die reguläre Tages-
+und Stunden-MAE über vollständig belegte Tage bleibt erhalten. Der Nachtlauf
+berechnet zusätzlich aus derselben Statistikabfrage eine eigene Auswertung
+für Tage mit ganzstündigen UTC-Grenzen, auch wenn Pflichtstunden fehlen.
+Der Prüfzeitraum umfasst alle geometrischen Tageslichtstunden und Stunden
+mit positiver Prognose oder positivem vollständigem Modul-Stundenwert.
+Ausgegebene Kurve, Wetter, Zeitpunkt, Modulzuordnung und Plausibilität
+bleiben verbindlich. Bei Unterschreitung der 75-%-Tagesgrenze zählen
+weiterhin vollständige gemeinsame Stunden, ohne Tagesschätzung und ohne
+Lernfreigabe. Bereits der Beginn eines positiven Fünfminutenintervalls
+vor der Ausgabe sperrt die Zusatzwertung für diese Ausgabe dauerhaft.
+Der gesonderte Beleg `dc_review_late` bleibt beim Ausgabe-Archiv.
+Eine korrigierte Messreihe kann eine Schätzung bei neuen Lücken oder
+Produktionskollaps zurückziehen. Bei Altarchiven markiert die Messhistorie
+mit `review_unverified` eine erstmalig nachträglich erstellte oder
+gewechselte Bindung, die keine historische Auswertung autorisiert. Die zusätzlichen Ergebnisse ändern keine anderen Wertungen,
+Prognosen, Messreihen oder Lernstände.
+
+Das Attribut `dc_observed_hours` am Tages-MAE-Sensor und im Scoreboard
+nennt den ersten und letzten geprüften Tag, die Zahl gemeinsamer vollständiger
+Stunden `n`, die Sollzahl `expected` und die nach Stunden gewichtete
+`mae_wh` in Wh DC. Die Zeitstempel im Diagnoseblock `dc_reviews` sind
+UTC-Stunden- bzw. Intervallanfänge. Pro Tag stehen dort verglichene Energie,
+Bias (Prognose minus Messung), belegte und fehlende Stunden sowie pro Modul
+die Anzahl gültiger Messintervalle, ihre Grenzen und innere Lücken.
+Bei verworfenen Auswertungen nennt `dc_review_exclusions` pro Datum den
+Grund, etwa `late`, `production_collapse`, `dead_channel` oder
+`frozen_channel`. Diese Tage zählen nicht zum Stundenmittel.
+`observed_wh` summiert alle vorhandenen plausiblen Fünfminutenmittel mit
+5/60 h einschließlich angebrochener Stunden. Diese Beobachtung kann bei
+Übergängen innerhalb eines Intervalls vom exakten Integral abweichen.
+
+Nur bei konsistenten Schlafgrenzen auf allen Messkanälen und fehlenden
+Pflichtstunden ohne innere Lücke wird diese Summe zusätzlich als
+`estimated_day_wh` mit `estimated_day_error_wh` gegen die vollständige
+DC-Tagesprognose ausgewiesen. Diese Schätzung unterstellt vernachlässigbare
+unbeobachtete Randenergie. Es entstehen keine synthetischen Messpunkte.
+Die Prüfung wird im regulären Nachholfenster erneut ausgeführt, da der
+Folgetag den Zählerbeleg erst nach dem Aufwachen liefern kann. Der separate
+Store-Abschnitt `dc_reviews` enthält maximal 14 datumsbezogene Berichte
+und nutzt die gebündelte Speicherung. Ältere Speicherstände bleiben lesbar.
+
+Die Admin-Aktion `review_dc_day` erfordert ein geschlossenes lokales Datum
+`date` im Format JJJJ-MM-TT, optional `entry_id`. Sie liefert unter
+`result` eine neu berechnete Prüfung dieses einen Tages, einschließlich
+`shadow_phases` bei geeigneter Archivlage, ohne irgendeine Speicherung.
+Die Prüfung läuft je Anlage exklusiv zum Nachtjob und kontrolliert
+verspätete Ausgaben nach dem Lesen der Portverläufe erneut.
+Neue Ausgaben binden die DC-Quellen per Hash. Für ältere Ausgaben muss
+die damalige Messzuordnung noch belegt sein. Fehlende Statistik-, Zeit-,
+Wetter- oder Zuordnungsbelege führen zu einem Status statt eines erfundenen
+Ertrags. Das Nachlesen verlängert die Aufbewahrung im Recorder nicht.
+
+**Hoymiles-Randphasen.** Die Diagnose liefert je konfiguriertem Modul
+`status`, `start_status` und `end_status`. Sie verwendet Registry-Bindungen
+zweier eindeutig zugeordneter Hoymiles-Ports am selben Gerät und Config-Entry.
+Leistungssensoren, Fehlercodes und Tages-/Gesamtzähler werden anhand ihrer
+Registry-Identität zusammengeführt. Der Recorder liefert die Zustände für
+alle erkannten Paare gebündelt. Die Auswertung nutzt die Grenzen des lokalen
+Kalendertags und prüft Zählerstände vom Vortag bis zum Aufwachen am Folgetag.
+
+`status: sleep_consistent` bedeutet, dass beide Partner im Abstand von
+höchstens zwei Sekunden gemeinsam verfügbar bzw. unverfügbar wurden, in
+den ersten und letzten Leistungszuständen und Fünfminuten-Buckets höchstens
+1 W DC zeigten und beim Aufwachen steigenden bzw. beim Einschlafen fallenden
+geometrischen Sonnenstand im Bereich ±4° hatten. Die lückenlosen gültigen
+Fünfminutenwerte, der Fehlercode 0 und die je Port miteinander vereinbaren
+Tages- und Gesamtzähler bestätigen das Muster. Ein gemeinsamer
+Wiederanlauf von höchstens einer Minute in den ersten fünf Minuten kann
+dazugehören, wenn die Zähler dieselbe Unterbrechung vor dem ersten Zuwachs
+belegen. Start- und Endstatus beschreiben die einzelnen Übergänge. Bei
+widersprüchlichen oder fehlenden Belegen weist der Gesamtstatus auf die
+fehlende Bestätigung hin. Bestätigte Zählerstände sind separat als
+`counter_wh` mit `counter_basis: hoymiles_firmware_ac_estimate` verfügbar.
+Die Zeitfelder `first_power_at`, `last_power_at`, `unavailable_at` und die
+optionale Liste `internal_transitions` geben die beobachteten Recorder-Zeiten
+pro Port in UTC wieder.
+
+Die Diagnose lässt fehlende DC-Werte unbekannt und bewahrt die gemessenen
+Randintervalle. Die Bewertung beschreibt die Verfügbarkeit in Home Assistant.
+Ein in beiden Ports übereinstimmendes Schlafmuster lässt Kommunikationsfehler
+während nicht beobachteter Zeiträume offen.
+
 **Passiver Parallelvergleich für M4 und M8.** Bei aktivem Scoreboard
 und beiden gebundenen DC-Messkanälen legt der Nachtjob zusätzlich den
 Versuch `m48-beam5-v1` im bestehenden 90-Tage-Archiv an. Er gilt nur für
@@ -2246,7 +2329,7 @@ Nur vollständige lokale Tage mit ganzstündigen UTC-Grenzen und verwertbaren
 Viertelstunden sind zulässig. In Mitteleuropa sind das je nach Zeitumstellung
 23, 24 oder 25 Stunden. Keine Ergänzung historischer
 Ausgaben mit späteren Lernständen. Der Kandidat hat eine eigene Fertigstellungszeit.
-Die Zeitprüfung aus §15.4 gilt für beide Kurven. Bestätigte Verspätung des
+Die Zeitprüfung aus §15.2 gilt für beide Kurven. Bestätigte Verspätung des
 Kandidaten bleibt auch nach einer Messwertrevision gesperrt. Ein Fehler im
 Zusatzlauf verwirft keine reguläre Prognose.
 
@@ -2277,6 +2360,86 @@ absolute Fehler in Wh DC. Bei fehlenden Paaren sind beide Werte `null`.
 nach archivierter Wetterklasse. Stunden mit Zellwechsel, unbekannter Klasse
 oder ausschließlich Nullwerten entfallen. Die Fehler werden über die Zahl
 der gültigen Stunden gewichtet.
+
+**Viertelstundenvergleich an der Wand.** Neue Archive von `m48-beam5-v1`
+speichern im selben Ausgabeschritt die korrigierten DC-Viertelstunden beider
+Modelle für M4 und M8 in Wh. Die produktive Reihe stammt direkt aus der
+bereits veröffentlichten Generation, die Kandidatenreihe aus demselben Lauf
+wie die Kandidatenstunden. Der Ausgabestand, der Konfigurations- und
+Messbindungsnachweis sowie die UTC-Intervallstarts sind an das Archiv
+gebunden. Alte Ausgaben ohne diese Reihen können für den Phasenvergleich
+nicht verwendet werden. Die Stunden-, Tages- und Zählervergleiche behalten
+ihre eigene Grundlage.
+
+Der Phasenplan `m48-wall-az-v1` verwendet den Sonnenstand in der Mitte
+jeder Viertelstunde bei Sonnenhöhe über 0°. Das gemeinsame Azimutfenster
+reicht von einschließlich 170° bis ausschließlich 210°. Die Vorphase endet
+am frühesten Startknoten der Teilstufe von M4 und M8, die Teilphase endet
+bei 192,5°, und der Wandübergang endet bei 195°. Ab 195° gehören zum
+Abschnitt volle Abschattung nur Mittelpunkte, an denen das statische
+Horizontprofil beide Module für Direktlicht sperrt. Die Phasennamen
+beschreiben den geometrischen Plan. Das Verfahren schätzt keinen
+beobachteten Schattenbeginn und lässt eine Viertelstunde ungeteilt.
+
+Nach Ende des lokalen Tages zählt ein geplantes Intervall bei nachgewiesen
+rechtzeitiger Ausgabe und unveränderter Messbindung nur, wenn für jedes
+Modul die drei zugehörigen fünfminütigen Recorder-Statistiken vollständig
+und gültig sind. Ihre Mittelwerte werden mit jeweils 5/60 h in DC-Energie
+umgerechnet. Einzelne fehlende oder ungültige Werte schließen die ganze
+Viertelstunde aus. Positive Fünfminutenwerte mit Intervallbeginn vor dem
+späteren Ausgabezeitpunkt können eine Phasenwertung dauerhaft sperren.
+Die Phasenwertung erfordert kein gewertetes Tagespaar. Bekannte
+Kollapstage werden ausgeschlossen.
+
+`shadow_trial.wall_phases` in der Diagnose zeigt die geplanten,
+geprüften und gemeinsamen Viertelstunden je Phase. Je Ausgabestand
+erscheinen MAE und Bias in Wh DC über die gemeinsamen Intervalle getrennt
+für M4, M8 und die Summe beider Module. Für die Summe wird erst je Intervall
+der Fehler beider Module addiert und dann sein Betrag gebildet. Bei null
+gültigen Paaren erscheinen die Fehlermittel als `null`. Negative
+Biaswerte bedeuten Unterprognose. Der Tagesnachweis zeigt den effektiven
+Ausgabezeitpunkt, die Ausgabezeitzone, die ersten und letzten geplanten
+UTC-Intervalle sowie fehlende oder ungültige Abschnitte je Modul oder auf
+beiden Modulen. Es werden nur die Fehler-Summen und Abdeckungszahlen
+gespeichert. Nachprüfungen im Nachtlauf ersetzen die Phasenbelege für
+denselben Tag, wenn kompatible Messdaten bereitstehen.
+
+Die optionale Modulantwort von `get_issued_forecast` zeigt
+`shadow_trial.quarter_hourly_wh` mit Ausgabestand, UTC-Viertelstunden
+sowie dem bei Ausgabe festgelegten Plan `phase_by_slot`. Interne
+Messbindungshashes sind privat.
+
+**Betriebsfenster von M4 und M8.** Der Parallelvergleich betrachtet
+zusätzlich alle gemeinsam belegten Viertelstunden des abgeschlossenen
+lokalen Tages ab dem späteren Ausgabezeitpunkt beider Modelle. Dafür
+müssen für denselben UTC-Viertelstundenstart die archivierten Werte beider
+Modelle und je drei gültige Fünfminutenwerte von M4 und M8 vorliegen. Die
+Wertung gilt auch außerhalb des Azimutfensters. Unvollständige oder fehlende
+Intervalle liefern keine gemessene oder modellierte Energie für den
+Vergleich.
+
+`wall_phases.days[datum].operating_window` zeigt den zeitlichen Rahmen,
+die Zahl der möglichen und der belegten Viertelstunden, ihre UTC-Starts
+(`matched_slots_utc`), abgedeckte Energien (`energy_wh`) und mittlere
+Fehler (`mae_and_bias_wh`). Energien und Fehler sind je Modul und für
+ihre Summe in Wh DC angegeben. Alle Werte beruhen auf denselben belegten
+Intervallen. Leere Vergleiche liefern `null` für Energien und mittlere
+Fehler. `wall_phases.operating_window_by_integration_version` summiert
+die Energien über die gewerteten Intervalle des jeweiligen Ausgabestands
+und gewichtet die mittleren Fehler mit der Zahl der belegten Viertelstunden.
+
+Ein positiver, gültiger Fünfminutenwert eines gebundenen DC-Kanals mit
+Intervallbeginn vor dem späteren Ausgabezeitpunkt sperrt den
+Viertelstundenvergleich dauerhaft, auch wenn zu diesem Zeitpunkt keine
+vollständige Messstunde verfügbar ist. Ein bestätigter Kollaps zieht die
+Viertelstundenwertung zurück. Erst ein neuer, ausreichend belegter
+Messtag gemäß §9.8 ohne Produktionseinbruch hebt diese Sperre auf.
+Eine neue kompatible Nachtabfrage ersetzt die Belege bei vollständiger
+Abdeckung aller zuvor gewerteten Viertelstunden. Bei abgelaufener
+Recorder-Historie bleiben die Belege erhalten. Enthält eine zuvor gewertete
+Viertelstunde jetzt ausdrücklich ungültige oder doppelte Messungen, wird
+die Wertung aus den aktuell gültigen gemeinsamen Intervallen neu gebildet.
+Die lesende historische Nachprüfung zeigt die aktuell verfügbaren Intervalle.
 
 **Separater Wechselrichtervergleich.** Bei aktivem Scoreboard und eindeutig
 zugeordneten Hoymiles-WiFi-Ports zeigt `inverter_counter_comparison` die
@@ -2904,6 +3067,7 @@ bzw. `OPTIONAL`).
 | Aktion | Antwort | Wirkung | Definition |
 |---|---|---|---|
 | `get_forecast` | `ONLY` | servierte Kurve (15-min + stündlich), Bänder nur wenn vorhanden — inkl. `band_source`/`band_source_by_day` | §14.4, §11.2 |
+| `review_dc_day` | `ONLY` | Admin, geschlossenen DC-Tag aus Archiv und Recorder prüfen, ohne Speicherung | §15.2 |
 | `get_issued_forecast` | `ONLY` | eingefrorene **as-issued**-Tageskurve aus dem 90-Tage-Ring (DC + `hourly_wh_ac`, `cloud_class_by_hour`, `applied_factor_by_hour`); Fehltreffer ist kein Fehler | §18.4, §16.2 |
 | `get_shade_profile` | `ONLY` | Verschattungsprofil für Modul/Datum **ohne** Änderung der Live-Auswahl und ohne den Memo zu verdrängen | §17, §18.3 |
 | `dump_shademap` | `ONLY` | gelernte Schattenkarte als Polartabelle je Kanal (visuelle Prüfung gegen bekannte Hindernisse) | §9.1 |

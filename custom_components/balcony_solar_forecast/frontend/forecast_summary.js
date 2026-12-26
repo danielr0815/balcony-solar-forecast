@@ -84,6 +84,14 @@ function describe(display, get, language, zone) {
     if (!a) return absent;
     const rows = [[de ? "Zuletzt bewertet" : "Last scored", a.newest_scored_date || "—"]];
     const check = a.last_checked_day;
+    const dc = a.dc_observed_hours;
+    if (dc?.expected > 0) {
+      rows.push([de ? "Belegte DC-Stunden" : "Verified DC hours", dc.n + " / " + dc.expected]);
+      if (dc.mae_wh != null) rows.push([de ? "Mittlerer absoluter Fehler" : "Mean absolute error", wh(dc.mae_wh)]);
+      if (dc.latest === check?.date && dc.latest_quality === "sleep_consistent") {
+        rows.push([de ? "Randlücken passen zur Wechselrichter-Ruhezeit." : "Edge gaps match inverter sleep."]);
+      }
+    }
     if (check?.date) rows.push([de ? "Letzte Prüfung" : "Last check", check.date]);
     if (check?.reason) rows.push([tr(scoreReasons[check.reason]) || (de ? "Tag nicht gewertet." : "Day not scored.")]);
     return rows;
@@ -115,7 +123,7 @@ class ForecastSummary extends HTMLElement {
     if (this._hass) this.hass = this._hass;
   }
   getCardSize() {
-    return this._config?.display === "projection" ? 5 : 3;
+    return this._config?.display === "score" ? 6 : this._config?.display === "projection" ? 5 : 3;
   }
   connectedCallback() {
     if (this._hass) this.hass = this._hass;

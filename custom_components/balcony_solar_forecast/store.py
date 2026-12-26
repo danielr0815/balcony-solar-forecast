@@ -161,6 +161,8 @@ _UNVERIFIED_INVERTER_CAL = "inverter_cal_unverified_legacy"
 _VERIFIED_ACTUALS = "verified_five_minute_actuals"
 _VERIFIED_LOCAL_EDGES = "verified_local_day_edges"
 _ACTUALS_CONTEXT = "verified_actuals_context"
+_DC_REVIEW_LATE = "dc_review_late"
+_DC_REVIEWS = "dc_reviews"
 _LATE_ISSUED = "confirmed_late_issued"
 _CONFIG_FINGERPRINT_CHANGED = "config_fingerprint_changed"
 _CLASSIFIER = "classifier_version"
@@ -577,6 +579,19 @@ def _validate_learner_sections(
         raw.get(STORE_KEY_LAST_PAYLOAD)
     )
     state[STORE_KEY_ISSUED_LOG] = _coerce_issued_ring(raw.get(STORE_KEY_ISSUED_LOG))
+    reviews = raw.get(_DC_REVIEWS)
+    if isinstance(reviews, dict) and reviews:
+        state[_DC_REVIEWS] = _trim_ring({
+            day: row for day, row in reviews.items()
+            if day in state[STORE_KEY_ISSUED_LOG] and isinstance(row, dict)
+        }, HOURLY_ACTUALS_RING_DAYS)
+    review_late = raw.get(_DC_REVIEW_LATE)
+    if isinstance(review_late, dict) and review_late:
+        state[_DC_REVIEW_LATE] = {
+            day: stamp for day, stamp in review_late.items()
+            if isinstance(stamp, str) and day in state[STORE_KEY_ISSUED_LOG]
+            and state[STORE_KEY_ISSUED_LOG][day].get("issued_at") == stamp
+        }
     late = raw.get(_LATE_ISSUED)
     if isinstance(late, dict):
         retained_late = {day: stamp for day, stamp in late.items()
@@ -610,6 +625,8 @@ def _validate_learner_sections(
                     bindings = evidence.get("bindings")
                     first = evidence.get("first_edge_production")
                     entry: dict[str, object] = {}
+                    if evidence.get("review_unverified") is True:
+                        entry["review_unverified"] = True
                     if evidence.get("power_verified") is True:
                         entry["power_verified"] = True
                     if (isinstance(bindings, dict) and bindings.keys() == state[STORE_KEY_ACTUALS_LOG][day].keys()
@@ -1370,6 +1387,12 @@ class ForecastStore:
     def actuals_bindings(self, iso_date: str) -> dict[str, str] | None:
         return self._data.get(_ACTUALS_CONTEXT, {}).get(iso_date, {}).get("bindings")
 
+    def legacy_review_bindings(self, iso: str) -> dict[str, str] | None:
+        context = self._data.get(_ACTUALS_CONTEXT, {}).get(iso, {})
+        if context.get("review_unverified") or not self.has_verified_actuals(iso):
+            return None
+        return self.actuals_bindings(iso)
+
     def first_actuals_edge_production(self, iso_date: str) -> str | None:
         return self._data.get(_ACTUALS_CONTEXT, {}).get(iso_date, {}).get("first_edge_production")
 
@@ -1429,6 +1452,12 @@ class ForecastStore:
                     and previous_edges == local_day_edges_complete and previous_bindings == bindings
                     and first_edge_production == old_first and clipped == old_clipped):
                 return False
+        # A first read or rebind *after* upgrade cannot prove the binding
+        # of an earlier untagged issue. Keep that veto across retries/restarts.
+        issue = self.get_issued(iso_date)
+        unverified = (issue is not None and "dc_source" not in issue and (
+            replace_binding or not previous_bindings or self.legacy_review_bindings(iso_date) != bindings
+        ))
         self.record_actuals(iso_date, daily)
         self.record_hourly_actuals(iso_date, hourly)
         retained = self._data[STORE_KEY_HOURLY_ACTUALS]
@@ -1443,6 +1472,8 @@ class ForecastStore:
             self._data[_VERIFIED_LOCAL_EDGES] = sorted(set(edges).intersection(self._data[_VERIFIED_ACTUALS]))
         context = self._data.get(_ACTUALS_CONTEXT, {})
         evidence: dict[str, object] = {"power_verified": True}
+        if unverified:
+            evidence["review_unverified"] = True
         if bindings is not None:
             evidence["bindings"] = dict(bindings)
         if first_edge_production is not None:
@@ -1911,6 +1942,29 @@ class ForecastStore:
     # ------------------------------------------------------------------
     # v3: scoreboard state (SPEC §15.2) — owner: scoreboard/store
     # ------------------------------------------------------------------
+
+    def dc_review_late(self, iso: str) -> str | None:
+        return self._data.get(_DC_REVIEW_LATE, {}).get(iso)
+
+    def record_dc_review_late(self, iso: str, issued_at: str) -> None:
+        # Keep the veto as long as the original issue, independently of
+        # shorter-lived hourly reviews and of the regular learner guards.
+        if self.dc_review_late(iso) != issued_at:
+            vetoes = self._data.setdefault(_DC_REVIEW_LATE, {})
+            vetoes[iso] = issued_at
+            _trim_ring(vetoes, _ISSUED_RING_DAYS)
+            self._data.get(_DC_REVIEWS, {}).pop(iso, None)
+            self._schedule_save()
+
+    def dc_reviews(self) -> dict[str, dict]:
+        return self._data.get(_DC_REVIEWS, {})
+
+    def record_dc_review(self, iso: str, review: dict) -> None:
+        ring = self._data.setdefault(_DC_REVIEWS, {})
+        if ring.get(iso) != review:
+            ring[iso] = review
+            _trim_ring(ring, HOURLY_ACTUALS_RING_DAYS)
+            self._schedule_save()
 
     def get_scoreboard_state(self) -> ScoreboardState:
         """Return the persisted scoreboard day-ring (empty if absent/corrupt)."""

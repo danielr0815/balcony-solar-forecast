@@ -154,6 +154,40 @@ def test_dst_days_have_complete_unique_utc_hour_keys(day, count):
     hours = [(first + timedelta(hours=i)).isoformat() for i in range(count)]
     assert first + timedelta(hours=count) == end
     assert result == {name: dict.fromkeys(hours, 0.0) for name in ("M4", "M8")}
+    curves = shadow_trial.calculate_curves(SITE, weather, NOON, tz, None, day)
+    assert curves is not None
+    expected = {(first + timedelta(minutes=15 * i)).isoformat() for i in range(count * 4)}
+    assert all(quarters.keys() == expected for quarters in curves.quarter_hourly_wh.values())
+
+
+def test_wall_phase_plan_uses_half_open_azimuth_bands_at_the_midpoints(monkeypatch):
+    examples = [
+        (169.99, 30, None),
+        (170.0, 30, "before"),
+        (189.99, 30, "before"),
+        (190.0, 30, "partial"),
+        (192.49, 30, "partial"),
+        (192.5, 30, "wall_transition"),
+        (194.99, 30, "wall_transition"),
+        (195.0, 30, "full_shadow"),
+        (209.99, 30, "full_shadow"),
+        (210.0, 30, None),
+        (190.0, 0, None),
+    ]
+    starts = [NOON + timedelta(minutes=15 * i) for i in range(len(examples))]
+    at_midpoint = {start + timedelta(minutes=7, seconds=30): (az, el)
+                   for start, (az, el, _) in zip(starts, examples, strict=True)}
+
+    def sun_position(at, latitude, longitude):
+        return at_midpoint.get(at, (10 + (at - NOON).total_seconds() / 3600, -5))
+
+    monkeypatch.setattr(solpos, "sun_position", sun_position)
+    curves = shadow_trial.calculate_curves(SITE, _weather(), NOON, UTC, None, DAY)
+    assert curves is not None
+    assert curves.phase_by_slot == {
+        start.isoformat(): expected for start, (_, _, expected) in zip(starts, examples, strict=True)
+        if expected is not None
+    }
 
 
 def test_day_with_split_utc_hours_is_rejected():

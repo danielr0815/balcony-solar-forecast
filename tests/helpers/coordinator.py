@@ -184,6 +184,19 @@ class _FakeStore:
             del self.snapshots[: len(self.snapshots) - LEARNER_SNAPSHOT_RING]
 
     # v1 rings
+    def dc_review_late(self, iso):
+        return getattr(self, "review_late", {}).get(iso)
+
+    def record_dc_review_late(self, iso, issued_at):
+        self.review_late = {**getattr(self, "review_late", {}), iso: issued_at}
+        self.dc_reviews().pop(iso, None)
+
+    def dc_reviews(self):
+        return getattr(self, "reviews", {})
+
+    def record_dc_review(self, iso, review):
+        self.reviews = {**self.dc_reviews(), iso: review}
+
     def get_issued(self, iso):
         return self.issued.get(iso)
 
@@ -216,6 +229,8 @@ class _FakeStore:
 
     def actuals_bindings(self, iso):
         return getattr(self, "verified_bindings", {}).get(iso)
+
+    legacy_review_bindings = actuals_bindings
 
     def first_actuals_edge_production(self, iso):
         return getattr(self, "actuals_edge_production", {}).get(iso)

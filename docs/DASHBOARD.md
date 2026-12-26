@@ -458,3 +458,34 @@ selected toggle states are exposed to assistive technology.
 Shared local modules own discovery/services, site calendar arithmetic and
 accessible controls. Cards propagate their resource URL's version query to all
 module imports. These files need no additional Lovelace resource entries.
+
+### DC-Wertung bei schlafenden Wechselrichtern
+
+Die Diagnosekarte zeigt die belegten DC-Stunden und ihren mittleren
+absoluten Fehler auch dann, wenn die vollständige Tageswertung aussteht.
+Die erste Zahl zählt Stunden mit vollständigen Messungen aller zugeordneten
+Module. Die zweite Zahl nennt die erforderlichen Stunden der geprüften Tage.
+Der Tages-MAE-Sensor enthält im Attribut `dc_observed_hours` auch den
+Zeitraum der Auswertung. Der bisherige Tageswert bleibt streng.
+
+Für einen einzelnen abgeschlossenen Tag können Administratoren unter
+**Entwicklerwerkzeuge → Aktionen** eine lesende Nachprüfung aufrufen.
+
+```yaml
+action: balcony_solar_forecast.review_dc_day
+data:
+  date: "2026-12-25"
+```
+
+Bei mehreren Anlagen zusätzlich `entry_id` auswählen. Die Antwort unter
+`result` enthält in `modules` die fehlenden UTC-Stunden und die Belege
+der Randphasen. `sleep_consistent` bezeichnet einen zu den übrigen Messungen
+passenden Schlafzustand. Die separate Schätzung `estimated_day_wh` kann erst
+nach dem nächsten Aufwachen bestätigt werden. Bei `internal_gap` fehlen
+Messintervalle innerhalb der Betriebszeit. Bei `unverified_edges` reichen
+die Randbelege nicht aus. Dann die betroffenen Ports im Recorder prüfen.
+Fehlen historische Belege, bleibt die Auswertung eingeschränkt.
+
+Im Diagnosedownload dokumentiert `shadow_trial.wall_phases` die gemeinsamen
+Viertelstunden von M4 und M8 vor, während und nach dem Übergang zur Hauswand.
+Nur ab Einführung dieser Archivierung stehen die Werte zur Verfügung.

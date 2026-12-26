@@ -181,6 +181,7 @@ async def async_nightly_job(coord, now: datetime | None = None) -> None:
             needs_units or changed_binding or recorded_bindings is None
         )
         refreshed = False
+        reading = None
         actuals_reason = Exclusion.MISSING_ACTUALS
         missing_hours = None
         if not preserve_dc and (
@@ -195,6 +196,7 @@ async def async_nightly_job(coord, now: datetime | None = None) -> None:
             if read is None:
                 actuals_reason = Exclusion.ACTUALS_READ_FAILED
             else:
+                reading = getattr(read, "reading", None)
                 daily, hourly = read
                 # A day that failed the frozen-channel gate returns empty;
                 # do NOT record it, so a later manual re-run can fill it.
@@ -234,7 +236,14 @@ async def async_nightly_job(coord, now: datetime | None = None) -> None:
                 _LOGGER.warning("AC comparison failed for %s", iso, exc_info=True)
         if time_zone_state(coord, stamp) != zone:
             return
-        _shadow_trial.assess(coord, day)
+        from . import _dc_review
+
+        buckets, collapse = None, None
+        if reading is not None and not confirmed_late:
+            buckets, collapse = await _dc_review.nightly(coord, day, reading)
+            if time_zone_state(coord, stamp) != zone:
+                return
+        _shadow_trial.assess(coord, day, five_minute=buckets, collapse=collapse)
         await _shadow_trial.check_counters(coord, day)
         if time_zone_state(coord, stamp) != zone:
             return
@@ -484,6 +493,8 @@ async def snapshot_issued(coord, today: date) -> None:
         leading_edge_forecast_known=True if complete_day else None,
     )
     raw = snapshot.to_dict()
+    if isinstance(binding := data.get("forecast_dc_bindings_sha256"), str):
+        raw["dc_source"] = binding
     coord._store.record_issued(iso, raw)
     # The normal archive is durable independently of the optional calculation.
     try:

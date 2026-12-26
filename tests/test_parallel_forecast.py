@@ -118,7 +118,7 @@ async def test_production_survives_without_candidate(coord, monkeypatch, reason)
     if reason == 'executor':
         def broken(*args):
             raise RuntimeError('trial unavailable')
-        monkeypatch.setattr(_shadow_trial.shadow_trial, 'calculate', broken)
+        monkeypatch.setattr(_shadow_trial.shadow_trial, 'calculate_curves', broken)
     await coord._snapshot_issued(DAY)
     assert 'shadow_trial' not in service(coord)
     assert service(coord)['available']
@@ -228,3 +228,155 @@ async def test_no_private_payload_or_broken_curve_is_exported(coord):
     trial['forecast']['M4'][NOW.replace(minute=0).isoformat()] = True
     assert 'shadow_trial' not in service(coord)
     assert _shadow_trial.summary(coord) is None
+
+
+async def test_quarter_archive_is_the_published_dc_curve_and_new_trial_only(coord):
+    await publish(coord)
+    generation = coord._last_result
+    await coord._snapshot_issued(DAY)
+    response = service(coord)['shadow_trial']
+    quarters = response['quarter_hourly_wh']
+    assert quarters['integration_version'] == coord.data['provenance']['integration_version']
+    assert 'dc_bindings_sha256' not in quarters
+    for plane in generation.plane_results:
+        module = plane.name
+        assert quarters['production'][module] == {
+            slot.isoformat(): watts / 4
+            for slot, watts in zip(generation.slot_starts, plane.watts, strict=True)
+        }
+        for key, hourly in response['hourly_wh'][module].items():
+            hour = datetime.fromisoformat(key)
+            assert hourly == round(sum(
+                quarters['candidate'][module][hour.replace(minute=minute).isoformat()]
+                for minute in (0, 15, 30, 45)
+            ), 2)
+
+    trial = coord._store.get_issued(ISO)['shadow_trial']
+    trial.pop('phase_forecast')  # Prior archived format remains eligible for hourly evidence.
+    measured(coord)
+    _shadow_trial.assess(coord, DAY, five_minute={})
+    assert 'quarter_hourly_wh' not in service(coord)['shadow_trial']
+    assert _shadow_trial.summary(coord)['hourly']['M4']['n'] > 0
+    assert 'wall_phases' not in _shadow_trial.summary(coord)
+
+
+async def test_wall_phase_scores_full_common_quarters_independently_and_revises(coord, monkeypatch):
+    await publish(coord)
+    await coord._snapshot_issued(DAY)
+    monkeypatch.setattr(dt_util, 'utcnow', lambda: NOW + timedelta(days=1))
+    quarters = service(coord)['shadow_trial']['quarter_hourly_wh']
+    key = next(key for key, phase in quarters['phase_by_slot'].items()
+               if phase == 'before' and quarters['production']['M4'][key] > 1)
+    stamp = datetime.fromisoformat(key)
+    hour = stamp.replace(minute=0)
+    five_minute = {}
+    for module, delta in [('M4', -1), ('M8', 1)]:
+        watts = 4 * (quarters['production'][module][key] + delta)
+        five_minute[module] = {hour: {
+            minute: (watts, watts) for minute in range(stamp.minute, stamp.minute + 15, 5)
+        }}
+
+    saved = deepcopy(coord._store.issued)
+    review = _shadow_trial.phase_review(coord, DAY, five_minute)
+    assert coord._store.issued == saved
+    assert review['phases']['before']['n'] == 1
+    _shadow_trial.assess(coord, DAY, five_minute=five_minute)
+    report = _shadow_trial.summary(coord)
+    assert report['hourly']['M4']['n'] == report['pair_production_day']['n'] == 0
+    phase = report['wall_phases']['by_integration_version'][quarters['integration_version']]['before']
+    assert phase['planned'] == phase['assessed_slots'] > phase['n'] == 1
+    assert phase['errors']['M4']['production_bias_wh'] == 1
+    assert phase['errors']['M8']['production_bias_wh'] == -1
+    assert phase['errors']['pair']['production_mae_wh'] == 0
+    assert phase['missing_or_invalid']['both'] == phase['planned'] - 1
+
+    _shadow_trial.assess(coord, DAY)
+    assert _shadow_trial.summary(coord) == report
+
+    del five_minute['M8'][hour][stamp.minute]  # Expired Recorder history.
+    _shadow_trial.assess(coord, DAY, five_minute=five_minute)
+    assert _shadow_trial.summary(coord) == report
+
+    five_minute['M8'][hour][stamp.minute] = None  # Invalid/duplicate Recorder statistic.
+    _shadow_trial.assess(coord, DAY, five_minute=five_minute)
+    report = _shadow_trial.summary(coord)
+    retained = report['wall_phases']['days'][ISO]['phases']['before']
+    assert retained['n'] == 0 and retained['missing_or_invalid']['M8'] == 1
+    revised = _shadow_trial.phase_review(coord, DAY, five_minute)['phases']['before']
+    assert revised['n'] == 0
+    assert revised['missing_or_invalid']['M8'] == 1
+    _shadow_trial.assess(coord, DAY, five_minute={})
+    assert _shadow_trial.summary(coord) == report
+
+    _shadow_trial.assess(coord, DAY, five_minute={}, collapse=True)
+    assert _shadow_trial.summary(coord)['wall_phases']['days'][ISO]['status'] == 'collapse_day'
+    assert service(coord)['shadow_trial']['quarter_hourly_wh'] == quarters
+
+
+async def test_quarter_evidence_checks_date_meter_binding_and_permanent_lateness(coord, monkeypatch):
+    companion = PlaneConfig('M6', 205, 65, 430, actual_entity='sensor.m6')
+    coord._site = replace(coord._site, planes=(*coord._site.planes, companion))
+    await publish(coord)
+    await coord._snapshot_issued(DAY)
+    earlier = NOW.replace(minute=0)
+    five_minute = {'M6': {earlier: {10: (12.0, 12.0)}}}  # An incomplete sample on a companion port is enough.
+    assert _shadow_trial.phase_review(coord, DAY, five_minute) is None
+    monkeypatch.setattr(dt_util, 'utcnow', lambda: NOW + timedelta(days=1))
+    raw = coord._store.get_issued(ISO)
+    archive = raw['shadow_trial']['phase_forecast']
+    source = archive.pop('dc_bindings_sha256')
+    assert _shadow_trial.phase_review(coord, DAY, five_minute) is None
+    archive['dc_bindings_sha256'] = source
+
+    measured(coord)
+    _shadow_trial.assess(coord, DAY, five_minute=five_minute)
+    _shadow_trial.assess(coord, DAY, five_minute={}, collapse=True)
+    report = _shadow_trial.summary(coord)
+    assert report['hourly']['M4']['n'] > 0
+    assert report['wall_phases']['days'][ISO]['status'] == 'late'
+    assert report['wall_phases']['excluded_days'] == {'late': 1}
+
+
+async def test_operating_window_uses_quarters_outside_the_azimuth_plan_and_aligned_energy(coord, monkeypatch):
+    await publish(coord)
+    await coord._snapshot_issued(DAY)
+    monkeypatch.setattr(dt_util, 'utcnow', lambda: NOW + timedelta(days=1))
+    quarters = service(coord)['shadow_trial']['quarter_hourly_wh']
+    first = NOW.replace(hour=3, minute=0)
+    second = first + timedelta(minutes=15)
+    assert all(stamp.isoformat() not in quarters['phase_by_slot'] for stamp in (first, second))
+    assert quarters['production']['M4'][first.isoformat()] == 0
+    assert quarters['candidate']['M8'][first.isoformat()] == 0
+    buckets = {
+        'M4': {first: {0: (4.0, 4.0), 5: (8.0, 8.0), 10: (12.0, 12.0),
+                      15: (80.0, 80.0), 20: (80.0, 80.0), 25: (80.0, 80.0)}},
+        'M8': {first: {0: (12.0, 12.0), 5: (12.0, 12.0), 10: (12.0, 12.0),
+                      15: (80.0, 80.0), 20: (80.0, 80.0)}},
+    }
+
+    _shadow_trial.assess(coord, DAY, five_minute=buckets)
+    report = _shadow_trial.summary(coord)['wall_phases']
+    window = report['days'][ISO]['operating_window']
+    assert window['matched_slots_utc'] == [first.isoformat()]
+    assert window['first_slot_utc'] == NOW.replace(minute=30).isoformat()
+    assert window['n'] == 1
+    assert window['missing_or_invalid']['M8'] == 1
+    assert window['energy_wh'] == {
+        'M4': {'observed': 2, 'production': 0, 'candidate': 0},
+        'M8': {'observed': 3, 'production': 0, 'candidate': 0},
+        'pair': {'observed': 5, 'production': 0, 'candidate': 0},
+    }
+    aggregate = report['operating_window_by_integration_version'][quarters['integration_version']]
+    assert aggregate['errors']['pair'] == {
+        'production_mae_wh': 5, 'candidate_mae_wh': 5,
+        'production_bias_wh': -5, 'candidate_bias_wh': -5,
+    }
+    assert aggregate['energy_wh'] == window['energy_wh']
+    assert all(phase['n'] == 0 for phase in report['days'][ISO]['phases'].values())
+
+    buckets['M8'][first][25] = (80.0, 80.0)
+    _shadow_trial.assess(coord, DAY, five_minute=buckets)
+    revised = _shadow_trial.summary(coord)['wall_phases']['days'][ISO]['operating_window']
+    assert revised['matched_slots_utc'] == [first.isoformat(), second.isoformat()]
+    assert revised['energy_wh']['pair']['observed'] == 45
+    assert revised['mae_and_bias_wh']['pair']['production_mae_wh'] == 22.5

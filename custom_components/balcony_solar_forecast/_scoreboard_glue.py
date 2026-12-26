@@ -506,6 +506,10 @@ def scoreboard_summary(coord) -> dict[str, Any]:
         "hourly": freshness(max((iso for iso, score in state.days.items()
                                  if score.engine_hourly_mae is not None), default=None)),
     }
+    from . import _dc_review
+
+    if coverage := _dc_review.summary(coord):
+        summary["dc_observed_hours"] = coverage
     source = coord._ac_comparison_source()
     if source and coord._scoreboard_enabled:
         summary["ac_daily"] = scoreboard_mod.ac_daily_summary(state.ac_days, source)

@@ -236,7 +236,8 @@ async function checkSummaryCards(page) {
     const states = {
       [ids.projection]: projection,
       [ids.score]: { state: "unknown", attributes: { newest_scored_date: "2025-10-24",
-        last_checked_day: { date: "2025-10-25", reason: "low_coverage" } } },
+        last_checked_day: { date: "2025-10-25", reason: "low_coverage" },
+        dc_observed_hours: { latest: "2025-10-25", n: 7, expected: 9, mae_wh: 4.25, latest_quality: "sleep_consistent" } } },
       [ids.health]: { state: "355", attributes: {}, last_updated: "2025-10-26T14:07:00Z" },
     };
     const result = {};
@@ -266,6 +267,8 @@ async function checkSummaryCards(page) {
   assert.match(values.projectionEnglish, /Measured/);
   assert.match(values.health, /3 min/);
   assert.match(values.score, /2025-10-24.*2025-10-25.*Tageslicht/);
+  assert.match(values.score, /7 \/ 9.*4\.25 Wh.*Ruhezeit/);
+  assert.match(values.scoreEnglish, /Verified DC hours.*inverter sleep/);
   assert.match(values.gap, /fehlt ein Intervall/);
   assert.doesNotMatch(values.stale, /2\.4|300 Wh/);
   for (const key of ["projection", "health", "score"]) assert.match(values[key + "Denied"], /Keine aktuellen Daten/);

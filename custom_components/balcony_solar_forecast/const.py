@@ -16,7 +16,7 @@ from __future__ import annotations
 DOMAIN = "balcony_solar_forecast"
 
 INTEGRATION_NAME = "Balcony Solar Forecast"
-INTEGRATION_VERSION = "0.35.0"
+INTEGRATION_VERSION = "0.36.0"
 
 # --- Update behaviour (SPEC §2: fetch 30 min, recompute 15 min) ---
 FETCH_INTERVAL_SECONDS = 1800  # Open-Meteo pull cadence
@@ -744,6 +744,7 @@ SERVICE_ROLLBACK_LEARNERS = "rollback_learners"  # restore learner state from th
 SERVICE_INSTALL_DASHBOARD = "install_dashboard"  # write the observability dashboard
 SERVICE_SUGGEST_SHADE_GROUPS = "suggest_shade_groups"  # data-driven shade-group suggestion
 SERVICE_GET_SHADE_PROFILE = "get_shade_profile"  # read-only shade profile for a module/date (card compare)
+SERVICE_REVIEW_DC_DAY = "review_dc_day"
 SERVICE_GET_ISSUED_FORECAST = "get_issued_forecast"  # read-only issued day-ahead curve for a past date (card)
 SERVICE_RESET_DAY_AHEAD_BIAS = "reset_day_ahead_bias"  # clear the day-ahead RLS bias cells (retrain from scratch)
 SERVICE_RUN_BOOTSTRAP = "run_bootstrap"  # in-process re-bootstrap (no token, live config)

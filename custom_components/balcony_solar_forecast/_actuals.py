@@ -132,9 +132,42 @@ async def async_read_actuals(
     coord._last_actuals_local_edges_complete = False
     coord._last_actuals_first_edge_production = None
     coord._last_actuals_shademap_clip_hours = {}
-    entity_by_module = dc_bindings(coord._site)
-    if not entity_by_module or conflicting_meters(coord._site):
+    reading = await read_dc_day(coord.hass, coord._site, day)
+    if reading is None:
         return {}, {}
+    coord._last_actuals_dropout = reading.dropout
+    coord._last_actuals_local_edges_complete = reading.edges_complete
+    coord._last_actuals_first_edge_production = reading.first
+    coord._last_actuals_shademap_clip_hours = reading.clip_hours
+    return _ActualsResult(reading)
+
+
+class _ActualsResult(tuple):
+    """The two-item read contract with optional supporting evidence for the nightly job."""
+    reading: DCRead
+
+    def __new__(cls, reading):
+        result = super().__new__(cls, (reading.daily, reading.hourly))
+        result.reading = reading
+        return result
+
+
+class DCRead(NamedTuple):
+    """One Recorder read, with its rows confined to this assessment."""
+    daily: dict[str, float]
+    hourly: dict[str, dict[str, float]]
+    dropout: dict[str, object] | None
+    edges_complete: bool
+    first: str | None
+    clip_hours: dict[str, list[str]]
+    stats: dict[str, list[dict]]
+
+
+async def read_dc_day(hass, site, day: date) -> DCRead | None:
+    """Read without publishing labels, for both nightly and historical checks."""
+    entity_by_module = dc_bindings(site)
+    if not entity_by_module or conflicting_meters(site):
+        return None
 
     start = dt_util.start_of_local_day(
         datetime(day.year, day.month, day.day)
@@ -147,10 +180,7 @@ async def async_read_actuals(
 
     from homeassistant.components.recorder import get_instance
 
-    def _read() -> tuple[
-        dict[str, float], dict[str, dict[str, float]], dict[str, object] | None,
-        bool, str | None, dict[str, list[str]],
-    ]:
+    def _read() -> DCRead:
         stat_ids = set(entity_by_module.values())
         utc_start = dt_util.as_utc(start)
         first_bucket = utc_start.replace(
@@ -158,11 +188,11 @@ async def async_read_actuals(
         )
         rejections: dict[str, str] = {}
         stats = power_statistics(
-            coord.hass, first_bucket, _next_utc_hour_boundary(end), stat_ids,
+            hass, first_bucket, _next_utc_hour_boundary(end), stat_ids,
             signed=False, rejected_out=rejections,
         )
         daylight_keys = _daylight_hour_keys_in_local_day(
-            coord._site, start, end
+            site, start, end
         )
         utc_end = dt_util.as_utc(end)
         if utc_end != _next_utc_hour_boundary(utc_end):
@@ -172,7 +202,7 @@ async def async_read_actuals(
         expected = len(daylight_keys)
         # Wp per module for the SPEC §10 plausibility gate (kW-instead-of-W).
         wp_by_module = {
-            p.name: p.wp for p in coord._site.planes if p.actual_entity
+            p.name: p.wp for p in site.planes if p.actual_entity
         }
         dropout: dict[str, object] = {}
         edge_proof: dict[str, bool] = {}
@@ -187,7 +217,7 @@ async def async_read_actuals(
             dropout_out=dropout,
             wp_by_module=wp_by_module,
             local_day_bounds=(utc_start, utc_end),
-            local_edge_site=coord._site,
+            local_edge_site=site,
             edge_proof_out=edge_proof,
             edge_production_out=edge_production,
             shademap_clip_hours_out=clip_hours,
@@ -196,16 +226,10 @@ async def async_read_actuals(
             dropout["statistics_rejections"] = rejections
         first = min(edge_production).isoformat() if edge_production and daily else None
         edges_complete = bool(daily) and all(edge_proof.values())
-        return daily, hourly, (dropout or None), edges_complete, first, clip_hours
+        by_module = {module: stats.get(entity, []) for module, entity in entity_by_module.items()}
+        return DCRead(daily, hourly, dropout or None, edges_complete, first, clip_hours, by_module)
 
-    daily, hourly, dropout, local_edges_complete, first, clip_hours = await get_instance(coord.hass).async_add_executor_job(
-        _read
-    )
-    coord._last_actuals_dropout = dropout
-    coord._last_actuals_local_edges_complete = local_edges_complete
-    coord._last_actuals_first_edge_production = first
-    coord._last_actuals_shademap_clip_hours = clip_hours
-    return daily, hourly
+    return await get_instance(hass).async_add_executor_job(_read)
 
 
 async def async_read_ac_actuals(

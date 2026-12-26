@@ -304,12 +304,13 @@ async def test_unload_entry_keeps_bookkeeping_when_platforms_refuse(
 
 
 async def test_component_setup_registers_services_and_frontend():
-    """``async_setup`` registers all ten services + serves the bundled cards
+    """``async_setup`` registers all eleven services + serves the bundled cards
     (action-setup quality scale: services exist before any config entry)."""
     hass = _FakeHass()
     ok = await init_mod.async_setup(hass, {})
     assert ok is True
-    assert len(hass.services.registered) == 10
+    assert len(hass.services.registered) == 11
+    assert "review_dc_day" in hass.services.registered
     assert "get_forecast" in hass.services.registered
     assert "run_bootstrap" in hass.services.registered
     # Both bundled cards are served under the shared static prefix.
