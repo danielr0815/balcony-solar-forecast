@@ -238,6 +238,7 @@ async def test_diagnostics_optional_accessors_degrade_safely():
 async def test_failed_forecast_refresh_only_hides_forecast_data():
     coordinator = _FullCoordinator(_coordinator_data())
     coordinator.last_update_success = False
+    coordinator.data["day_projection_status"] = "available"
 
     out = await diag_mod.async_get_config_entry_diagnostics(
         _FakeHass(coordinator), _FakeEntry(data={}, options={}),
@@ -246,4 +247,5 @@ async def test_failed_forecast_refresh_only_hides_forecast_data():
     assert out["scoreboard"].get("newest_scored_date") == "2026-07-28"
     assert out["scoreboard"]["last_checked_day"]["date"] == "2026-07-29"
     assert out["forecast"] is None
+    assert out["day_projection_status"] is None
     assert out["learners"]["status"] is None

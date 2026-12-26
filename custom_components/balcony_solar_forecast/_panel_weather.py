@@ -8,6 +8,7 @@ from typing import Any
 
 from homeassistant.core import callback
 from homeassistant.helpers.event import async_track_time_change
+from homeassistant.util import dt as dt_util
 
 from .core import bias, plane_physics, solpos
 from .core.measurement_quality import dc_power
@@ -48,6 +49,9 @@ class PanelWeatherObserver:
         self._unsub: Any = None
         self._evidence = WeatherEvidence("unknown", "not_started")
         self._sampled_at: str | None = None
+        self._history_snapshot: dict[str, object] | None = None
+        self._history_generation_key: str | None = None
+        self._history_generation_number = 0
 
     @callback
     def start(self) -> None:
@@ -61,15 +65,22 @@ class PanelWeatherObserver:
             self._unsub = None
         self._monitor = PanelWeatherMonitor()
         self._evidence = WeatherEvidence("unknown", "stopped")
+        self._history_snapshot = None
+        self._history_generation_key = None
 
     def summary(self) -> dict[str, object]:
         return {**self._evidence.to_dict(), "sampled_at": self._sampled_at,
                 "mode": "observational", "reference": "slow_only_times_theta"}
 
+    def history_snapshot(self) -> dict[str, object] | None:
+        """Return evidence with the publication observed by the minute sampler."""
+        return self._history_snapshot
+
     @callback
     def sample(self, now: datetime) -> None:
         coord = self._coord
         self._sampled_at = now.isoformat()
+        self._history_snapshot = None
         result = getattr(coord, "_last_result", None)
         if not getattr(coord, "last_update_success", False) or result is None:
             self._evidence = WeatherEvidence("unknown", "forecast_unavailable")
@@ -78,6 +89,8 @@ class PanelWeatherObserver:
         if not starts or now < starts[0] or now >= starts[-1] + timedelta(minutes=15):
             self._evidence = WeatherEvidence("unknown", "reference_unavailable")
             return
+        publication = getattr(coord, "data", None)
+        reference_issued_at = publication.get("issued_at") if isinstance(publication, dict) else None
         # Interpolate midpoint power, removing predictable solar geometry ramps.
         centers = tuple(t + timedelta(minutes=7, seconds=30) for t in starts)
         right = bisect_right(centers, now)
@@ -145,5 +158,17 @@ class PanelWeatherObserver:
                                                     cloud_high=slot.cloud_high,
                                                     visibility_m=slot.visibility_m, month=now.month,
                                                     ghi=slot.ghi, elevation_deg=sun_el)
+        generation = _generation(coord, result, captured)
         self._evidence = self._monitor.observe(
-            PanelFrame(now, now, _generation(coord, result, captured), tuple(panels), weather_class), now=now)
+            PanelFrame(now, now, generation, tuple(panels), weather_class), now=now)
+        if reference_issued_at is not None:
+            if generation != self._history_generation_key:
+                self._history_generation_key = generation
+                self._history_generation_number += 1
+            self._history_snapshot = {
+                **self._evidence.to_dict(),
+                "sampled_at": self._sampled_at,
+                "captured_at": dt_util.utcnow().isoformat(),
+                "reference_issued_at": reference_issued_at,
+                "forecast_generation": str(self._history_generation_number),
+            }

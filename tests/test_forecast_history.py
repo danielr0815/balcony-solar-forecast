@@ -2,14 +2,17 @@
 
 from copy import deepcopy
 from datetime import UTC, date, datetime, timedelta
+from types import SimpleNamespace
 
 import pytest
 
 from custom_components.balcony_solar_forecast import _forecast_history as history
+from custom_components.balcony_solar_forecast import _panel_weather
 from custom_components.balcony_solar_forecast.core.provenance import digest
 from custom_components.balcony_solar_forecast.store import ForecastStore
 from tests.helpers.coordinator import _make_coordinator
 from tests.helpers.store import FakeStore
+from tests.helpers.weather import _FakeFetcher, _om_payload, _PayloadStore
 
 _DAY = date(2026, 12, 16)
 _ISO = _DAY.isoformat()
@@ -153,3 +156,87 @@ async def test_history_rides_existing_store_saves_without_scheduling_its_own():
     recovered = ForecastStore(None, "entry", store=FakeStore(deepcopy(backend.saved)))
     await recovered.async_load()
     assert [row["power_now_w"] for row in history.public(recovered.get_issued(_ISO), _DAY)] == [205, 219]
+
+
+def _weather_snapshot():
+    return {
+        "state": "common_damping", "reason": "cloud_or_reference_error_or_curtailment",
+        "forecast_class": "fog", "persistent_damping": True, "fog_likely": True,
+        "sampled_at": "2026-12-16T08:30:00+00:00", "captured_at": "2026-12-16T08:30:00.500000+00:00",
+        "reference_issued_at": "2026-12-16T08:15:01+00:00", "forecast_generation": "42",
+    }
+
+
+def test_history_preserves_prior_reference_and_records_weather_only_changes():
+    coord, archive, data = _setup()
+    snapshot = _weather_snapshot()
+    coord._panel_weather = SimpleNamespace(history_snapshot=lambda: {**snapshot, "private": "excluded"})
+    history.record(coord, data)
+    snapshot.update(sampled_at="2026-12-16T08:31:00+00:00", captured_at="2026-12-16T08:31:00.500000+00:00",
+                    reference_issued_at=data["issued_at"])
+    history.record(coord, {**data, "issued_at": "2026-12-16T08:31:01+00:00"})
+    snapshot.update(sampled_at="2026-12-16T08:45:00+00:00", captured_at="2026-12-16T08:45:00.500000+00:00",
+                    forecast_generation="921", forecast_class="clear", fog_likely=False)
+    history.record(coord, {**data, "issued_at": "2026-12-16T08:45:01+00:00"})
+
+    rows = history.public(deepcopy(archive), _DAY)
+    assert [row["issued_at"] for row in rows] == [data["issued_at"], "2026-12-16T08:45:01+00:00"]
+    assert [row["panel_weather"] for row in rows] == [_weather_snapshot(), snapshot]
+
+
+@pytest.mark.parametrize(("key", "invalid"), [
+    ("reference_issued_at", "2026-12-16T08:30:00.100000+00:00"),
+    ("sampled_at", "2026-12-16T08:30:00.600000+00:00"),
+    ("captured_at", "2026-12-16T08:30:01.100000+00:00"),
+    ("captured_at", "2026-12-16T08:30:00.500000"),
+    ("forecast_generation", "internal text"),
+    ("persistent_damping", 1),
+    ("persistent_damping", False),
+])
+def test_history_omits_invalid_evidence_without_losing_forecast(key, invalid):
+    coord, archive, data = _setup()
+    snapshot = _weather_snapshot()
+    coord._panel_weather = SimpleNamespace(history_snapshot=lambda: snapshot)
+    history.record(coord, data)
+    archived = deepcopy(archive)
+    archived["intraday_history"]["points"][0]["panel_weather"][key] = invalid
+    clean = history.public(archived, _DAY)
+    assert len(clean) == 1
+    assert "panel_weather" not in clean[0]
+    assert clean[0]["power_now_w"] == 205.0
+
+
+def test_history_never_carries_a_stale_weather_sample_forward():
+    coord, archive, data = _setup()
+    coord._panel_weather = SimpleNamespace(history_snapshot=_weather_snapshot)
+    history.record(coord, {**data, "issued_at": "2026-12-16T08:31:30.000001+00:00"})
+    row, = history.public(archive, _DAY)
+    assert "panel_weather" not in row
+
+
+async def test_live_update_archives_observation_of_the_previous_weather_generation(monkeypatch):
+    coord, archive, _ = _setup(_PayloadStore())
+    coord._fetch_interval = timedelta(minutes=10)
+    forecast = _om_payload(n_quarters=104, start_iso="2026-12-15T23:00")
+    fog_forecast = deepcopy(forecast)
+    fog_forecast["hourly"]["visibility"] = [100.0] * len(forecast["hourly"]["time"])
+    coord._fetcher = _FakeFetcher([fog_forecast, forecast])
+    now = datetime(2026, 12, 16, 8, 15, 1, tzinfo=UTC)
+    monkeypatch.setattr(_panel_weather.dt_util, "utcnow", lambda: now)
+    coord._panel_weather = _panel_weather.PanelWeatherObserver(coord)
+
+    before = coord.data = await coord._async_update_data()
+    coord.last_update_success = True
+    now = datetime(2026, 12, 16, 8, 30, tzinfo=UTC)
+    coord._panel_weather.sample(now)
+    now += timedelta(seconds=1)
+    after = coord.data = await coord._async_update_data()
+
+    assert before["provenance"]["weather_sha256"] != after["provenance"]["weather_sha256"]
+    first, second = history.public(archive, _DAY)
+    assert "panel_weather" not in first
+    assert second["issued_at"] == "2026-12-16T08:30:01+00:00"
+    assert second["panel_weather"]["reference_issued_at"] == "2026-12-16T08:15:01+00:00"
+    assert second["panel_weather"]["sampled_at"] == "2026-12-16T08:30:00+00:00"
+    assert second["panel_weather"]["forecast_class"] == "fog"
+    assert second["panel_weather"]["state"] == "unknown"
