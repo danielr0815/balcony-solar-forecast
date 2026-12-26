@@ -1,6 +1,6 @@
 # Spezifikation: Balcony Solar Forecast — Mehrebenen-PV-Prognose mit Selbstlernen
 
-> **Gilt für Version: 0.34.0** · Zuletzt aktualisiert: 2026-12-17
+> **Gilt für Version: 0.34.1** · Zuletzt aktualisiert: 2026-12-26
 >
 > Diese Spezifikation beschreibt **ausschließlich den Ist-Stand dieser Version**:
 > was die Integration `balcony_solar_forecast` heute tut und tun muss. Sie
@@ -2074,6 +2074,16 @@ AC-Anlagenzähler behalten ihre eigene Basis.
 
 Die neuen Messpfade für Tagesprojektion und Moduldiagnose prüfen die
 Leistungsdimension der Recorder-Metadaten vor der Umrechnung in Watt.
+Die Abfrage selektiert nur die Statistik-IDs. Erst lokal werden arithmetische
+Mittelwerte und kompatible Leistungseinheiten ausgewählt.
+Der Projektionssensor (Attribut `status`) und die Diagnose
+(`day_projection_status`) unterscheiden eine verfügbare Projektion
+(`available`) von fehlender Konfiguration, ungeeignetem Wetterstatus,
+fehlenden, lückenhaften oder veralteten Messungen, Quellenwechsel,
+Recorder-Fehlern bzw. Timeout und fehlgeschlagener Projektion. Ein frischer
+Wetterabruf allein bestätigt keine erfolgreiche Messung. Nach fehlgeschlagener
+Prognoseaktualisierung ist der Diagnosewert `null`.
+
 Die Registry muss Leistung, Tages- und Gesamtzähler demselben Port, Gerät
 und Eintrag mit den passenden Einheiten zuordnen. Zähleränderungen müssen
 monoton sein und mit den Gesamtzählerdifferenzen übereinstimmen. Der letzte
@@ -2090,6 +2100,18 @@ und zulässiger Chronologie speichert der 90-Tage-Ring die Tagesfehler.
 Konfigurationsreihenfolge, die verfügbaren Fünfminutenanteile und den
 Prüfstatus der Zähler. Fehlende Randstunden werden nie als gemessene Nullen
 in den DC-Stundenvergleich übernommen.
+Fällt nur die zusätzliche Leistungsstatistik aus, bleiben belegte
+Zählerwertungen gültig. Die Diagnose `counter_checks` enthält im RAM je
+Tag des letzten Nachtlaufs den Prüfstatus (`checked`, `unproven_day`,
+`not_assessed`, `power_error` oder `comparison_error`). Maßgeblich für
+die einzelnen Module bleiben die jeweiligen Nachweise.
+Nach den drei regulären Tagen werden zusätzlich für den vierten bis
+neunten zurückliegenden Ortstag fehlende M4/M8-Wertungen geprüft, sofern
+Ausgabe, Konfiguration, Zeitfolge und jeweilige Zählerbindung passen.
+Nur tatsächlich versuchte ältere Nachweise erscheinen im Prüfstatus.
+Hierfür liest die Integration nur die benötigten Zählerpaare, ohne
+erneutes Training, AC-Scoring oder Kalibrierung. Fehlende Randdaten
+nach Recorder-Bereinigung lassen den Tag offen.
 
 ### §15.5 Sensorik
 
@@ -2108,7 +2130,14 @@ aussagekräftig (ein einzelner Tag erzeugte absurde Werte). Dazu eine
 
 Der Tages-kWh-MAE-Sensor und die Diagnose zeigen für die DC-Wertung
 `basis: DC`, `scored_days` und `oldest_scored_date`. Die 14 Wertungen können
-sich über mehr als 14 Kalendertage verteilen. Bei aktiver AC-Auswertung
+sich über mehr als 14 Kalendertage verteilen.
+Beide DC-MAE-Sensoren zeigen getrennt das jüngste beitragende Datum
+(`latest`), den Rückstand gegenüber dem letzten abgeschlossenen Ortstag
+(`days_behind`) und ab einem Tag Rückstand `stale: true`. Ohne Wertung
+sind alle drei Angaben `null`. Die Diagnose führt sie unter
+`dc_freshness.daily` und `dc_freshness.hourly`. Historische Fehlerwerte
+bleiben sichtbar. Für den DC-Bericht gelten nur gültige ISO-Tagesdaten
+im aktuellen Wertungsfenster, auch unmittelbar nach dessen Verkleinerung. Bei aktiver AC-Auswertung
 enthält `ac_daily` für die aktuell gebundene Messquelle Anzahl, ältestes und
 jüngstes Wertungsdatum, `mae_wh` und `bias_wh` (Prognose minus Messung).
 `prior_1d` und `prior_3d` vergleichen jeweils auf denselben Zieltagen das
@@ -2500,7 +2529,15 @@ werden je Ortstag die letzten 100 geänderten, frischen Ausgaben derselben
 Konfiguration und derselben bei Nachtarchivierung fixierten Zeitzone
 mit Ausgabezeit, DC- und AC-Tagesprognose, momentaner
 DC- und AC-Prognoseleistung und Intraday-Faktor aufbewahrt. Identische
-Folgewerte entfallen. Es werden keine Messreihen oder vollständigen
+Folgewerte entfallen. Der optionale Block `panel_weather` hält
+`state`, `reason`, `forecast_class`, `persistent_damping`, `fog_likely`,
+`sampled_at`, `captured_at`, `reference_issued_at` und die prozesslokale
+`forecast_generation` der beobachteten Referenz fest. Diese kann der
+vorherigen Ausgabe entsprechen. Die Stichprobe muss nach der Archivierung
+am gleichen Ortstag liegen und bei Ausgabe höchstens 90 Sekunden alt sein.
+Referenzausgabe, Stichprobe, Erfassung und neue Ausgabe müssen zeitlich
+geordnet sein. Allein geänderte Beobachtungszeiten erzeugen keine Revision.
+Die Beobachtung beeinflusst die Prognose nicht. Es werden keine Messreihen oder vollständigen
 Kurven pro Revision gespeichert. Änderungen im RAM nutzen die regulären
 Speicherungen und den Flush (§16.3). Bei einem abrupten Stromausfall
 können jüngste Revisionen fehlen. Die ursprüngliche Nachtkurve bleibt

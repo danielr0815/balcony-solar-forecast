@@ -102,6 +102,8 @@ async def async_get_config_entry_diagnostics(
     diagnostics["scoreboard"] = async_redact_data(
         _scoreboard_summary(coordinator, scoreboard_data), TO_REDACT
     )
+    diagnostics["day_projection_status"] = data.get("day_projection_status")
+    diagnostics["counter_checks"] = dict(getattr(coordinator, "_counter_checks", {}))
     from ._shadow_trial import daily_summary, summary
 
     if counters := daily_summary(coordinator):
@@ -192,7 +194,7 @@ def _scoreboard_summary(coordinator: Any, data: dict[str, Any]) -> dict[str, Any
         "engine_daily_kwh_mae": sb.get("engine_daily_kwh_mae"),
         "engine_hourly_mae": sb.get("engine_hourly_mae"),
         "window_days": sb.get("window_days"),
-        **{k: sb[k] for k in ("basis", "oldest_scored_date", "ac_daily") if k in sb},
+        **{k: sb[k] for k in ("basis", "oldest_scored_date", "ac_daily", "dc_freshness") if k in sb},
         "scored_days": sb.get("scored_days"),
         "newest_scored_date": sb.get("newest_scored_date"),
         "last_checked_day": sb.get("last_checked_day"),

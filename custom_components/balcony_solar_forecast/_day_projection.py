@@ -27,26 +27,33 @@ async def _read(hass, entity, start, end):
     return await get_instance(hass).async_add_executor_job(query)
 
 
-async def prefix(coord, now, status):
+async def prefix(coord, now, status, *, diagnostic=None):
     """Only contiguous, closed Recorder bins count. A stale tail is not a forecast."""
-    site = coord._site
-    if status != STATUS_FRESH or not getattr(site, "ac_actual_entity", None):
+    def unavailable(reason):
+        if diagnostic is not None:
+            diagnostic["status"] = reason
         return None
+
+    site = coord._site
+    if status != STATUS_FRESH:
+        return unavailable("weather_not_fresh")
+    if not getattr(site, "ac_actual_entity", None):
+        return unavailable("not_configured")
     tz = dt_util.get_time_zone(coord.hass.config.time_zone)
     if tz is None:
-        return None
+        return unavailable("invalid_time_zone")
     day = now.astimezone(tz).date()
     start = datetime.combine(day, datetime.min.time(), tz).astimezone(UTC)
     end = datetime.combine(day + timedelta(days=1), datetime.min.time(), tz).astimezone(UTC)
     until = now.replace(minute=now.minute // 5 * 5, second=0, microsecond=0)
     if start >= until or start.minute % 5:
-        return None
+        return unavailable("no_closed_interval")
     source = coord._ac_comparison_source()
     try:
         async with asyncio.timeout(3):
             bins = await _read(coord.hass, site.ac_actual_entity, start, until)
         if source != coord._ac_comparison_source():
-            return None
+            return unavailable("source_changed")
         cursor = start
         wh = []
         sign = -1 if site.ac_actual_invert else 1
@@ -57,16 +64,18 @@ async def prefix(coord, now, status):
                 # is never replaced with an estimate.
                 if any(h + timedelta(minutes=m) >= cursor for h, samples in bins.items()
                        for m in samples):
-                    return None
+                    return unavailable("internal_gap")
                 break
             wh.append(sign * row[0] / 12)
             cursor += _STEP
         if not wh or now - cursor > _MAX_LAG:
-            return None
+            return unavailable("no_samples" if not wh else "stale_measurements")
         return source, day, cursor, end, fsum(wh)
+    except TimeoutError:
+        return unavailable("recorder_timeout")
     except Exception:
         _LOGGER.debug("No complete AC measurement prefix", exc_info=True)
-        return None
+        return unavailable("recorder_error")
 
 
 def project(coord, data, prefix_data, now):

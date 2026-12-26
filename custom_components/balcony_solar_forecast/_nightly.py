@@ -133,6 +133,7 @@ async def async_nightly_job(coord, now: datetime | None = None) -> None:
     # night, multi-day outage) would otherwise silently lose those days'
     # training, drift and collapse detection.
     yesterday = today - timedelta(days=1)
+    coord._counter_checks = {}
     for day in coord._catchup_days(yesterday):
         iso = day.isoformat()
         verified = coord._store.has_verified_actuals(iso)
@@ -200,10 +201,7 @@ async def async_nightly_job(coord, now: datetime | None = None) -> None:
             except Exception:
                 _LOGGER.warning("AC comparison failed for %s", iso, exc_info=True)
         _shadow_trial.assess(coord, day)
-        try:
-            await _shadow_trial.assess_daily(coord, day)
-        except Exception:
-            _LOGGER.warning("Inverter counter comparison skipped for %s", iso, exc_info=True)
+        await _shadow_trial.check_counters(coord, day)
         if preserve_dc:
             # Preserve a scored day's original common forecast/measurement basis.
             reason = Exclusion.METER_BINDING_CHANGED if changed_binding else Exclusion.UNKNOWN_METER_BINDING
@@ -238,6 +236,11 @@ async def async_nightly_job(coord, now: datetime | None = None) -> None:
             _LOGGER.warning(
                 "Nightly inverter calibration failed for %s", day, exc_info=True
             )
+
+    # Older retained counter days need a preceding day for the lifetime
+    # baseline. Never replay learning, calibration or AC scoring here.
+    for age in range(9, NIGHTLY_CATCHUP_MAX_DAYS, -1):
+        await _shadow_trial.check_counters(coord, today - timedelta(days=age), backfill=True)
 
 
 def _actuals_need_refresh(coord, day: date) -> bool:

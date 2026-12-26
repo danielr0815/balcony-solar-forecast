@@ -13,6 +13,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.34.1] - 2026-12-26
+
+### Fixed
+
+- Restore measured AC day projections and inverter comparisons with the
+  Recorder metadata API. Keep verified counter days when optional power
+  statistics fail and recover missing M4/M8 scores up to nine days back.
+- Report measurement failures independently of weather freshness, show
+  the age of daily and hourly DC scores separately, and retain timestamped
+  panel damping and fog observations alongside forecast revisions.
+
 ## [0.34.0] - 2026-12-17
 
 ### Added

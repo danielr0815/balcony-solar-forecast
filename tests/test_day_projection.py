@@ -25,15 +25,17 @@ def forecast(start, slots):
     return {"wh_period_ac": curve, "energy_today_kwh_ac": slots*.025}
 
 
-@pytest.mark.parametrize(("unit", "unit_class", "scale", "expected_wh"), [
-    ("°C", "temperature", 1, None),
-    (None, None, 1, None),
-    ("W", "temperature", 1, None),
-    ("W", "power", 1, 50.0),
-    ("W", None, 1, 50.0),
-    ("kW", "power", 0.001, 50.0),
+@pytest.mark.parametrize(("unit", "unit_class", "mean_type", "scale", "expected_wh"), [
+    ("°C", "temperature", "ARITHMETIC", 1, None),
+    (None, None, "ARITHMETIC", 1, None),
+    ("W", "temperature", "ARITHMETIC", 1, None),
+    ("W", "power", "NONE", 1, None),
+    ("W", "power", "CIRCULAR", 1, None),
+    ("W", "power", "ARITHMETIC", 1, 50.0),
+    ("W", None, "ARITHMETIC", 1, 50.0),
+    ("kW", "power", "ARITHMETIC", 0.001, 50.0),
 ])
-async def test_recorder_power_metadata_and_unit_conversion(monkeypatch, unit, unit_class, scale, expected_wh):
+async def test_recorder_power_metadata_and_unit_conversion(monkeypatch, unit, unit_class, mean_type, scale, expected_wh):
     from homeassistant.components import recorder
     from homeassistant.components.recorder import statistics
     from homeassistant.components.recorder.models import StatisticMeanType
@@ -45,11 +47,12 @@ async def test_recorder_power_metadata_and_unit_conversion(monkeypatch, unit, un
     entity = coord._site.ac_actual_entity
     metadata = {
         "statistic_id": entity, "unit_of_measurement": unit, "unit_class": unit_class,
-        "mean_type": StatisticMeanType.ARITHMETIC, "has_sum": False,
+        "mean_type": StatisticMeanType[mean_type], "has_sum": False,
     }
 
-    def get_many(_session, *, statistic_ids, **_kwargs):
+    def get_many(_session, *, statistic_ids, statistic_type=None, statistic_source=None):
         assert statistic_ids == {entity}
+        assert statistic_type is None and statistic_source is None
         return {entity: (1, metadata)}
 
     async def executor_job(job):
@@ -69,11 +72,17 @@ async def test_recorder_power_metadata_and_unit_conversion(monkeypatch, unit, un
         row(1, (start + timedelta(minutes=minute)).timestamp(), -220 * scale, -200 * scale, -180 * scale)
         for minute in (0, 5, 10)
     ]
-    monkeypatch.setattr(statistics, "execute_stmt_lambda_element", lambda *_args, **_kwargs: readings)
+    def execute_rows(*_args, **_kwargs):
+        assert expected_wh is not None, "ineligible metadata must be filtered before querying rows"
+        return readings
+
+    monkeypatch.setattr(statistics, "execute_stmt_lambda_element", execute_rows)
     prefix = await projection.prefix(coord, now, "fresh")
     if expected_wh is None:
         assert prefix is None
+        assert _actuals.power_statistics(coord.hass, start, now, {entity}) == {}
     else:
+        assert prefix is not None
         assert prefix[-1] == pytest.approx(expected_wh)
         converted = _actuals.power_statistics(coord.hass, start, now, {entity})[entity][0]
         assert [converted[key] for key in ("min", "mean", "max")] == pytest.approx([-220, -200, -180])

@@ -445,10 +445,32 @@ def dominant_weather_class(coord, snap: IssuedSnapshot, iso: str) -> str:
 
 def scoreboard_summary(coord) -> dict[str, Any]:
     """The current scoreboard aggregate view for ``self.data`` / platforms."""
-    state = coord._scoreboard_state
+    # A reload can shrink the window before the next write trims the ring.
+    # Exclude malformed legacy keys without mutating persisted evidence.
+    valid_days = {}
+    for iso, score in coord._scoreboard_state.days.items():
+        try:
+            if date.fromisoformat(iso).isoformat() == iso:
+                valid_days[iso] = score
+        except (TypeError, ValueError):
+            continue
+    state = scoreboard_mod.trim_window(
+        replace(coord._scoreboard_state, days=valid_days), window_days=coord._scoreboard_window_days,
+    )
     summary = scoreboard_mod.scoreboard_summary(state, window_days=coord._scoreboard_window_days)
     summary["oldest_scored_date"] = min(state.days, default=None)
     summary["basis"] = "DC"
+    yesterday = dt_util.now().date() - timedelta(days=1)
+
+    def freshness(latest):
+        lag = max(0, (yesterday - date.fromisoformat(latest)).days) if latest else None
+        return {"latest": latest, "days_behind": lag, "stale": lag > 0 if lag is not None else None}
+
+    summary["dc_freshness"] = {
+        "daily": freshness(summary["newest_scored_date"]),
+        "hourly": freshness(max((iso for iso, score in state.days.items()
+                                 if score.engine_hourly_mae is not None), default=None)),
+    }
     source = coord._ac_comparison_source()
     if source and coord._scoreboard_enabled:
         summary["ac_daily"] = scoreboard_mod.ac_daily_summary(state.ac_days, source)

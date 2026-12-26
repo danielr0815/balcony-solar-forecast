@@ -261,16 +261,47 @@ async def test_counter_comparison_rates_both_forecasts_without_verified_power_ho
     assert changed["recent_days"] == {}
 
 
+@pytest.mark.parametrize("read_power", [False, True])
+async def test_counter_read_preserves_observations_without_power_statistics(monkeypatch, trial_site, read_power):
+    from homeassistant.components import recorder
+    from homeassistant.components.recorder import history
+
+    coord, _, bindings = trial_site
+
+    async def executor(job):
+        return job()
+
+    calls = []
+
+    def power_history(*args):
+        calls.append(args)
+        raise ValueError("statistics metadata query failed")
+
+    histories = {k: v for binding in bindings.values() for k, v in _events(binding).items()}
+    monkeypatch.setattr(recorder, "get_instance", lambda _: SimpleNamespace(async_add_executor_job=executor))
+    monkeypatch.setattr(history, "get_significant_states", lambda *a, **kw: histories)
+    monkeypatch.setattr(_actuals, "power_statistics", power_history)
+    powers = _nightly.actual_meter_bindings(coord) if read_power else {}
+    wp = {plane.name: plane.wp for plane in coord._site.planes}
+
+    result = await _dc_counters.read(coord.hass, bindings, powers, wp, BOUNDS)
+
+    assert len(calls) == int(read_power)
+    assert {module: data.wh for module, data in result.observations.items()} == {module: 90 for module in bindings}
+    assert result.integrated == {}
+    assert result.power_error == ("recorder_error" if read_power else None)
+
+
 async def test_counter_rejects_later_issue_and_does_not_restore_after_revision(monkeypatch, trial_site):
     coord, raw, bindings = trial_site
     histories = {k: v for binding in bindings.values() for k, v in _events(binding).items()}
 
     async def read(_hass, bindings, _powers, _wp, bounds):
-        return {
+        return _dc_counters.CounterRead({
             module: observation
             for module, binding in bindings.items()
             if (observation := _dc_counters.measure(binding, histories, bounds, 2000)) is not None
-        }, {}
+        }, {})
 
     monkeypatch.setattr(_dc_counters, "read", read)
     await _shadow_trial.assess_daily(coord, DAY)
@@ -294,11 +325,11 @@ async def test_counter_preserves_confirmed_score_when_a_reread_cannot_verify_it(
     histories = {k: v for binding in bindings.values() for k, v in _events(binding).items()}
 
     async def read(_hass, bindings, _powers, _wp, bounds):
-        return {
+        return _dc_counters.CounterRead({
             module: observation
             for module, binding in bindings.items()
             if (observation := _dc_counters.measure(binding, histories, bounds, 2000)) is not None
-        }, {}
+        }, {})
 
     monkeypatch.setattr(_dc_counters, "read", read)
     await _shadow_trial.assess_daily(coord, DAY)
@@ -361,8 +392,58 @@ async def test_unbound_counter_cannot_disqualify_archived_shadow_trial(monkeypat
 
     async def read(*args):
         early = START + timedelta(minutes=10)
-        return {"M4": _dc_counters.CounterDay(10, START, early)}, {}
+        return _dc_counters.CounterRead({"M4": _dc_counters.CounterDay(10, START, early)}, {})
 
     monkeypatch.setattr(_dc_counters, "read", read)
     await _shadow_trial.assess_daily(coord, DAY)
     assert not coord._store.get_issued(ISO)["shadow_trial"].get("late")
+
+
+@pytest.mark.parametrize(("age", "replaced", "expected"), [
+    (4, False, {"M4", "M8"}), (9, True, {"M8"}), (10, False, set()),
+])
+async def test_nightly_repairs_only_missing_bound_counter_scores(monkeypatch, trial_site, age, replaced, expected):
+    coord, raw, bindings = trial_site
+    coord.data = None
+    if replaced:
+        bindings["M4"] = replace(bindings["M4"], source="replacement")
+    today = START + timedelta(days=age, hours=1)
+    monkeypatch.setattr(dt_util, "utcnow", lambda: today)
+    calls = []
+
+    async def read(hass, selected, powers, wp, bounds):
+        calls.append((set(selected), powers, bounds))
+        return _dc_counters.CounterRead({
+            m: _dc_counters.CounterDay(90, START.replace(hour=8), START.replace(hour=9))
+            for m in selected
+        }, {})
+
+    monkeypatch.setattr(_dc_counters, "read", read)
+    for _ in range(2):
+        await coord._async_nightly_job(today)
+    assert calls == ([(expected, {}, BOUNDS)] if expected else [])
+    trial = coord._store.get_issued(ISO)["shadow_trial"]
+    assert set(trial.get("counter_evidence", {})) == expected
+    assert not coord._store.is_day_trained(ISO)
+    assert ISO not in coord._scoreboard_state.days and ISO not in coord._scoreboard_state.ac_days
+    assert not _shadow_trial.daily_summary(coord)["recent_days"]
+
+
+async def test_counter_error_codes_are_scoped_to_the_day(monkeypatch, trial_site):
+    coord, _, _ = trial_site
+    coord._counter_checks = {}
+
+    async def read(*args):
+        raise RuntimeError("private details")
+
+    monkeypatch.setattr(_dc_counters, "read", read)
+    await _shadow_trial.check_counters(coord, DAY)
+    assert coord._counter_checks == {ISO: "comparison_error"}
+
+    async def degraded(*args):
+        return _dc_counters.CounterRead({"M4": _dc_counters.CounterDay(90, None, None)}, {}, "recorder_error")
+
+    monkeypatch.setattr(_dc_counters, "read", degraded)
+    await _shadow_trial.check_counters(coord, DAY)
+    assert coord._counter_checks == {ISO: "power_error"}
+    assert _shadow_trial.daily_summary(coord)["daily"]["M4"]["n"] == 1

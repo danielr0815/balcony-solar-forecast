@@ -151,3 +151,31 @@ def test_fog_survives_minute_refresh_of_same_reference(monkeypatch):
         coord._result_provenance = (result, {"weather_sha256": "a" if minute < 11 else "b"})
         monitor.sample(now)
         assert monitor.summary()["fog_likely"] == (minute == 10)
+
+
+def test_history_snapshot_binds_measurement_to_reference_present_at_sampling(monkeypatch):
+    monitor, coord, _, at = observer()
+    previous_issue = at - timedelta(minutes=14)
+    coord.data = {"issued_at": previous_issue.isoformat()}
+    captured_at = at + timedelta(milliseconds=250)
+    monkeypatch.setattr(_panel_weather.dt_util, "utcnow", lambda: captured_at)
+    assert monitor.history_snapshot() is None
+
+    monitor.sample(at)
+    coord.data = {"issued_at": (at + timedelta(seconds=1)).isoformat()}
+    coord._last_result = SimpleNamespace(slot_starts=coord._last_result.slot_starts)
+    snapshot = monitor.history_snapshot()
+    assert snapshot["state"] == "warming_up"
+    assert snapshot["sampled_at"] == at.isoformat()
+    assert snapshot["captured_at"] == captured_at.isoformat()
+    assert snapshot["reference_issued_at"] == previous_issue.isoformat()
+    assert snapshot["forecast_generation"] == "1"
+
+    next_sample = at + timedelta(minutes=1)
+    captured_at = next_sample + timedelta(milliseconds=250)
+    monitor.sample(next_sample)
+    assert monitor.history_snapshot()["forecast_generation"] == "2"
+
+    coord.last_update_success = False
+    monitor.sample(at + timedelta(minutes=2))
+    assert monitor.history_snapshot() is None

@@ -214,7 +214,18 @@ def _counter_trial(coord, raw, snap, day, identity):
     return trial, max(issued, ready)
 
 
-async def assess_daily(coord, day):
+async def check_counters(coord, day, *, backfill=False):
+    """Keep failures local to one day and expose only a bounded status code."""
+    try:
+        status = await assess_daily(coord, day, backfill=backfill)
+    except Exception:
+        _LOGGER.warning("Inverter counter comparison skipped for %s", day, exc_info=True)
+        status = "comparison_error"
+    if status or not backfill:
+        coord._counter_checks[day.isoformat()] = status or "not_assessed"
+
+
+async def assess_daily(coord, day, *, backfill=False):
     """Assess the independent port-counter day, even without verified DC hours."""
     if not getattr(coord, "_scoreboard_enabled", False):
         return
@@ -229,7 +240,21 @@ async def assess_daily(coord, day):
     if not bindings:
         return
     identity = _identity(coord)
-    powers = _nightly.actual_meter_bindings(coord)
+    selected = bindings
+    if backfill:
+        # Only the trial has durable proof of the port identity at issue.
+        trial, issued = _counter_trial(coord, raw, snap, day, identity)
+        if issued is None:
+            return
+        sources = trial.get("counter_sources")
+        saved = trial.get("counter_evidence") or {}
+        if not isinstance(sources, dict) or not isinstance(saved, dict):
+            return
+        selected = {m: bindings[m] for m in _MODULES if m in bindings
+                   and sources.get(m) == bindings[m].source and m not in saved}
+        if not selected:
+            return
+    powers = {} if backfill else _nightly.actual_meter_bindings(coord)
     wp = {plane.name: plane.wp for plane in coord._site.planes}
     start, end = map(dt_util.as_utc, _nightly._local_day_bounds(day))
     before = dt_util.as_utc(_nightly._local_day_bounds(day - timedelta(days=1))[0])
@@ -237,7 +262,8 @@ async def assess_daily(coord, day):
     if after <= end:
         return
     bounds = before, start, end, after
-    measured, power = await _dc_counters.read(coord.hass, bindings, powers, wp, bounds)
+    result = await _dc_counters.read(coord.hass, selected, powers, wp, bounds)
+    measured, power = result.observations, result.integrated
     if (not coord._scoreboard_enabled or coord._store.get_issued(iso) is not raw
             or identity != _identity(coord) or bindings != _counter_bindings(coord)):
         return
@@ -279,17 +305,20 @@ async def assess_daily(coord, day):
         errors = [value * _dc_counters.FIRMWARE_FACTOR - observation.wh for value in (production, candidate)]
         scores[module] = {"source": binding.source, **dict(zip(_BIAS_FIELDS, errors, strict=True))}
 
-    _remember_counter_report(coord, identity, bindings, iso, modules)
+    if not backfill:
+        _remember_counter_report(coord, identity, bindings, iso, modules)
+    status = "power_error" if result.power_error else "checked" if measured else "unproven_day"
     if trial is None:
-        return
+        return status
     if late:
         updated = {**trial, "late": True, "evidence": None, "counter_evidence": None,
                    "weather_evidence": None}
     elif scores != (trial.get("counter_evidence") or {}):
         updated = {**trial, "counter_evidence": scores}
     else:
-        return
+        return status
     coord._store.record_issued(iso, {**raw, "shadow_trial": updated})
+    return status
 
 
 def _counter_report_identity(identity, bindings):

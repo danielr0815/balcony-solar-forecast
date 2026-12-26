@@ -2,17 +2,21 @@
 
 from __future__ import annotations
 
+import logging
 import re
 from collections import Counter
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from math import fsum
+from typing import Literal
 
 from homeassistant.helpers import entity_registry as er
 
 from ._actuals import _five_minute_buckets
 from .const import CHANNEL_PLAUSIBILITY_MAX_WP_FRAC
 from .core.provenance import digest
+
+_LOGGER = logging.getLogger(__name__)
 
 # Verified against inverter AC output on this measurement chain; the counters
 # follow the firmware's derived AC output. Never apply this to actual DC power.
@@ -39,6 +43,13 @@ class CounterDay:
     # upper bound. Even a rounded counter cannot locate it more precisely.
     first_increment_after: datetime | None
     first_increment_by: datetime | None
+
+
+@dataclass(frozen=True)
+class CounterRead:
+    observations: dict[str, CounterDay]
+    integrated: dict[str, tuple[float | None, int]]
+    power_error: Literal["recorder_error"] | None = None
 
 
 def resolve_bindings(hass, powers: dict[str, str]) -> dict[str, CounterBinding]:
@@ -87,7 +98,7 @@ def resolve_bindings(hass, powers: dict[str, str]) -> dict[str, CounterBinding]:
     return result
 
 
-async def read(hass, bindings: dict[str, CounterBinding], powers: dict[str, str], wp, bounds):
+async def read(hass, bindings: dict[str, CounterBinding], powers: dict[str, str], wp, bounds) -> CounterRead:
     """Fetch and reduce state transitions and power buckets in Recorder."""
     from homeassistant.components.recorder import get_instance, history
 
@@ -97,23 +108,31 @@ async def read(hass, bindings: dict[str, CounterBinding], powers: dict[str, str]
     entities = sorted({entity for binding in bindings.values() for entity in (binding.daily, binding.total)})
     hours = (end - start).total_seconds() / 3600
 
-    def collect():
+    def collect() -> CounterRead:
         counters = history.get_significant_states(
             hass, before, after, entity_ids=entities, include_start_time_state=False,
             significant_changes_only=False,
         )
-        power = power_statistics(hass, start, end, set(powers.values()))
         observations = {
             module: observation
             for module, binding in bindings.items()
             if (observation := measure(binding, counters, bounds,
                                        hours * wp[module] * CHANNEL_PLAUSIBILITY_MAX_WP_FRAC)) is not None
         }
-        integrated = {
-            module: integrate_power(power.get(entity), start, end, wp[module])
-            for module, entity in powers.items()
-        }
-        return observations, integrated
+        if not powers:
+            return CounterRead(observations, {})
+        # The paired firmware counters have their own proof. An optional DC
+        # diagnostic can fail even when that proof is complete.
+        try:
+            power = power_statistics(hass, start, end, set(powers.values()))
+            integrated = {
+                module: integrate_power(power.get(entity), start, end, wp[module])
+                for module, entity in powers.items()
+            }
+        except Exception:
+            _LOGGER.debug("Could not read integrated DC power for counter comparison", exc_info=True)
+            return CounterRead(observations, {}, "recorder_error")
+        return CounterRead(observations, integrated)
 
     return await get_instance(hass).async_add_executor_job(collect)
 

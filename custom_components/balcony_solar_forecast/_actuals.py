@@ -44,6 +44,7 @@ _LOGGER = logging.getLogger(__name__)
 
 def power_statistics(hass, start: datetime, end: datetime, entities: set[str]) -> dict:
     """Read verified power statistics in watts from the Recorder executor."""
+    from homeassistant.components.recorder.models import StatisticMeanType
     from homeassistant.components.recorder.statistics import (
         get_metadata,
         statistics_during_period,
@@ -52,12 +53,14 @@ def power_statistics(hass, start: datetime, end: datetime, entities: set[str]) -
 
     if not entities:
         return {}
-    metadata = get_metadata(hass, statistic_ids=entities, statistic_type="mean")
+    # Recorder rejects combining a statistic-type filter with explicit IDs.
+    metadata = get_metadata(hass, statistic_ids=entities)
     # Recorder's requested unit only affects a matching converter. Other
     # series (e.g. temperature) otherwise come back in their original unit.
     power_ids = {
         entity for entity, (_, meta) in metadata.items()
         if entity in entities
+        and meta.get("mean_type") == StatisticMeanType.ARITHMETIC
         and meta.get("unit_class") in (None, PowerConverter.UNIT_CLASS)
         and meta.get("unit_of_measurement") in PowerConverter.VALID_UNITS
     }

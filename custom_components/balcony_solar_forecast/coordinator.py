@@ -1190,7 +1190,8 @@ class BalconySolarCoordinator(DataUpdateCoordinator[dict[str, Any] | None]):
 
         from . import _day_projection
 
-        prefix = await _day_projection.prefix(self, now, status)
+        diagnostic = {"status": "projection_unavailable"}
+        prefix = await _day_projection.prefix(self, now, status, diagnostic=diagnostic)
         previous_context = {
             name: getattr(self, name, None)
             for name in ("_result_provenance", "_result_inverter_eta",
@@ -1229,8 +1230,11 @@ class BalconySolarCoordinator(DataUpdateCoordinator[dict[str, Any] | None]):
             projection = _day_projection.project(self, data, prefix, issued_at)
             if projection is not None:
                 data["day_projection_ac"] = projection
+                diagnostic["status"] = "available"
         except Exception:
+            diagnostic["status"] = "projection_error"
             _LOGGER.debug("AC day projection unavailable", exc_info=True)
+        data["day_projection_status"] = diagnostic["status"]
         try:
             from . import _forecast_history
 

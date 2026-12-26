@@ -616,7 +616,10 @@ class DayProjectionSensor(BalconyForecastEntity, SensorEntity):
     @property
     def extra_state_attributes(self) -> dict[str, Any]:
         values = (self.coordinator.data or {}).get(self._key) or {}
-        return {key: value for key, value in values.items() if key != "expected_kwh"}
+        attrs = {key: value for key, value in values.items() if key != "expected_kwh"}
+        if status := (self.coordinator.data or {}).get("day_projection_status"):
+            attrs["status"] = status
+        return attrs
 
 
 class MeasuredAcPowerSensor(BalconyForecastEntity, SensorEntity):
@@ -1022,6 +1025,7 @@ class EngineDailyKwhMaeSensor(_ScoreboardSensor):
     def extra_state_attributes(self) -> dict[str, Any]:
         sb = self._summary()
         return {
+            **sb.get("dc_freshness", {}).get("daily", {}),
             "window_days": sb.get("window_days"),
             **{k: sb[k] for k in ("basis", "oldest_scored_date", "ac_daily") if k in sb},
             "scored_days": sb.get("scored_days"),
@@ -1047,6 +1051,11 @@ class EngineHourlyMaeSensor(_ScoreboardSensor):
     def native_value(self) -> float | None:
         value = self._summary().get(_SB_ENGINE_HOURLY_MAE)
         return None if value is None else round(float(value), 1)
+
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        return self._summary().get("dc_freshness", {}).get("hourly", {})
 
 
 class CurveAuditSensor(_DiagnosticSensor):
