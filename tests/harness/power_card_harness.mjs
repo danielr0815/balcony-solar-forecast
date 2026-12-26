@@ -69,7 +69,7 @@ function assert(cond, msg) {
 }
 
 const resultWithBindings = (statistics) => ({
-  sources: ["sensor.m1"], source_names: ["M1"], source_limits_w: [500], statistics,
+  site_comparable: true, sources: ["sensor.m1"], source_names: ["M1"], source_limits_w: [500], statistics,
 });
 
 /** A bare card instance: constructor state minus DOM, render stubbed out. */

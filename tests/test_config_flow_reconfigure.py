@@ -354,3 +354,32 @@ async def test_concurrent_entry_change_invalidates_pending_preview(monkeypatch):
     result = await flow.async_step_confirm_changes({})
     assert result['step_id'] == 'reconfigure'
     assert not captured.get('update_calls')
+
+
+@pytest.mark.parametrize(("meter", "invert", "same_identity"), [
+    ("sensor.feed_in", False, True),
+    ("sensor.feed_in", True, False),
+    ("sensor.replacement", False, False),
+])
+async def test_case_only_legacy_ac_reconfigure_retains_calibration_identity(
+    monkeypatch, meter, invert, same_identity,
+):
+    from custom_components.balcony_solar_forecast.core.types import InverterCalState
+    from tests.helpers.coordinator import _make_coordinator
+
+    previous = "Sensor.Feed_In"
+    entry = _entry()
+    entry.data[CONF_SITE][CONF_AC_ACTUAL_ENTITY] = previous
+    flow, captured = _flow(monkeypatch, entry)
+    c = _make_coordinator()
+    c._site = SiteConfig.from_dict(entry.data[CONF_SITE])
+    identity = c._inverter_cal_source()
+    c._inverter_cal_state = InverterCalState(eta=0.93, n=100, source=identity)
+    assert c._trusted_inverter_eta() == pytest.approx(0.93)
+
+    result = await _reconfigure(flow, _submit(**{CONF_AC_ACTUAL_ENTITY: meter, CONF_AC_ACTUAL_INVERT: invert}))
+    assert result["type"] == "abort"
+    stored = captured["update_calls"][0]["kwargs"]["data"][CONF_SITE]
+    c._site = SiteConfig.from_dict(stored)
+    assert (c._inverter_cal_source() == identity) is same_identity
+    assert c._trusted_inverter_eta() == (pytest.approx(0.93) if same_identity else None)

@@ -62,6 +62,12 @@ from datetime import UTC, date, datetime
 
 from homeassistant.util import dt as dt_util
 
+from ._meter_bindings import (
+    ISSUE_MEASUREMENT_BINDINGS,
+    ac_binding,
+    conflicting_meters,
+    dc_bindings,
+)
 from .const import (
     INVERTER_CAL_MAX,
     INVERTER_CAL_MIN,
@@ -102,12 +108,9 @@ def missing_actual_entities(hass, site) -> list[tuple[str, str]]:
     exist in this HA instance. Empty list == every measurement channel resolves.
     """
     missing: list[tuple[str, str]] = []
-    for plane in getattr(site, "planes", ()) or ():
-        entity_id = getattr(plane, "actual_entity", None)
-        if not entity_id:
-            continue
+    for name, entity_id in dc_bindings(site).items():
         if not _entity_known(hass, entity_id):
-            missing.append((plane.name, entity_id))
+            missing.append((name, entity_id))
     return missing
 
 
@@ -156,7 +159,7 @@ def check_actual_channels(coord) -> dict[str, object]:
 
     # The optional whole-site AC meter: diagnostics + one log line, no repair
     # issue (see the module docstring for why).
-    ac_entity = getattr(site, "ac_actual_entity", None)
+    ac_entity = ac_binding(site)
     ac_missing = bool(ac_entity) and not _entity_known(coord.hass, ac_entity)
     if ac_missing:
         _LOGGER.warning(
@@ -173,6 +176,12 @@ def check_actual_channels(coord) -> dict[str, object]:
         "ac_configured": bool(ac_entity),
         "ac_missing": ac_missing,
     }
+    conflicts = sorted(conflicting_meters(site))
+    if conflicts:
+        coord._raise_repair_issue(ISSUE_MEASUREMENT_BINDINGS, {"entities": ", ".join(conflicts)})
+        summary["conflicting_entities"] = conflicts
+    else:
+        coord._delete_repair_issue(ISSUE_MEASUREMENT_BINDINGS)
     coord._channel_health = summary
     return summary
 

@@ -28,7 +28,7 @@ from homeassistant.core import State
 from homeassistant.util import dt as dt_util
 
 from .const import LABEL_FROZEN_STALE_SECONDS, SLOT_HOURS, SLOT_MINUTES
-from .core.measurement_quality import dc_power
+from .core.measurement_quality import dc_power, power_source_problem
 from .core.types import DriftState, ForecastResult
 
 # Live-actual state guards: states we never treat as a measurement.
@@ -62,7 +62,10 @@ def _usable_power(
     raw = (state.state or "").strip().lower()
     if raw in _UNUSABLE_STATES:
         return None
-    value = dc_power(state.state, getattr(state, "attributes", {}).get("unit_of_measurement", "W"))
+    attrs = getattr(state, "attributes", {})
+    if power_source_problem(attrs):
+        return None
+    value = dc_power(state.state, attrs.get("unit_of_measurement", "W"))
     if value is None:
         return None
     if max_w is not None and value > max_w:

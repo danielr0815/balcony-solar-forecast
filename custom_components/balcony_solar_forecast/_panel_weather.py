@@ -10,8 +10,10 @@ from homeassistant.core import callback
 from homeassistant.helpers.event import async_track_time_change
 from homeassistant.util import dt as dt_util
 
+from ._generation import generation_for
+from ._meter_bindings import conflicting_meters, dc_bindings
 from .core import bias, plane_physics, solpos
-from .core.measurement_quality import dc_power
+from .core.measurement_quality import dc_power, power_source_problem
 from .core.panel_weather import (
     PanelFrame,
     PanelObservation,
@@ -20,17 +22,15 @@ from .core.panel_weather import (
 )
 
 
-def _generation(coord, result, captured):
+def _reference_key(result, generation):
     """Fast-only refreshes do not change the slow × theta weather reference."""
-    source = getattr(coord, "_result_provenance", None)
-    if (captured is None or captured[0] is not result or source is None
-            or source[0] is not result or not source[1].get("weather_sha256")):
+    if generation is None or not generation.provenance.get("weather_sha256"):
         return str(id(result))
     # Process-local comparison only. Avoid hashing the transient scalar or
     # learner bookkeeping, which can change on every minute refresh.
     return str(hash((
-        source[1]["weather_sha256"], tuple(result.slot_starts),
-        tuple(captured[1].get(t, 1.0) for t in result.slot_starts),
+        generation.provenance["weather_sha256"], tuple(result.slot_starts),
+        tuple(generation.day_factor.get(t, 1.0) for t in result.slot_starts),
         tuple((p.name, tuple(p.slow_watts or p.raw_watts or p.watts))
               for p in result.plane_results),
     )))
@@ -85,6 +85,8 @@ class PanelWeatherObserver:
         if not getattr(coord, "last_update_success", False) or result is None:
             self._evidence = WeatherEvidence("unknown", "forecast_unavailable")
             return
+        generation = generation_for(coord, result)
+        site = generation.site if generation is not None else coord._site
         starts = result.slot_starts
         if not starts or now < starts[0] or now >= starts[-1] + timedelta(minutes=15):
             self._evidence = WeatherEvidence("unknown", "reference_unavailable")
@@ -104,24 +106,27 @@ class PanelWeatherObserver:
                      for name, watts in before.items()}
         # A moving horizon edge resembles a weather ramp in the panel residuals.
         neighbors = [now + timedelta(minutes=m) for m in (-5, 0, 5)]
-        positions = [(*solpos.sun_position(t, coord._site.latitude, coord._site.longitude),
+        positions = [(*solpos.sun_position(t, site.latitude, site.longitude),
                       t.timetuple().tm_yday) for t in neighbors]
         sun_az, sun_el, _ = positions[1]
-        group_by_name = {name: group for group in coord._site.groups for name in group.plane_names}
+        group_by_name = {name: group for group in site.groups for name in group.plane_names}
         readings: dict[str, float] = {}
         states: dict[str, Any] = {}
-        for plane in coord._site.planes:
-            if not plane.actual_entity:
+        bindings = dc_bindings(site)
+        conflicts = conflicting_meters(site)
+        for plane in site.planes:
+            entity = bindings.get(plane.name)
+            if entity is None or entity in conflicts:
                 continue
-            state = coord.hass.states.get(plane.actual_entity)
-            if state is None:
+            state = coord.hass.states.get(entity)
+            if state is None or power_source_problem(state.attributes):
                 continue
             watts = dc_power(state.state, state.attributes.get("unit_of_measurement", "W"))
             if watts is None or watts > 2 * plane.wp:
                 continue
             states[plane.name], readings[plane.name] = state, watts
         panels = []
-        for plane in coord._site.planes:
+        for plane in site.planes:
             if plane.name not in states:
                 continue
             group = group_by_name.get(plane.name)
@@ -141,29 +146,27 @@ class PanelWeatherObserver:
             transmission = [plane_physics.static_beam_tau(plane, *position) for position in positions]
             stable = max(transmission) - min(transmission) < .1
             panels.append(PanelObservation(
-                plane.actual_entity or plane.name, group.name if group else plane.name,
+                bindings[plane.name], group.name if group else plane.name,
                 "configured", state.last_reported,
                 readings[plane.name], reference.get(plane.name, 0.0), clipped,
                 stable and group is not None and sun_el >= 10 and incoming >= .15,
                 azimuth_deg=plane.azimuth_deg, tilt_deg=plane.tilt_deg,
             ))
         weather_class = "unknown"
-        captured = getattr(coord, "_result_reference_context", None)
-        weather = (captured[2] if captured is not None and captured[0] is result else
-                   coord._cached_weather() if captured is None else None)
+        weather = generation.weather if generation is not None else None
         if weather is not None:
             slot = next((s for s in weather.slots if s.start <= now < s.start + timedelta(minutes=15)), None)
             if slot is not None:
-                weather_class = bias.classify_cloud(cloud_low=slot.cloud_low, cloud_mid=slot.cloud_mid,
-                                                    cloud_high=slot.cloud_high,
-                                                    visibility_m=slot.visibility_m, month=now.month,
-                                                    ghi=slot.ghi, elevation_deg=sun_el)
-        generation = _generation(coord, result, captured)
+                weather_class = bias.classify_forecast_slot(
+                    slot, latitude=site.latitude, longitude=site.longitude,
+                    month=dt_util.as_local(slot.start).month,
+                )
+        reference_key = _reference_key(result, generation)
         self._evidence = self._monitor.observe(
-            PanelFrame(now, now, generation, tuple(panels), weather_class), now=now)
+            PanelFrame(now, now, reference_key, tuple(panels), weather_class), now=now)
         if reference_issued_at is not None:
-            if generation != self._history_generation_key:
-                self._history_generation_key = generation
+            if reference_key != self._history_generation_key:
+                self._history_generation_key = reference_key
                 self._history_generation_number += 1
             self._history_snapshot = {
                 **self._evidence.to_dict(),

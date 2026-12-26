@@ -25,6 +25,7 @@ from balcony_solar_forecast.const import (  # noqa: E402
     SHADEMAP_AZ_BIN_DEG,
     SHADEMAP_EL_BIN_DEG,
 )
+from homeassistant.core import Context  # noqa: E402
 from homeassistant.exceptions import ServiceValidationError  # noqa: E402
 
 # --------------------------------------------------------------------------
@@ -149,6 +150,7 @@ class _LegacyCoordinator:
 class _Call:
     def __init__(self, data):
         self.data = data
+        self.context = Context()
 
 
 # --------------------------------------------------------------------------
@@ -162,7 +164,7 @@ async def test_import_bootstrap_inline_dict_forwarded():
     payload = {"schema_version": 1, "bias_state": {}, "shademap_state": {}}
     resp = await svc._handle_import_bootstrap(hass, _Call({"payload": payload}))
     assert coord.imported == payload
-    assert resp == {"result": {"bias_cells": 4}}
+    assert resp == {"result": {"bias_cells": 4, "target": {"entry_id": "e1"}}}
 
 
 async def test_import_bootstrap_json_string_parsed():
@@ -173,7 +175,7 @@ async def test_import_bootstrap_json_string_parsed():
         hass, _Call({"payload": json.dumps(payload)})
     )
     assert coord.imported == payload
-    assert resp == {"result": {}}
+    assert resp == {"result": {"target": {"entry_id": "e1"}}}
 
 
 async def test_import_bootstrap_from_path(tmp_path):
@@ -361,6 +363,7 @@ def _real_coordinator():
         DriftState,
         LearnerConfig,
         PlaneConfig,
+        QuantileState,
         ShademapState,
         SiteConfig,
     )
@@ -380,6 +383,7 @@ def _real_coordinator():
     )
     c._bias_state = BiasState()
     c._shademap_state = ShademapState()
+    c._quantile_state = QuantileState()
     c._drift_state = DriftState()
     c._learner_config = LearnerConfig()
     c._learner_states_loaded = True
@@ -947,3 +951,204 @@ def test_issued_history_is_opt_in_and_does_not_need_plane_curves():
     assert "intraday_history" not in result()
     assert result(include_history=True)["intraday_history"] == [point]
     assert "per_plane" not in result(include_history=True)
+
+
+async def test_bootstrap_rolls_back_per_learner_origins_and_preserved_forecast_state():
+    coord, store = _real_coordinator()
+    hass = _FakeHass({"e1": coord})
+    original = _valid_bootstrap(coord._site_signature())
+    original["training_provenance"] = {
+        "shademap": {"2026-07-01": ["as_issued"]},
+        "bias": {"2026-07-01": ["as_issued"]},
+        "quantile": {"2026-07-01": ["as_issued"]},
+    }
+    original["quantile_state"] = {
+        "bins": {"clear|midday": [["2026-07-01", 0.9]]},
+    }
+    first = await svc._handle_import_bootstrap(hass, _Call({"payload": original}))
+    assert set(first["result"]["replaced_learners"]) == {"shademap", "bias", "quantile"}
+    baseline = first["result"]["bootstrap_provenance"]
+    assert baseline["quantile"] == {"status": "verified", "days": {"2026-07-01": ["as_issued"]}}
+
+    shade_only = _valid_bootstrap(coord._site_signature())
+    shade_only["training_provenance"] = {
+        "shademap": {"2026-07-02": ["analysis_fallback"]},
+        "bias": {},
+        "quantile": {},
+    }
+    shade_only["weather_provenance"] = {"weather_source": "analysis_fallback"}
+    shade_only["shademap_state"]["channels"]["M1"]["10:15:1"]["tau"] = 0.5
+    shade_only["bias_state"]["cells"] = {}
+    shade_only["quantile_state"] = {"bins": {}}
+    response = await svc._handle_import_bootstrap(hass, _Call({"payload": shade_only}))
+    assert response["result"]["replaced_learners"] == ["shademap"]
+    assert store.get_quantile_state().bins == original["quantile_state"]["bins"]
+    assert store.get_bias_state().cells["clear|midday"].theta == 0.9
+    assert response["result"]["bootstrap_provenance"] == {
+        **baseline, "shademap": {"status": "geometry", "days": {"2026-07-02": ["analysis_fallback"]}},
+    }
+
+    from custom_components.balcony_solar_forecast.store import validate_state
+
+    persisted = validate_state(store._data)
+    assert persisted["bootstrap_provenance"] == response["result"]["bootstrap_provenance"]
+    store._data = persisted
+    await svc._handle_rollback_learners(hass, _Call({}))
+    assert coord.bootstrap_provenance() == baseline
+    assert store.get_shademap_state().channels["M1"]["10:15:1"].tau == 0.3
+
+
+async def test_bootstrap_legacy_override_cannot_turn_known_analysis_into_forecast_training():
+    coord, store = _real_coordinator()
+    hass = _FakeHass({"e1": coord})
+    payload = _valid_bootstrap(coord._site_signature())
+    payload["weather_provenance"] = {"weather_source": "analysis_fallback"}
+    payload["quantile_state"] = {"bins": {"clear|midday": [["2026-07-01", 1.08]]}}
+    call = _Call({"payload": payload, "allow_unverified_training": True})
+    await svc._handle_import_bootstrap(hass, call)
+    assert not store.get_bias_state().cells and not store.get_quantile_state().bins
+
+    payload["weather_provenance"] = {"weather_source": "unknown"}
+    await svc._handle_import_bootstrap(hass, call)
+    assert store.get_bias_state().cells["clear|midday"].n == 5
+    assert store.get_quantile_state().bins == payload["quantile_state"]["bins"]
+    assert coord.bootstrap_provenance()["bias"] == {"status": "unverified", "days": {}}
+
+    payload["site_signature"] = "deadbeefdeadbeef"
+    with pytest.raises(ServiceValidationError, match="signature"):
+        await svc._handle_import_bootstrap(hass, call)
+    assert len(store.get_snapshots()) == 2
+
+
+@pytest.mark.parametrize("entry_id", [None, "e1"])
+async def test_import_file_stays_bound_to_original_instance_during_reload(tmp_path, entry_id):
+    original = _FakeCoordinator()
+    replacement = _FakeCoordinator()
+    hass = _FakeHass({"e1": original})
+
+    async def read_then_reload(func, path):
+        contents = func(path)
+        # Exercise replacement under the same ID as well as a changed sole site.
+        hass.data[DOMAIN] = {entry_id or "e2": replacement}
+        return contents
+
+    hass.async_add_executor_job = read_then_reload
+    path = tmp_path / "bootstrap.json"
+    path.write_text('{"schema_version": 1}', encoding="utf-8")
+    fields = {"path": str(path), **({"entry_id": entry_id} if entry_id else {})}
+    with pytest.raises(ServiceValidationError, match="reload|unload|changed"):
+        await svc._handle_import_bootstrap(hass, _Call(fields))
+    assert original.imported is None
+    assert replacement.imported is None
+
+
+async def test_import_bootstrap_preview_matches_apply_and_preserves_omitted_quantiles():
+    from copy import deepcopy
+
+    coord, store = _real_coordinator()
+    hass = _FakeHass({"e1": coord})
+    existing = _valid_bootstrap(coord._site_signature())
+    existing["quantile_state"] = {"bins": {"clear|midday": [["2026-07-01", 0.9]]}}
+    await svc._handle_import_bootstrap(
+        hass, _Call({"payload": existing, "allow_unverified_training": True}),
+    )
+    before = deepcopy(store._data)
+    refreshes = []
+
+    async def refresh():
+        refreshes.append(True)
+
+    coord.async_request_refresh = refresh
+    payload = _valid_bootstrap(coord._site_signature())
+    payload["training_provenance"] = {
+        "shademap": {"2026-07-02": ["as_issued"], "2026-07-03": ["as_issued"]},
+        "bias": {"2026-07-03": ["as_issued"]},
+        "quantile": {},
+    }
+    payload["shademap_state"]["channels"]["M1"].update({
+        "20:15:1": {"tau": 0.7, "n": 2},
+    })
+    preview = (await svc._handle_import_bootstrap(
+        hass, _Call({"payload": payload, "dry_run": True}),
+    ))["result"]
+    assert store._data == before
+    assert not refreshes
+    assert preview["dry_run"] is True and preview["applied"] is False
+    assert preview["target"]["entry_id"] == "e1"
+    assert preview["date_range"] == {"start": "2026-07-02", "end": "2026-07-03"}
+    assert {
+        learner: section["action"] for learner, section in preview["sections"].items()
+    } == {"bias": "replace", "shademap": "replace", "quantile": "preserve"}
+    assert preview["sections"]["shademap"]["before"]["bins"] == 1
+    assert preview["sections"]["shademap"]["after"]["bins"] == 2
+    assert preview["sections"]["quantile"]["after"] == {"bins": 1, "samples": 1}
+
+    for dry_run in (False, True):
+        damaged = {**payload, "quantile_state": {"bins": {"clear|midday": ["bad"]}}}
+        with pytest.raises(ServiceValidationError, match="finite number"):
+            await svc._handle_import_bootstrap(
+                hass, _Call({"payload": damaged, "dry_run": dry_run}),
+            )
+    assert store._data == before
+    applied = (await svc._handle_import_bootstrap(hass, _Call({"payload": payload})))["result"]
+    assert applied == {**preview, "dry_run": False, "applied": True}
+    assert refreshes == [True]
+    assert len(store.get_snapshots()) == 2
+    await svc._handle_rollback_learners(hass, _Call({}))
+    assert list(store.get_shademap_state().channels["M1"]) == ["10:15:1"]
+    assert store.get_quantile_state().bins == existing["quantile_state"]["bins"]
+
+
+@pytest.mark.parametrize("kind", ["oversized_count", "invalid_unicode"])
+@pytest.mark.parametrize("preview", [True, False])
+async def test_bootstrap_refuses_unpersistable_learners_before_snapshot(kind, preview):
+    from copy import deepcopy
+
+    coord, store = _real_coordinator()
+    payload = _valid_bootstrap(coord._site_signature())
+    if kind == "oversized_count":
+        payload["bias_state"]["cells"]["clear|midday"]["n"] = 10**100
+    else:
+        channels = payload["shademap_state"]["channels"]
+        channels["M1\ud800"] = channels.pop("M1")
+    before = deepcopy(store._data)
+    with pytest.raises(ValueError, match="persist|serializ"):
+        await coord.async_import_bootstrap(payload, allow_unverified_training=True, dry_run=preview)
+    assert store._data == before
+
+
+async def test_failed_import_checkpoint_restores_learners_and_rollback_ring(monkeypatch):
+    from copy import deepcopy
+
+    coord, store = _real_coordinator()
+    payload = _valid_bootstrap(coord._site_signature())
+    await coord.async_import_bootstrap(payload, allow_unverified_training=True)
+    before = deepcopy(store._data)
+    payload["bias_state"]["cells"]["clear|midday"]["theta"] = 1.27
+
+    async def disk_full(data):
+        raise OSError("disk full")
+
+    monkeypatch.setattr(store._store, "async_save", disk_full)
+    monkeypatch.setattr(store._store, "async_delay_save", lambda *args: None)
+    with pytest.raises(OSError):
+        await coord.async_import_bootstrap(payload, allow_unverified_training=True)
+    assert store._data == before
+    assert coord._bias_state == store.get_bias_state()
+    assert coord._shademap_state == store.get_shademap_state()
+
+
+async def test_import_must_not_report_success_for_deferred_shutdown_write(monkeypatch):
+    from homeassistant.exceptions import HomeAssistantError
+
+    coord, store = _real_coordinator()
+    payload = _valid_bootstrap(coord._site_signature())
+
+    async def deferred(*, updates=None):
+        return False
+
+    monkeypatch.setattr(store, "async_flush", deferred)
+    with pytest.raises(HomeAssistantError, match="checkpoint"):
+        await coord.async_import_bootstrap(payload, allow_unverified_training=True)
+    assert not store.get_snapshots()
+    assert not coord._bias_state.cells

@@ -127,6 +127,10 @@
     }
   },
   "issues": {
+    "measurement_bindings": {
+      "title": "Messquellen sind mehrfach zugeordnet",
+      "description": "Ordne in der Neukonfiguration jeden DC-Port genau einem Modul zu und verwende für AC eine eigene Quelle. Betroffen sind {entities}. Lernen und Bewertung mit den betroffenen Daten pausieren, bis die Zuordnung korrigiert ist. Die Prognose läuft weiter."
+    },
     "fast_learner_auto_disabled": {
       "title": "Schneller Lerner automatisch deaktiviert",
       "description": "Der schnelle (Intraday-)Lerner war sieben Tage in Folge schlechter als die reine Physik und wurde zum Schutz der Prognose automatisch deaktiviert. Zum Wiederaktivieren \"Schneller Lerner (Intraday-Korrektur)\" in den Integrationsoptionen einmal aus- und wieder einschalten."
@@ -136,16 +140,16 @@
       "description": "Der Shademap-Lerner war sieben Tage in Folge schlechter als die reine Physik und wurde zum Schutz der Prognose automatisch deaktiviert. Zum Wiederaktivieren \"Shademap-Lerner (kanalweise Verschattungskarte)\" in den Integrationsoptionen einmal aus- und wieder einschalten."
     },
     "config_changed_bias_reseed": {
-      "title": "Day-ahead-Bias nach Konfigurationsänderung neu angelernt",
-      "description": "Eine prognoserelevante Einstellung wurde geändert (Azimut/Neigung/Spitzenleistung/Wirkungsgrad/Ross-Koeffizient/Horizont einer Ebene, die Albedo oder eine Wechselrichter-AC-Grenze), daher wurden die Day-ahead-Bias-Zellen zum Neulernen gegen die neue Geometrie wieder geöffnet. Für den schnellsten Neustart den Offline-Backfill-Bootstrap erneut ausführen oder den Dienst \"Day-ahead-Bias zurücksetzen\" aufrufen. Diese Meldung danach schließen."
+      "title": "Prognosefaktoren lernen neu",
+      "description": "Die Anlagenkonfiguration oder die Einteilung der Wetterlagen hat sich geändert. Die bisherigen Korrekturfaktoren bleiben als Ausgangswerte erhalten. Neue Messungen passen sie an und bauen die Prognosebänder neu auf. Du kannst diese Meldung schließen."
     },
     "actual_entity_missing": {
       "title": "Messkanäle existieren nicht — es kann nichts gelernt werden",
-      "description": "{count} von {configured} konfigurierten Messkanälen zeigen auf Entitäten, die es in diesem Home Assistant nicht gibt: {channels}.\n\nDas nächtliche Training verwirft den ganzen Tag, sobald ein Kanal unbrauchbar ist — die Prognose lernt also nie etwas über Ihre Anlage, solange das so bleibt.\n\nIntegration öffnen, \"Neu konfigurieren\" wählen und für diese Ebenen die eigenen Wechselrichter-Sensoren eintragen (oder die Ebene entfernen). Der mitgelieferte Standardstandort ist ein Referenzbeispiel und trägt die Sensor-IDs einer fremden Anlage."
+      "description": "In Home Assistant fehlen {count} von {configured} konfigurierten Messquellen ({channels}). Ohne verwertbare Messung verwirft der Nachtlauf den Tag. Öffne die Integration und wähle „Neu konfigurieren“. Korrigiere dort die Sensor-ID oder lasse das Feld leer, wenn das Modul keine Messung hat."
     },
     "learning_stalled_dead_channel": {
       "title": "Seit {days} Tagen wird nichts gelernt — ein Kanal meldet nichts",
-      "description": "Das nächtliche Training hat {days} Mal in Folge den ganzen Tag verworfen, zuletzt {last_day}, weil {channels} überhaupt keine verwertbaren Statistikzeilen geliefert hat.\n\nPrüfen Sie, ob die Entity-ID noch stimmt, ob der Sensor nicht dauerhaft nicht verfügbar ist und ob er nicht vom Recorder ausgeschlossen wurde (ohne Langzeitstatistik kann ein Sensor nie Trainingsdaten liefern).\n\nBis wieder ein Tag angenommen wird, verbessert sich weder der Day-ahead-Bias noch die Verschattungskarte. Die Meldung verschwindet von selbst, sobald ein Tag die Label-Gates besteht."
+      "description": "Das nächtliche Training hat {days} Mal in Folge den ganzen Tag verworfen, zuletzt {last_day}, weil {channels} überhaupt keine verwertbaren Statistikzeilen geliefert hat.\n\nPrüfe, ob die Entity-ID noch stimmt, ob der Sensor nicht dauerhaft nicht verfügbar ist und ob er nicht vom Recorder ausgeschlossen wurde (ohne Langzeitstatistik kann ein Sensor nie Trainingsdaten liefern).\n\nBis wieder ein Tag angenommen wird, verbessert sich weder der Day-ahead-Bias noch die Verschattungskarte. Die Meldung verschwindet von selbst, sobald ein Tag die Label-Gates besteht."
     },
     "learning_stalled_frozen_channel": {
       "title": "Seit {days} Tagen wird nichts gelernt — ein Kanal ist eingefroren",
@@ -153,11 +157,11 @@
     },
     "learning_stalled_low_coverage": {
       "title": "Seit {days} Tagen wird nichts gelernt — die Messung ist unvollständig",
-      "description": "Das nächtliche Training hat {days} Mal in Folge den ganzen Tag verworfen, zuletzt {last_day}, weil {channels} zu wenige der Tageslichtstunden abgedeckt hat.\n\nSuchen Sie nach einer Lücke in Recorder/Langzeitstatistik, einem zu aggressiven Datenbank-Purge oder einem Modul, das mitten am Tag ausfällt. Ein Teiltag wird absichtlich verworfen: gegen die Prognose der Gesamtanlage gerechnet sieht er wie ein Ertragsdefizit aus und würde beide Lerner nach unten verzerren.\n\nDie Meldung verschwindet von selbst, sobald ein Tag die Label-Gates besteht."
+      "description": "Das nächtliche Training hat {days} Mal in Folge den ganzen Tag verworfen, zuletzt {last_day}, weil {channels} zu wenige der Tageslichtstunden abgedeckt hat.\n\nSuche nach einer Lücke in Recorder/Langzeitstatistik, einem zu aggressiven Datenbank-Purge oder einem Modul, das mitten am Tag ausfällt. Ein Teiltag wird absichtlich verworfen: gegen die Prognose der Gesamtanlage gerechnet sieht er wie ein Ertragsdefizit aus und würde beide Lerner nach unten verzerren.\n\nDie Meldung verschwindet von selbst, sobald ein Tag die Label-Gates besteht."
     },
     "eta_out_of_band": {
       "title": "Messung falsch skaliert — gemessenes AC/DC-Verhältnis unplausibel",
-      "description": "Seit {days} Tagen in Folge, zuletzt am {last_day}, lag der Median des gemessenen AC/DC-Verhältnisses der Anlage außerhalb des plausiblen Wechselrichter-Bands ({band}); der letzte Median war {median}. Die Wirkungsgrad-Kalibrierung verwirft solche Werte korrekt — die AC-Prognose bleibt auf dem konfigurierten Wirkungsgrad —, aber ein solches Verhältnis bedeutet eine falsch skalierte MESSUNG, nicht den Wechselrichter: typischerweise zu hoch messende DC-Sensoren (falsche Einheit oder Port-Zuordnung) oder ein AC-Zähler, der auch Hausverbrauch mitmisst.\n\nPrüfen Sie die actual_entity-Sensoren der Ebenen und den ac_actual_entity-Zähler. Die Meldung verschwindet von selbst, sobald der Median eine Nacht wieder im Band liegt."
+      "description": "Seit {days} Tagen in Folge, zuletzt am {last_day}, lag der Median des gemessenen AC/DC-Verhältnisses der Anlage außerhalb des plausiblen Wechselrichter-Bands ({band}); der letzte Median war {median}. Die Wirkungsgrad-Kalibrierung verwirft solche Werte korrekt — die AC-Prognose bleibt auf dem konfigurierten Wirkungsgrad —, aber ein solches Verhältnis bedeutet eine falsch skalierte MESSUNG, nicht den Wechselrichter: typischerweise zu hoch messende DC-Sensoren (falsche Einheit oder Port-Zuordnung) oder ein AC-Zähler, der auch Hausverbrauch mitmisst.\n\nPrüfe die actual_entity-Sensoren der Ebenen und den ac_actual_entity-Zähler. Die Meldung verschwindet von selbst, sobald der Median eine Nacht wieder im Band liegt."
     }
   },
   "services": {
@@ -177,7 +181,7 @@
     },
     "import_bootstrap": {
       "name": "Lerner-Bootstrap importieren",
-      "description": "Importiert eine offline vom Backfill-Skript erzeugte Bootstrap-JSON, um die Day-ahead-Bias- und Shademap-Lernzustände vorab zu befüllen. Die Nutzdaten werden validiert und begrenzt; unbekannte Schemaversionen werden abgelehnt.",
+      "description": "Für HA-Administratoren. Der Probelauf zeigt Zielanlage, verfügbaren Zeitraum und den Umfang je Lernbereich vor und nach dem Import. Das Anwenden legt einen Rollback-Punkt an und ersetzt jeden freigegebenen Lernbereich vollständig. Geeignete Analysedaten können die Schattenkarte ersetzen. Day-Ahead-Bias und Quantile bleiben ohne Freigabe erhalten. Fehlt der Quantilblock, bleiben die bisherigen Quantile erhalten.",
       "fields": {
         "entry_id": {
           "name": "Konfigurationseintrag",
@@ -190,12 +194,20 @@
         "path": {
           "name": "Pfad zur Bootstrap-Datei",
           "description": "Absoluter Pfad zu einer Bootstrap-JSON-Datei in einem erlaubten Verzeichnis (z. B. /config). Entweder diesen oder die Nutzdaten angeben, nicht beides."
+        },
+        "dry_run": {
+          "name": "Importvorschau",
+          "description": "Prüft die Datei und zeigt die geplanten Ersetzungen. Alle Lernzustände bleiben dabei erhalten."
+        },
+        "allow_unverified_training": {
+          "name": "Unbestätigtes Training zulassen",
+          "description": "Erlaubt bei einer Altdatei mit unbekannter Herkunft das Ersetzen von Day-Ahead-Bias und vorhandenen Quantilen. Bekannte Wetteranalysen bleiben auf die Schattenkarte beschränkt."
         }
       }
     },
     "run_bootstrap": {
       "name": "Learner neu bootstrappen (in-process)",
-      "description": "Baut die Day-Ahead-Bias-, Shademap- und Quantil-Lernzustände aus deiner Messhistorie neu auf – in-process, ohne Token und mit der Live-Konfig dieser Installation (kein externes Backfill-Skript). Standardmäßig sicher: dry_run ist AN, der erste Aufruf liefert nur eine Zusammenfassung; erneut mit dry_run AUS aufrufen, um zu importieren (ein Rollback-Snapshot wird angelegt). Dauert einige Minuten; ein zweiter gleichzeitiger Aufruf wird abgewiesen.",
+      "description": "Für HA-Administratoren. Rekonstruiert die Lerner mit der Messhistorie und der aktuellen Anlagenkonfiguration. Der standardmäßige Probelauf zeigt Zielanlage, verfügbaren Zeitraum und welche Zustände ersetzt oder erhalten würden. Bei ausgeschaltetem Probelauf ersetzt der Import die belegten Lernzustände und legt einen Rollback-Punkt an. Geeignete Wetteranalysen können nur die Schattenkarte trainieren.",
       "fields": {
         "entry_id": {
           "name": "Konfigurationseintrag",
@@ -227,7 +239,7 @@
     },
     "rollback_learners": {
       "name": "Lernzustand zurückrollen",
-      "description": "Stellt die Zustände von Day-ahead-Bias und Shademap aus dem nächtlichen Rollback-Ring wieder her. Die Aktivierungs-Schalter und Drift-Abschaltungen bleiben unberührt.",
+      "description": "Für HA-Administratoren. Stellt Day-Ahead-Bias, Schattenkarte, Quantile und deren Bootstrap-Herkunft aus dem Rollback-Ring wieder her.",
       "fields": {
         "entry_id": {
           "name": "Konfigurationseintrag",
@@ -241,7 +253,7 @@
     },
     "reset_day_ahead_bias": {
       "name": "Day-Ahead-Bias zurücksetzen",
-      "description": "Löscht die gelernten Day-Ahead-Bias-Zellen, sodass die Prognose sofort auf reine Physik + Shademap zurückfällt und jede Zelle über die nächsten Nächte neu lernt. Shademap, Aktivierungsschalter und der Rollback-Ring bleiben unangetastet.",
+      "description": "Für HA-Administratoren. Löscht die gelernten Day-Ahead-Bias-Zellen. Die Prognose verwendet sofort Physik und Schattenkarte, während die Zellen in den folgenden Nächten neu lernen.",
       "fields": {
         "entry_id": {
           "name": "Konfigurationseintrag",
@@ -330,7 +342,7 @@
     "step": {
       "user": {
         "title": "Balkon-Solar-Prognose einrichten",
-        "description": "Geführte Einrichtung wählen oder die vollständige Standortkonfiguration bearbeiten. Neue Anlagen beginnen mit einem ungemessenen Panel unter offenem Himmel am HA-Standort. Azimut: Nord 0°, Ost 90°, Süd 180°, West 270°. Neigung: waagerecht 0°, senkrecht 90°. Tatsächliche Geometrie und bekannte Hindernisse prüfen.",
+        "description": "Geführte Einrichtung wählen oder die vollständige Standortkonfiguration bearbeiten. Neue Anlagen beginnen mit einem ungemessenen Panel unter offenem Himmel am HA-Standort. Azimut: Nord 0°, Ost 90°, Süd 180°, West 270°. Neigung: waagerecht 0°, senkrecht 90°. Tatsächliche Geometrie und bekannte Hindernisse prüfen.\n\n{validation_path}",
         "data": {
           "name": "Name",
           "latitude": "Breitengrad",
@@ -363,7 +375,7 @@
       },
       "reconfigure": {
         "title": "Balkon-Solar-Prognose neu konfigurieren",
-        "description": "Die strukturelle Einrichtung bearbeiten: Standort, Aktualisierungsintervalle und die vollständige Standort-Konfiguration (Ebenen, Horizonttabellen, WR-Gruppen). Die Laufzeit-Stellgrößen – Lerner-Schalter, Quantilbänder und Vergleichssensoren – liegen im Optionen-Dialog („Konfigurieren“). Der Name bleibt nach der Einrichtung unveränderlich. Azimut: 0° = Nord, im Uhrzeigersinn (90° = Ost, 180° = Süd). Neigung: Grad gegen die Horizontale (90° = senkrecht). Optional je Ebene: eine „shade_group“ – Ebenen mit gleicher Verschattung (Gebäudekante, Baumreihe) teilen sich eine gemeinsam gelernte Verschattungskarte, wenn ihnen dieselbe Gruppe gegeben wird. Optional je Ebene: „ross_coeff“ überschreibt den montageabhängigen Ross-Zelltemperaturkoeffizienten (~0,02 freistehend bis ~0,056 fassadenparallel).",
+        "description": "Die strukturelle Einrichtung bearbeiten: Standort, Aktualisierungsintervalle und die vollständige Standort-Konfiguration (Ebenen, Horizonttabellen, WR-Gruppen). Die Laufzeit-Stellgrößen – Lerner-Schalter, Quantilbänder und Vergleichssensoren – liegen im Optionen-Dialog („Konfigurieren“). Der Name bleibt nach der Einrichtung unveränderlich. Azimut: 0° = Nord, im Uhrzeigersinn (90° = Ost, 180° = Süd). Neigung: Grad gegen die Horizontale (90° = senkrecht). Optional je Ebene: eine „shade_group“ – Ebenen mit gleicher Verschattung (Gebäudekante, Baumreihe) teilen sich eine gemeinsam gelernte Verschattungskarte, wenn ihnen dieselbe Gruppe gegeben wird. Optional je Ebene: „ross_coeff“ überschreibt den montageabhängigen Ross-Zelltemperaturkoeffizienten (~0,02 freistehend bis ~0,056 fassadenparallel).\n\n{validation_path}",
         "data": {
           "latitude": "Breitengrad",
           "longitude": "Längengrad",
@@ -390,29 +402,49 @@
         "data": {
           "name": "Anlagenname",
           "latitude": "Breitengrad",
-          "longitude": "Längengrad"
+          "longitude": "Längengrad",
+          "ac_actual_entity": "AC-Leistungssensor der Anlage (optional)",
+          "ac_actual_invert": "Vorzeichen umkehren"
+        },
+        "data_description": {
+          "ac_actual_entity": "Wähle bei Bedarf einen Sensor in W oder kW, der die Leistung hinter allen Wechselrichtern misst.",
+          "ac_actual_invert": "Aktiviere dies, wenn dein Zähler zum Beispiel −350 W für 350 W Solarleistung meldet."
         }
       },
       "guided_panel": {
-        "title": "Panel hinzufügen",
-        "description": "Ein Panel entspricht einem gemessenen DC-Kanal. Der DC-Leistungssensor ist optional: W oder kW, kein Energiezähler. Panels am selben Wechselrichter verwenden denselben Gruppennamen und dieselben elektrischen Grenzen. Ausgangspunkt ist offener Himmel; bekannte Wände und Bäume lassen sich vor dem Speichern im erweiterten Editor ergänzen.",
+        "title": "Moduldaten",
+        "description": "Wähle einen Wechselrichter für das Modul. Ein optionaler DC-Leistungssensor in W oder kW misst genau dieses Modul. Bekannte Hindernisse kannst du vor dem Speichern im erweiterten Editor ergänzen.\n\n{validation_path}",
         "data": {
-          "name": "Panelname",
+          "name": "Modulname",
           "azimuth_deg": "Azimut (Nord 0°, Ost 90°, Süd 180°, West 270°)",
           "tilt_deg": "Neigung (waagerecht 0°, senkrecht 90°)",
-          "wp": "Panel-Nennleistung",
+          "wp": "Modul-Nennleistung",
           "actual_entity": "DC-Leistungssensor (optional)",
-          "group_name": "Wechselrichtergruppe",
-          "ac_limit_w": "AC-Grenze der Gruppe",
-          "inverter_efficiency": "Wechselrichter-Wirkungsgrad",
-          "add_panel": "Weiteres Panel hinzufügen"
+          "add_panel": "Weiteres Modul erfassen",
+          "group": "Wechselrichter"
         }
       },
       "guided_review": {
         "title": "Anlage prüfen",
-        "description": "Panels: {panels}\n\nWechselrichter: {groups}\n\nDie Prognose beginnt mit offenem Himmel und kaltem Lernzustand. Für bekannte Hindernisse oder einen AC-Zähler den erweiterten Editor wählen. Andernfalls durch Absenden die Anlage anlegen.",
+        "description": "**Module**\n\n{panels}\n\n**Wechselrichter**\n\n{groups}\n\n**AC-Messquelle:** {ac_source}\n\nDu kannst die Eingaben korrigieren oder die Anlage anlegen. Die Prognose beginnt mit offenem Himmel und lernt aus späteren Messungen.",
         "data": {
-          "advanced": "Vor dem Speichern erweiterten Editor öffnen"
+          "action": "Aktion"
+        }
+      },
+      "guided_group": {
+        "title": "Wechselrichter einstellen",
+        "description": "Leistungsgrenze und Wirkungsgrad gelten gemeinsam für alle zugeordneten Module.\n\n{validation_path}",
+        "data": {
+          "name": "Name des Wechselrichters",
+          "ac_limit_w": "AC-Leistungsgrenze",
+          "inverter_efficiency": "Wirkungsgrad (0,96 entspricht 96 %)"
+        }
+      },
+      "guided_choose": {
+        "title": "Eintrag auswählen",
+        "description": "Wähle den Eintrag für die Aktion aus der Anlagenprüfung.",
+        "data": {
+          "name": "Name"
         }
       }
     },
@@ -420,6 +452,11 @@
       "name_required": "Bitte einen Namen angeben.",
       "site_not_object": "Die Standort-Konfiguration muss ein Objekt sein.",
       "site_malformed": "Die Standort-Konfiguration ist ungültig oder unvollständig.",
+      "site_unknown_key": "Entferne oder korrigiere den oben angezeigten unbekannten Konfigurationsschlüssel.",
+      "invalid_sensor_id": "Gib eine gültige Sensor-Entitäts-ID ein, zum Beispiel sensor.solar_power.",
+      "bad_albedo": "Die Bodenalbedo muss eine Zahl im zulässigen Bereich sein.",
+      "bad_beam_gain": "Die Direktstrahlungsverstärkung muss eine Zahl im zulässigen Bereich sein.",
+      "bad_inverter_efficiency": "Der Wechselrichterwirkungsgrad muss eine Zahl im zulässigen Bereich sein.",
       "duplicate_actual_entity": "Jedes Modul benötigt einen eigenen DC-Leistungssensor; dieselbe Quelle darf nicht doppelt gezählt werden.",
       "invalid_power_source": "Messquellen müssen Leistung in W oder kW mit Messwert-Statistikklasse liefern, keine Energie in Wh/kWh.",
       "measurement_role_collision": "Derselbe Sensor kann nicht zugleich DC-Modulquelle und AC-Anlagenzähler sein.",
@@ -450,9 +487,10 @@
       "too_many_planes": "Es können höchstens 8 Ebenen konfiguriert werden.",
       "too_many_shade_groups": "Es können höchstens 8 verschiedene Verschattungsgruppen konfiguriert werden.",
       "too_many_horizon_points": "Die Horizonttabelle einer Ebene kann höchstens 64 Zeilen enthalten.",
-      "guided_group_conflict": "Diese Wechselrichtergruppe hat bereits andere Grenzen. Vorhandene Werte verwenden oder einen anderen Gruppennamen wählen.",
+      "guided_group_conflict": "Es gibt bereits einen Wechselrichter mit diesem Namen.",
       "bad_display_name": "Der Anzeigename muss 1–100 Zeichen ohne Steuerzeichen enthalten.",
-      "duplicate_display_name": "Modul-Anzeigenamen müssen eindeutig sein."
+      "duplicate_display_name": "Modul-Anzeigenamen müssen eindeutig sein.",
+      "guided_selection_required": "Wähle einen Eintrag aus der Liste."
     },
     "abort": {
       "already_configured": "Eine Anlage mit diesem Namen ist bereits eingerichtet."
@@ -482,6 +520,11 @@
     "error": {
       "site_not_object": "Die Standort-Konfiguration muss ein Objekt sein.",
       "site_malformed": "Die Standort-Konfiguration ist ungültig oder unvollständig.",
+      "site_unknown_key": "Entferne oder korrigiere den oben angezeigten unbekannten Konfigurationsschlüssel.",
+      "invalid_sensor_id": "Gib eine gültige Sensor-Entitäts-ID ein, zum Beispiel sensor.solar_power.",
+      "bad_albedo": "Die Bodenalbedo muss eine Zahl im zulässigen Bereich sein.",
+      "bad_beam_gain": "Die Direktstrahlungsverstärkung muss eine Zahl im zulässigen Bereich sein.",
+      "bad_inverter_efficiency": "Der Wechselrichterwirkungsgrad muss eine Zahl im zulässigen Bereich sein.",
       "duplicate_actual_entity": "Jedes Modul benötigt einen eigenen DC-Leistungssensor; dieselbe Quelle darf nicht doppelt gezählt werden.",
       "invalid_power_source": "Messquellen müssen Leistung in W oder kW mit Messwert-Statistikklasse liefern, keine Energie in Wh/kWh.",
       "measurement_role_collision": "Derselbe Sensor kann nicht zugleich DC-Modulquelle und AC-Anlagenzähler sein.",
@@ -512,6 +555,23 @@
       "too_many_planes": "Es können höchstens 8 Ebenen konfiguriert werden.",
       "too_many_shade_groups": "Es können höchstens 8 verschiedene Verschattungsgruppen konfiguriert werden.",
       "too_many_horizon_points": "Die Horizonttabelle einer Ebene kann höchstens 64 Zeilen enthalten."
+    }
+  },
+  "selector": {
+    "guided_group": {
+      "options": {
+        "0": "Neuer Wechselrichter"
+      }
+    },
+    "guided_action": {
+      "options": {
+        "create": "Anlage anlegen",
+        "add_panel": "Modul hinzufügen",
+        "edit_panel": "Modul bearbeiten",
+        "remove_panel": "Modul entfernen",
+        "edit_group": "Wechselrichter bearbeiten",
+        "advanced": "Erweiterten Editor öffnen"
+      }
     }
   }
 }

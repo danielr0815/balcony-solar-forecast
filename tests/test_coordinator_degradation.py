@@ -249,7 +249,7 @@ async def test_update_data_serves_cached_curve_on_fetch_failure(monkeypatch):
     import custom_components.balcony_solar_forecast.coordinator as coord_mod
 
     store = _PayloadStore()
-    store.set_last_payload(_om_payload(start_iso="2026-07-05T12:15"), "irrelevant")
+    store.set_last_payload(_om_payload(start_iso="2026-07-05T12:15"), (NOW - timedelta(hours=3)).isoformat())
     c = _coord(store)
     c._fetcher = _FakeFetcher([FetchError("down", retryable=True)])
     c._last_fetched_at = NOW - timedelta(hours=3)  # within the 24h cache window
@@ -332,7 +332,7 @@ def test_hooks_day_factor_and_intraday_boundary(monkeypatch):
     c._bias_state = _trained_bias_for(weather, c)
     c._intraday_scalar = 1.5  # fast learner active (non-neutral)
 
-    hooks = c._build_learner_hooks(weather, NOW)
+    hooks = c._build_learner_hooks(weather, NOW).hooks
 
     assert hooks.slot_factor is not None
     past, future = weather.slots[0].start, weather.slots[1].start
@@ -361,7 +361,7 @@ def test_hooks_correction_source_both_with_shademap(monkeypatch):
         doy=186, measured_t=0.5,
     )
 
-    hooks = c._build_learner_hooks(weather, NOW)
+    hooks = c._build_learner_hooks(weather, NOW).hooks
 
     assert hooks.beam_tau is not None
     assert hooks.slot_factor is not None
@@ -376,7 +376,7 @@ def test_hooks_band_by_slot_presence(monkeypatch):
     c = _coord()
 
     # Cold start: empty quantile ring -> no band map at all.
-    hooks = c._build_learner_hooks(weather, NOW)
+    hooks = c._build_learner_hooks(weather, NOW).hooks
     assert hooks.band_by_slot is None
 
     # A trained (non-neutral) bin for every slot -> bands keyed by slot start.
@@ -387,6 +387,6 @@ def test_hooks_band_by_slot_presence(monkeypatch):
         bins[QuantileState.bin_key(cc, dp)] = [0.8] * 60
     c._quantile_state = QuantileState(bins=bins)
 
-    hooks = c._build_learner_hooks(weather, NOW)
+    hooks = c._build_learner_hooks(weather, NOW).hooks
     assert hooks.band_by_slot is not None
     assert set(hooks.band_by_slot) == {s.start for s in weather.slots}

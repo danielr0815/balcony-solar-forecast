@@ -222,23 +222,27 @@ def _row_tau_at(row: HorizonRow, sun_el: float | None, doy: int | None) -> float
     if pts is None:
         # Scalar fallback == the pre-0.22 path: a resolved seasonal/static tau
         # for an int doy, or the static ``tau`` when doy is None (the SVF
-        # pure-caller default, matching :func:`_interp_diffuse_tau`).
+        # pure-caller diffuse default).
         return row.tau if doy is None else _row_tau(row, doy)
     if sun_el is None:
         sun_el = pts[-1][0]
     if not row.seasonal or doy is None:
         return _tau_at_el(pts, sun_el)
+    return _tau_at_el(_blend_tau_points(row, pts, doy), sun_el)
+
+
+def _blend_tau_points(
+    row: HorizonRow, points: tuple[tuple[float, float], ...], doy: int,
+) -> tuple[tuple[float, float], ...]:
     f = foliage_fraction(doy)
     bare_pts = row.tau_points_bare
     if bare_pts is None:
         bare_scalar = row.tau if row.tau_bare is None else row.tau_bare
-        blended = tuple((el, bare_scalar + (t - bare_scalar) * f) for el, t in pts)
-    else:
-        blended = tuple(
-            (el, bt + (t - bt) * f)
-            for (el, t), (_be, bt) in zip(pts, bare_pts, strict=False)
-        )
-    return _tau_at_el(blended, sun_el)
+        return tuple((el, bare_scalar + (t - bare_scalar) * f) for el, t in points)
+    return tuple(
+        (el, bt + (t - bt) * f)
+        for (el, t), (_be, bt) in zip(points, bare_pts, strict=False)
+    )
 
 
 def _row_diffuse_tau_at(
@@ -371,23 +375,6 @@ def _inner_elevation_integral(h_deg: float, az_rad: float,
     return g if g > 0.0 else 0.0
 
 
-def _interp_diffuse_tau(rows, az_deg: float, doy: int | None) -> float:  # noqa: ANN001
-    """Interpolated diffuse transmittance (0..1) at ``az_deg``, doy-aware.
-
-    Same effective-tau interpolation as :func:`transmittance_at` (seasonal rows
-    resolved for ``doy`` BEFORE interpolation via the foliage ramp), but accepts
-    ``doy=None`` to interpolate each row's STATIC ``tau`` — the sky-view factor's
-    pure-caller default. A row's ``diffuse_tau`` (v0.22 D2), when set, OVERRIDES
-    its beam tau here (:func:`_row_diffuse_tau_at`); a row without it is
-    bit-identical to the pre-0.22 path (a wall-free / diffuse-free table
-    round-trips unchanged). Returns 1.0 (fully transparent) for an empty table.
-    """
-    val = _interp_rows(rows, az_deg, lambda r: _row_diffuse_tau_at(r, None, doy))
-    if val is None:
-        return 1.0
-    return 0.0 if val < 0.0 else 1.0 if val > 1.0 else val
-
-
 def _semi_transparent_column(h_deg: float, tau: float, az_rad: float,
                              az_p_rad: float, beta_rad: float) -> float:
     """Per-azimuth visible-sky contribution with a semi-transparent horizon.
@@ -411,88 +398,67 @@ def _semi_transparent_column(h_deg: float, tau: float, az_rad: float,
     return tau * full + (1.0 - tau) * above
 
 
-def _profile_knot_elevations(
-    rows: tuple[HorizonRow, ...],
-) -> tuple[float, ...]:
-    """Sorted unique interior knot elevations across all rows' ``tau_points``.
+def _resolved_diffuse_profile(row: HorizonRow, doy: int | None) -> tuple[tuple[float, float], ...]:
+    """Resolve each seasonal knot once for all azimuth columns sharing the row."""
+    if row.diffuse_tau is not None or not row.tau_points:
+        return ((0.0, _row_diffuse_tau_at(row, None, doy)),)
+    if doy is None or not row.seasonal:
+        return row.tau_points
+    return _blend_tau_points(row, row.tau_points, doy)
 
-    These are the elevations at which the diffuse band-integral segments the
-    blocked wedge (SPEC §5.3). Empty when no row carries a profile — the caller then
-    takes the fast scalar path. A superset (knots from every row, not just the
-    two az-bracketing ones) only ADDS segment boundaries where tau is already
-    continuous, so the midpoint quadrature stays correct.
-    """
-    els: set[float] = set()
-    for r in rows:
-        if r.tau_points is not None:
-            for el, _t in r.tau_points:
-                els.add(el)
-    return tuple(sorted(els))
+
+def _linear_column_band(lo: float, hi: float, tau_lo: float, tau_hi: float,
+                        a: float, b: float) -> float:
+    """Integrate linear tau times the projected solid angle on one visible band."""
+    def moments(el: float) -> tuple[float, float]:
+        sin2 = math.sin(2.0 * el)
+        cos2 = math.cos(2.0 * el)
+        # Primitives of g(el)=a*cos²(el)+b*sin(el)*cos(el) and el*g(el).
+        zeroth = a * (el / 2.0 + sin2 / 4.0) - b * cos2 / 4.0
+        first = (a * (el * el + el * sin2 + cos2 / 2.0)
+                 + b * (-el * cos2 + sin2 / 2.0)) / 4.0
+        return zeroth, first
+
+    if hi <= lo:
+        return 0.0
+    z0, m0 = moments(lo)
+    z1, m1 = moments(hi)
+    integral = z1 - z0
+    slope = (tau_hi - tau_lo) / (hi - lo)
+    return tau_lo * integral + slope * (m1 - m0 - lo * integral)
 
 
 def _band_column(
     az_rad: float, az_p_rad: float, beta_rad: float,
     bracket: tuple[HorizonRow, HorizonRow, float],
-    doy: int | None, knot_els: tuple[float, ...],
+    profiles: dict[HorizonRow, tuple[tuple[float, float], ...]],
 ) -> float:
-    """Per-azimuth visible-sky contribution with an ELEVATION-PROFILED horizon.
-
-    The band generalisation of :func:`_semi_transparent_column`: the blocked
-    wedge ``[0, h]`` is segmented at the profile knots and each segment carries
-    its midpoint tau (az-interpolated at the segment-midpoint elevation via the
-    same machinery as :func:`transmittance_at`). Uses the closed-form
-    ``_inner_elevation_integral`` differences, so a segment ``[e0, e1]``
-    contributes ``tau_mid * (inner(e0) - inner(e1))``. The all-open / all-opaque
-    columns are returned by the same expressions the flat normaliser and the
-    opaque path use, so a uniform tau=1 profile yields SVF == 1 and a uniform
-    tau=0 profile reproduces the opaque reduction bit-exactly (the ADR extremes).
-    """
+    """Integrate only the piecewise-linear bands of the two neighboring rows."""
     lo, hi, frac = bracket
     h_deg = lo.elevation_deg + (hi.elevation_deg - lo.elevation_deg) * frac
     above = _inner_elevation_integral(h_deg, az_rad, az_p_rad, beta_rad)
-    if h_deg <= 0.0:
-        return above  # no wedge below the line (== the flat/open column)
+    a = math.sin(beta_rad) * math.cos(az_rad - az_p_rad)
+    b = math.cos(beta_rad)
+    visible_from = math.degrees(math.atan2(-a, b)) if a < 0.0 else 0.0
+    if h_deg <= visible_from:
+        return above
 
-    bounds = [0.0]
-    for el in knot_els:
-        if 0.0 < el < h_deg:
-            bounds.append(el)
-    bounds.append(h_deg)
+    left, right = profiles[lo], profiles[hi]
+    bounds = [visible_from, *sorted({el for el, _ in left + right if visible_from < el < h_deg}), h_deg]
+    left_tau = [_tau_at_el(left, el) for el in bounds]
+    tau = (
+        left_tau if lo is hi else
+        [value + (_tau_at_el(right, el) - value) * frac for el, value in zip(bounds, left_tau, strict=True)]
+    )
+    if all(value == 1.0 for value in tau):
+        return _inner_elevation_integral(0.0, az_rad, az_p_rad, beta_rad)
+    if all(value == 0.0 for value in tau):
+        return above
 
-    wedge = 0.0
-    all_zero = True
-    all_one = True
-    full = _inner_elevation_integral(0.0, az_rad, az_p_rad, beta_rad)
-    lower_integral = full
-    for e0, e1 in zip(bounds[:-1], bounds[1:], strict=True):
-        el_mid = 0.5 * (e0 + e1)
-        # Only the adjacent rows influence tau throughout this column. Keep
-        # the full table's knot elevations to preserve the midpoint quadrature.
-        tau_lo = _row_diffuse_tau_at(lo, el_mid, doy)
-        tau_mid = (
-            tau_lo if lo is hi
-            else tau_lo + (_row_diffuse_tau_at(hi, el_mid, doy) - tau_lo) * frac
-        )
-        if tau_mid < 0.0:
-            tau_mid = 0.0
-        elif tau_mid > 1.0:
-            tau_mid = 1.0
-        if tau_mid != 0.0:
-            all_zero = False
-        if tau_mid != 1.0:
-            all_one = False
-        upper_integral = (
-            above if e1 == h_deg
-            else _inner_elevation_integral(e1, az_rad, az_p_rad, beta_rad)
-        )
-        wedge += tau_mid * (lower_integral - upper_integral)
-        lower_integral = upper_integral
-    if all_zero:
-        return above  # opaque wedge, bit-identical to the fully-opaque column
-    if all_one:
-        # fully-open column, computed like the flat normaliser so SVF == 1 exactly
-        return full
-    return above + wedge
+    return above + sum(
+        _linear_column_band(math.radians(e0), math.radians(e1), t0, t1, a, b)
+        for e0, e1, t0, t1 in zip(bounds, bounds[1:], tau, tau[1:], strict=False)
+    )
 
 
 def _diffuse_view_integral(
@@ -516,23 +482,26 @@ def _diffuse_view_integral(
     """
     beta = math.radians(plane.tilt_deg)
     az_p = math.radians(plane.azimuth_deg)
-    rows = _sorted_rows(plane.horizon)
-    knot_els = _profile_knot_elevations(rows) if use_horizon else ()
-    profiled = bool(knot_els)
+    rows = _sorted_rows(plane.horizon) if use_horizon else ()
+    profiled = any(row.diffuse_tau is None and row.tau_points for row in rows)
+    profiles = {row: _resolved_diffuse_profile(row, doy) for row in rows}
     daz = 2.0 * math.pi / _SVF_AZ_SAMPLES
     acc = 0.0
     for i in range(_SVF_AZ_SAMPLES):
         az_deg = (i + 0.5) * (360.0 / _SVF_AZ_SAMPLES)
         az_rad = math.radians(az_deg)
-        if not use_horizon:
+        if not rows:
             acc += _inner_elevation_integral(0.0, az_rad, az_p, beta)
-        elif profiled:
-            bracket = _azimuth_bracket(rows, az_deg)
-            acc += _band_column(az_rad, az_p, beta, bracket, doy, knot_els)
+            continue
+        bracket = _azimuth_bracket(rows, az_deg)
+        if profiled:
+            acc += _band_column(az_rad, az_p, beta, bracket, profiles)
         else:
-            h = _interp_rows(rows, az_deg, lambda r: r.elevation_deg)
-            tau = _interp_diffuse_tau(rows, az_deg, doy)
-            acc += _semi_transparent_column(0.0 if h is None else h, tau, az_rad, az_p, beta)
+            lo, hi, frac = bracket
+            h = lo.elevation_deg + (hi.elevation_deg - lo.elevation_deg) * frac
+            low_tau = profiles[lo][0][1]
+            tau = low_tau + (profiles[hi][0][1] - low_tau) * frac
+            acc += _semi_transparent_column(h, max(0.0, min(1.0, tau)), az_rad, az_p, beta)
     return acc * daz / math.pi
 
 
@@ -547,7 +516,7 @@ def _sky_view_factor_cached(
 
     Keyed on the hashable geometry the quadrature actually depends on — the
     horizon rows tuple (frozen ``HorizonRow`` => hashable), tilt, azimuth and doy
-    — so the O(360) integral runs at most once per distinct (geometry, day) for
+    — so the integral runs at most once per distinct (geometry, foliage fraction) for
     the WHOLE process, not once per plane per 15-min recompute. A config change
     yields a different rows tuple / tilt / azimuth => a different key, so
     invalidation is STRUCTURAL (no manual clearing needed). maxsize 512 easily
@@ -558,7 +527,7 @@ def _sky_view_factor_cached(
         return 1.0
     # Rebuild a minimal plane (only tilt / azimuth / horizon feed the quadrature;
     # name / wp / etc. are irrelevant) so the existing view integral is reused
-    # verbatim — the result is byte-identical to the pre-memo per-plane call.
+    # by the same geometry contract.
     plane = PlaneConfig(
         name="", azimuth_deg=azimuth_deg, tilt_deg=tilt_deg, wp=0.0,
         horizon=horizon_rows,
@@ -580,6 +549,17 @@ def _sky_view_factor_cached(
 @lru_cache(maxsize=256)
 def _has_seasonal_diffuse(rows: tuple[HorizonRow, ...]) -> bool:
     return any(row.seasonal and row.diffuse_tau is None for row in rows)
+
+
+@lru_cache(maxsize=366)
+def _diffuse_season_day(doy: int) -> int:
+    """Canonical day for an identical resolved foliage fraction."""
+    fraction = foliage_fraction(doy)
+    if fraction == 0.0:
+        return 1
+    if fraction == 1.0:
+        return FOLIAGE_LEAF_ON_DOY + FOLIAGE_RAMP_DAYS
+    return doy
 
 
 def sky_view_factor(plane: PlaneConfig, doy: int | None = None) -> float:
@@ -608,5 +588,5 @@ def sky_view_factor(plane: PlaneConfig, doy: int | None = None) -> float:
     """
     return _sky_view_factor_cached(
         plane.horizon, plane.tilt_deg, plane.azimuth_deg,
-        doy if doy is not None and _has_seasonal_diffuse(plane.horizon) else None,
+        _diffuse_season_day(doy) if doy is not None and _has_seasonal_diffuse(plane.horizon) else None,
     )

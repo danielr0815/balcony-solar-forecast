@@ -161,11 +161,19 @@ um Meldungen kosmetisch zu verstecken.
   ungesicherter Vertrag oder eine unabhängige Referenz geschützt wird.
   Gezielt eingebaute semantische Fehler können die Testwirksamkeit belegen.
 
-`scripts/mutation_smoke.py` führt drei solche Experimente in einer temporären
-Kopie aus: entfernter Gruppen-Clamp, akzeptierte veraltete Leistungssamples und
-übersprungene Catchup-Lücken. Die unveränderten Tests müssen zuerst bestehen;
-jede Mutation muss dann einen Assertion-Fehler erzeugen. Collection-/Importfehler
-zählen nicht. Aufruf: `uv run python scripts/mutation_smoke.py`.
+`uv run --no-sync python scripts/mutation_smoke.py` führt sieben Experimente
+in einer temporären Kopie aus. Sie betreffen Gruppen-Clamp, veraltete Messungen,
+Nachhollücken, Recorder-Dimension, Importschema, Ausgaberaster und die
+Adminregistrierung für Lernaktionen. Der Runner prüft zunächst den unveränderten
+Test und wertet danach das JUnit-Ergebnis aus. Nur der erwartete Assertion-Fehler
+zählt. Fehler bei der Testsuche, beim Import oder beim Aufbau der Testumgebung
+lassen die Prüfung scheitern.
+
+Die reale HA-Suite in `tests/integration/` prüft zusätzlich die Rechte beim
+Aufruf der Aktionen, die Verarbeitung von Statistikmetadaten und den
+Wiederanlauf nach einem fehlgeschlagenen Schreibvorgang. Für den
+WebSocket-Vertrag nutzen die HA- und Browser-Tests dieselbe Datei
+`tests/fixtures/measurement_history.json`.
 
 Coverage dient zum Auffinden ungesicherter Entscheidungen, nicht zum Erzeugen
 von Tests ohne Verhaltensaussage. Der separate Branch-Bericht hat kein
@@ -453,7 +461,7 @@ aufgelöst zu werden.
 | `spec-reminder` | nur PR-Hinweis; der harte SPEC-Vertrag läuft in pytest |
 | `lint` | Ruff, sauberer mypy-Scope, expliziter Typfehler-Ratchet, AST-Importgrenze, synchrone Versionen |
 | `tests` | portable Suite + Node-Harness, **95 % Statement-Coverage**, XML-Artefakt |
-| `branch-coverage` | eigener Branch-Bericht ohne Prozent-Gate und drei semantische Mutationstests |
+| `branch-coverage` | eigener Branch-Bericht ohne Prozent-Gate und sieben semantische Mutationstests |
 | `ha-lifecycle` | echte HA-Instanz ohne Unit-Shims, getrennter Linux-Lauf |
 | `tests-ha-min` | portable Suite und echter HA-Lifecycle gegen **exakt** den Wert aus `hacs.json` |
 | `windows-bootstrap` | PowerShell-Smoke mit vorhandenen uv-/Python-Launcher-Varianten, ohne Installation |

@@ -249,3 +249,24 @@ async def test_failed_forecast_refresh_only_hides_forecast_data():
     assert out["forecast"] is None
     assert out["day_projection_status"] is None
     assert out["learners"]["status"] is None
+
+
+@pytest.mark.parametrize(("enabled", "trained"), [(True, 2), (True, 0), (False, 0)])
+async def test_diagnostics_reports_quantile_readiness_for_current_generation(enabled, trained):
+    readiness = {
+        "enabled": enabled, "dated_days": 7 if trained else 0,
+        "weather_status": "fresh",
+        "by_day": {"2026-07-30": {
+            "positive_slots": 4, "trained_slots": trained, "trained_fraction": trained / 4,
+            "state": "partial" if trained else "cold",
+        }},
+    }
+    coord = _FullCoordinator(_coordinator_data() | {"quantile_readiness": readiness})
+    entry = _FakeEntry(data={}, options={})
+    hass = _FakeHass(coord)
+
+    out = await diag_mod.async_get_config_entry_diagnostics(hass, entry)
+    assert out["quantile_readiness"] == readiness
+    coord.last_update_success = False
+    failed = await diag_mod.async_get_config_entry_diagnostics(hass, entry)
+    assert "quantile_readiness" not in failed

@@ -20,7 +20,7 @@ def test_dst_enumerates_utc_hours_and_strict_weather_gaps_reject(day, hours):
     assert expected and len(starts) == hours and starts[-1]+timedelta(hours=1) == end
     weather = [HourlyWeather(t, 600 if t.isoformat() in expected else 0,
                               700 if t.isoformat() in expected else 0,
-                              100 if t.isoformat() in expected else 0, 20) for t in starts]
+                              100 if t.isoformat() in expected else 0, 20, weather_source="as_issued") for t in starts]
     actual = {'P': {t.isoformat(): 150+i if t.isoformat() in expected else 0 for i, t in enumerate(starts)}}
     accepted = accumulate_days(site, weather, actual, svf_by_plane={}, tz=tz, require_complete_day=True)
     assert accepted.days_used == 1

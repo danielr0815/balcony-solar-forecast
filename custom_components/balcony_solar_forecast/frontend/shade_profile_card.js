@@ -30,8 +30,14 @@
 
 // Propagate the resource cache-buster to every local dependency (SPEC §18.5).
 const dependency = (name) => new URL(`./${name}${new URL(import.meta.url).search}`, import.meta.url);
-const { ensureRegistry, stopRegistry, resolveEntities, callEntryService } = await import(dependency("card_data.js"));
-const { preserveUiState, labelControl, pressed, describeChart, dataTable } = await import(dependency("card_ui.js"));
+const { connectionKey, ensureRegistry, stopRegistry, resolveEntities, callEntryService } = await import(dependency("card_data.js"));
+const { preserveUiState, labelControl, pressed, describeChart, dataTable, observePlotWidth, stopPlotWidth, plotWidth, inspectChart, cardStatus, cardControlsCss, sameCardState, svg, GRID_COLOR, axisLabel, plotAxes } = await import(dependency("card_ui.js"));
+
+const SELECTION_TIMEOUT_MS = 5000;
+const SELECTION_FIELDS = {
+  module: ["module_select", "select", "select_option", "option"],
+  date: ["date_entity", "date", "set_value", "date"],
+};
 
 const CARD_TAG = "balcony-shade-profile-card";
 
@@ -66,9 +72,11 @@ const A_TRANSMITTANCE_INDIVIDUAL = "transmittance_individual";
 // Pooled shademap-bin evidence n per sun-path sample (SPEC §9.2). Drives the
 // confidence dot sizing; a missing / short array falls back to fixed-size dots.
 const A_SAMPLE_N = "sample_n";
+const A_SAMPLE_N_INDIVIDUAL = "sample_n_individual";
 const A_TIME = "time";
 const A_HORIZON_AZIMUTH = "horizon_azimuth";
 const A_SHADE_HORIZON = "shade_horizon";
+const A_SHADE_HORIZON_INDIVIDUAL = "shade_horizon_individual";
 const A_STATIC_HORIZON = "static_horizon";
 // The plotted module + local date, echoed by the sensor's profile dict. Used to
 // tag the comparison fetch (re-fetch on module change) + the legend line.
@@ -107,7 +115,11 @@ const I18N = {
   en: {
     table: "Values as a table", time: "Time",
     chartDescription: "Sun path and shade horizons. Detailed values follow in a table.",
-    module: "Module",
+    title: "Shade profile", module: "Module", shared: "Shared in Home Assistant",
+    local: "This card only", selecting: "Waiting for Home Assistant: {value}",
+    selectionError: "Home Assistant could not change this selection.",
+    selectionTimeout: "Home Assistant did not confirm the change in time.",
+    compareLoading: "Loading comparison…", compareScope: "Individual values are unavailable for the comparison date.",
     date: "Date",
     view: "View",
     viewGroup: "Group",
@@ -120,7 +132,7 @@ const I18N = {
     noEntities:
       "No shade-profile entities found — is the Balcony Solar Forecast integration set up?",
     noSamples: "No daylight samples for this date.",
-    hoverIdle: "Hover the chart for details",
+    hoverIdle: "Point or tap for details. With the chart focused, use ← and →.",
     hoverShading: "Shading",
     hoverElevation: "Elevation",
     hoverEdge: "Shade edge",
@@ -130,7 +142,11 @@ const I18N = {
   de: {
     table: "Werte als Tabelle", time: "Zeit",
     chartDescription: "Sonnenbahn und Schattenhorizonte. Detailwerte stehen in der folgenden Tabelle.",
-    module: "Modul",
+    title: "Verschattungsprofil", module: "Modul", shared: "Gemeinsam in Home Assistant",
+    local: "Nur auf dieser Karte", selecting: "Warte auf Home Assistant: {value}",
+    selectionError: "Home Assistant konnte die Auswahl nicht ändern.",
+    selectionTimeout: "Home Assistant hat die Änderung nicht rechtzeitig bestätigt.",
+    compareLoading: "Vergleich wird geladen…", compareScope: "Für das Vergleichsdatum fehlen Einzelwerte.",
     date: "Datum",
     view: "Ansicht",
     viewGroup: "Gruppe",
@@ -143,7 +159,7 @@ const I18N = {
     noEntities:
       "Keine Verschattungsprofil-Entitäten gefunden — ist die Integration „Balcony Solar Forecast“ eingerichtet?",
     noSamples: "Keine Tageslicht-Datenpunkte für dieses Datum.",
-    hoverIdle: "Über das Diagramm fahren für Details",
+    hoverIdle: "Zeigen oder tippen für Details. Im fokussierten Diagramm mit ← und → wechseln.",
     hoverShading: "Verschattung",
     hoverElevation: "Elevation",
     hoverEdge: "Schattenkante",
@@ -151,21 +167,6 @@ const I18N = {
     compass: ["N", "NO", "O", "SO", "S", "SW", "W", "NW"],
   },
 };
-
-const SVGNS = "http://www.w3.org/2000/svg";
-
-/** Create an SVG element with attributes (skips undefined/null) + children. */
-function svg(tag, attrs, children) {
-  const el = document.createElementNS(SVGNS, tag);
-  if (attrs) {
-    for (const k in attrs) {
-      const v = attrs[k];
-      if (v !== undefined && v !== null) el.setAttribute(k, v);
-    }
-  }
-  if (children) for (const c of children) el.appendChild(c);
-  return el;
-}
 
 /** τ → bucket colour (thresholds identical to the ApexCharts snippet). */
 function tauColor(t) {
@@ -199,6 +200,14 @@ function isArray(x) {
   return Array.isArray(x);
 }
 
+function selectedModuleId(entity) {
+  return entity?.attributes?.module_id ?? entity?.state;
+}
+
+function moduleLabel(entity, id) {
+  return entity?.attributes?.module_labels?.[id] ?? (selectedModuleId(entity) === id ? entity?.state : id);
+}
+
 class BalconyShadeProfileCard extends HTMLElement {
   constructor() {
     super();
@@ -215,8 +224,11 @@ class BalconyShadeProfileCard extends HTMLElement {
     // Last-seen state objects (HA state objects are immutable, so identity
     // comparison detects a real change and gates re-render).
     this._lastSensor = undefined;
+    this._confirmedProfile = null;
     this._lastSelect = undefined;
     this._lastDate = undefined;
+    this._selection = {};
+    this._selectionScope = null;
     // Card-LOCAL comparison date (SPEC §18.3): a second sun path overlaid from the
     // read-only get_shade_profile service, kept entirely in the card (it never
     // touches the shared date entity). `_compareDate` is the ISO string in the
@@ -250,14 +262,20 @@ class BalconyShadeProfileCard extends HTMLElement {
   // when the element leaves the DOM, so there is no leak.
   connectedCallback() {
     if (this._hass) this.hass = this._hass;
+    observePlotWidth(this, () => this._rerender());
     this._stopNowTimer();
     this._nowTimer = setInterval(() => this._refreshNow(), 60000);
   }
 
   disconnectedCallback() {
     stopRegistry(this);
-    this._compareSeq += 1;
-    this._compareLoading = false;
+    stopPlotWidth(this);
+    this._resetSelections();
+    this._resetCompare();
+    this._rendered = false;
+    this._confirmedProfile = null;
+    this._renderArgs = this._lastCtx = this._readoutEl = null;
+    this.shadowRoot.textContent = "";
     this._stopNowTimer();
   }
 
@@ -273,10 +291,9 @@ class BalconyShadeProfileCard extends HTMLElement {
   setConfig(config) {
     // All keys optional; auto-discovery fills the rest at render time.
     this._config = { ...config };
-    this._compareSeq += 1;
-    this._compareData = null;
-    this._compareModule = null;
-    this._compareLoading = false;
+    this._resetSelections();
+    this._resetCompare();
+    this._confirmedProfile = null;
     this._rendered = false; // force a rebuild on the next hass push
     this._lastSensor = this._lastSelect = this._lastDate = undefined;
   }
@@ -293,28 +310,132 @@ class BalconyShadeProfileCard extends HTMLElement {
   }
 
   set hass(hass) {
+    const previous = this._hass;
     this._hass = hass;
     if (!this._config) return;
     // Start connection-scoped registry discovery; failed attempts may retry.
     this._ensureRegistry(hass);
     const ids = this._resolveIds(hass);
-    const s = hass.states[ids.sensor];
+    const profile = hass.states[ids.sensor];
     const sel = hass.states[ids.module_select];
     const d = hass.states[ids.date_entity];
-    // Re-render only when one of the three entities actually changed.
-    if (
-      this._rendered &&
-      s === this._lastSensor &&
-      sel === this._lastSelect &&
-      d === this._lastDate
-    ) {
-      return;
+    const scope = [connectionKey(hass), hass.user?.id, ids.entry_id, ids.sensor, ids.module_select, ids.date_entity];
+    const switched = this._selectionScope?.some((part, i) => part !== scope[i]);
+    if ((this._lastSelect && !sel) || (this._lastDate && !d)) this._resetSelections();
+    if (switched || (this._lastSensor && !profile)) {
+      this._resetSelections();
+      this._confirmedProfile = null;
+      this._resetCompare();
     }
+    this._selectionScope = scope;
+    // HA can publish the profile and select/date states in separate pushes.
+    // Wait for agreement before replacing a profile already on screen.
+    const scopeMatches = (field, selected) => !selected || !profile?.attributes?.[field]
+      || ["unknown", "unavailable"].includes(selected) || selected === profile.attributes[field];
+    if (!profile || profile.state === "unavailable"
+        || (scopeMatches(A_MODULE, selectedModuleId(sel)) && scopeMatches(A_DATE, d?.state))) {
+      this._confirmedProfile = profile;
+    }
+    const s = this._confirmedProfile || profile;
+    const selectionChanged = this._confirmSelections(s, sel, d);
+
+    const changed = !this._rendered || switched || selectionChanged || previous?.language !== hass.language
+      || !sameCardState(this._lastSensor, s) || !sameCardState(this._lastSelect, sel)
+      || !sameCardState(this._lastDate, d);
     this._lastSensor = s;
     this._lastSelect = sel;
     this._lastDate = d;
+    if (!changed) return;
     this._render(hass, ids, s, sel, d);
     this._rendered = true;
+  }
+
+  _resetSelections() {
+    for (const selection of Object.values(this._selection)) clearTimeout(selection.timer);
+    this._selection = {};
+    this._selectionScope = null;
+  }
+
+  _confirmSelections(s, sel, d) {
+    let changed = false;
+    for (const [field, selected] of [["module", selectedModuleId(sel)], ["date", d?.state]]) {
+      const selection = this._selection[field];
+      if (!selection?.pending || selection.sentValue !== selection.value || selected !== selection.id
+          || s?.attributes?.[field] !== selection.id) continue;
+      selection.pending = false;
+      if (!selection.sending) clearTimeout(selection.timer);
+      changed = true;
+    }
+    return changed;
+  }
+
+  _requestSelection(field, value, confirmed, id = value) {
+    const selection = this._selection[field] ||= {};
+    if (!value || (!selection.pending && !selection.sending && value === confirmed)) return;
+    if (!selection.sending) clearTimeout(selection.timer);
+    selection.pending = true;
+    selection.value = value;
+    selection.id = id;
+    selection.error = null;
+    this._sendSelection(field, selection);
+    this._rerender();
+  }
+
+  _sendSelection(field, selection) {
+    if (selection.sending || !selection.pending) return;
+    const [entity, domain, service, key] = SELECTION_FIELDS[field];
+    const hass = this._hass;
+    const { [entity]: entityId } = this._renderArgs.ids;
+    const value = selection.value;
+    const request = {};
+    selection.sending = request;
+    selection.sentValue = value;
+    const current = () => this._selection[field] === selection && selection.sending === request;
+    const finish = (error) => {
+      if (!current()) return;
+      if (selection.pending && selection.value !== value) {
+        clearTimeout(selection.timer);
+        selection.sending = null;
+        this._sendSelection(field, selection);
+      } else if (!error && this._renderArgs
+          && this._confirmSelections(this._renderArgs.s, this._renderArgs.sel, this._renderArgs.d)) {
+        clearTimeout(selection.timer);
+        selection.sending = null;
+        this._rerender();
+      } else if (error || !selection.pending) {
+        clearTimeout(selection.timer);
+        selection.sending = null;
+        if (selection.pending) {
+          selection.pending = false;
+          selection.error = error;
+          this._rerender();
+        }
+      } else {
+        selection.sending = null;
+      }
+    };
+    selection.timer = setTimeout(() => {
+      if (current()) {
+        finish("selectionTimeout");
+      } else if (this._selection[field] === selection && selection.pending && selection.value === value) {
+        selection.pending = false;
+        selection.error = "selectionTimeout";
+        this._rerender();
+      }
+    }, SELECTION_TIMEOUT_MS);
+    try {
+      Promise.resolve(hass.callService(domain, service, { entity_id: entityId, [key]: value }))
+        .then(() => finish(null), () => finish("selectionError"));
+    } catch (_error) {
+      finish("selectionError");
+    }
+  }
+
+  _selectionStatus(field, t, control) {
+    const selection = this._selection[field];
+    const text = selection?.pending ? t.selecting.replace("{value}", selection.value)
+      : t[selection?.error] || t.shared;
+    return cardStatus(control, text, selection?.error);
   }
 
   // --- helpers ------------------------------------------------------------
@@ -362,7 +483,9 @@ class BalconyShadeProfileCard extends HTMLElement {
     root.appendChild(this._style());
 
     const card = document.createElement("ha-card");
-    card.setAttribute("header", this._config.title || "Shade profile");
+    const name = moduleLabel(sel, s?.attributes?.[A_MODULE]);
+    const identity = [name, s?.attributes?.[A_DATE]].filter(Boolean).join(" · ");
+    card.setAttribute("header", identity ? `${this._config.title || t.title} · ${identity}` : this._config.title || t.title);
     root.appendChild(card);
 
     const body = document.createElement("div");
@@ -375,16 +498,22 @@ class BalconyShadeProfileCard extends HTMLElement {
       return;
     }
 
-    body.appendChild(this._controls(hass, ids, s, sel, d, t));
+    this._maybeRefetchCompare(hass, s);
+    const series = this._profileView(s.attributes, t);
+    series.moduleLabel = name;
+    const comparison = this._comparisonView(s, series);
+    body.appendChild(this._controls(s, sel, d, t, series));
     // Legend line (── primary  - - compare) — only when a comparison is loaded
     // for the module now on screen.
-    const legend = this._legend(s);
+    const legend = this._legend(series, comparison, t);
     if (legend) body.appendChild(legend);
     // Inline comparison-load error; the card keeps working regardless.
-    if (this._compareError) {
+    const compareScope = this._activeCompare(s) && !comparison;
+    if (this._compareError || this._compareLoading || compareScope) {
       const errLine = document.createElement("div");
-      errLine.className = "note compare-error";
-      errLine.textContent = t.compareError;
+      errLine.className = this._compareError ? "note compare-error" : "note";
+      errLine.setAttribute("role", "status");
+      errLine.textContent = this._compareError ? t.compareError : compareScope ? t.compareScope : t.compareLoading;
       body.appendChild(errLine);
     }
     // Fixed-height hover status line (idle hint when not hovering); lives in the
@@ -392,11 +521,8 @@ class BalconyShadeProfileCard extends HTMLElement {
     // `this` so the plot's hover handler can update it without a re-render.
     this._readoutEl = this._statusLine(t);
     body.appendChild(this._readoutEl);
-    body.appendChild(this._plot(s, t));
-    body.appendChild(this._table(s, t));
-    // A card-local comparison date follows the primary module: (re)fetch it when
-    // it is set but missing / stale for the module now on screen.
-    this._maybeRefetchCompare(hass, s);
+    body.appendChild(this._plot(s, t, series, comparison));
+    body.appendChild(this._table(t, series, comparison));
   }
 
   // --- comparison date (card-local overlay) -------------------------------
@@ -419,11 +545,30 @@ class BalconyShadeProfileCard extends HTMLElement {
     return (s && s.attributes && s.attributes[A_MODULE]) || null;
   }
 
-  /** Legend row: "── <primary date>   - - <compare date>" (only when loaded). */
-  _legend(s) {
-    const cmp = this._activeCompare(s);
+  _profileView(attrs = {}, t, single = this._view === "single") {
+    const individual = attrs[A_TRANSMITTANCE_INDIVIDUAL];
+    const grouped = Array.isArray(individual) && individual.length > 0
+      && individual.length === attrs[A_AZIMUTH]?.length;
+    const own = single && grouped;
+    return {
+      ...attrs, grouped, own,
+      viewSuffix: grouped ? `(${own ? t.viewSingle : t.viewGroup})` : "",
+      transmittance: own ? individual : attrs[A_TRANSMITTANCE],
+      sample_n: own ? attrs[A_SAMPLE_N_INDIVIDUAL] : attrs[A_SAMPLE_N],
+      shade_horizon: own ? attrs[A_SHADE_HORIZON_INDIVIDUAL] : attrs[A_SHADE_HORIZON],
+      shaded_fraction: own ? attrs.shaded_fraction_individual : attrs.shaded_fraction,
+    };
+  }
+
+  _comparisonView(s, series) {
+    const comparison = this._activeCompare(s);
+    if (!comparison) return null;
+    const view = this._profileView(comparison, this._t(), series.own);
+    return view.own === series.own ? view : null;
+  }
+
+  _legend(attrs, cmp, t) {
     if (!cmp) return null;
-    const attrs = s.attributes || {};
     const wrap = document.createElement("div");
     wrap.className = "legend";
     const mk = (glyph, dateStr) => {
@@ -438,7 +583,8 @@ class BalconyShadeProfileCard extends HTMLElement {
       item.appendChild(txt);
       return item;
     };
-    wrap.appendChild(mk("──", attrs[A_DATE]));
+    const suffix = attrs.viewSuffix ? ` ${attrs.viewSuffix}` : "";
+    wrap.appendChild(mk("──", `${attrs.moduleLabel || t.module} · ${attrs[A_DATE] || "—"}${suffix}`));
     wrap.appendChild(mk("- -", cmp[A_DATE] || this._compareDate));
     return wrap;
   }
@@ -454,23 +600,29 @@ class BalconyShadeProfileCard extends HTMLElement {
     this._compareData = null;
     this._compareModule = null;
     this._loadCompare(hass, this._currentModule(s));
+    this._rerender();
   }
 
-  /** The × button: drop the comparison entirely and re-render. */
-  _clearCompare() {
+  _resetCompare() {
     this._compareSeq += 1;
     this._compareDate = "";
     this._compareData = null;
     this._compareModule = null;
     this._compareError = false;
     this._compareLoading = false;
+  }
+
+  /** The × button: drop the comparison entirely and re-render. */
+  _clearCompare() {
+    this._resetCompare();
     this._rerender();
   }
 
   /** (Re)fetch the comparison when it is set but stale for the shown module. */
   _maybeRefetchCompare(hass, s) {
-    if (!this._compareDate || this._compareLoading) return;
+    if (!this._compareDate) return;
     const module = this._currentModule(s);
+    if (!module || (this._compareLoading && this._compareModule === module)) return;
     // Fresh data for this exact module → nothing to do.
     if (this._compareData && this._compareModule === module) return;
     // Don't hammer a module/date pair that just failed.
@@ -480,16 +632,19 @@ class BalconyShadeProfileCard extends HTMLElement {
 
   /** Fetch the comparison profile via the service, then re-render the overlay. */
   async _loadCompare(hass, module) {
-    if (!hass || !this._compareDate) return;
+    if (!hass || !module || !this._compareDate) return;
     this._compareLoading = true;
+    this._compareError = false;
+    this._compareData = null;
+    this._compareModule = module;
     const iso = this._compareDate;
     const seq = ++this._compareSeq;
     try {
       const profile = await this._fetchCompare(hass, module, iso);
       if (seq !== this._compareSeq || iso !== this._compareDate) return; // date changed mid-flight
-      this._compareData = profile;
+      this._compareData = profile?.[A_MODULE] === module && profile?.[A_DATE] === iso ? profile : null;
       this._compareModule = module;
-      this._compareError = !profile;
+      this._compareError = !this._compareData;
     } catch (_e) {
       if (seq !== this._compareSeq || iso !== this._compareDate) return;
       this._compareData = null;
@@ -516,6 +671,7 @@ class BalconyShadeProfileCard extends HTMLElement {
   _statusLine(t) {
     const div = document.createElement("div");
     div.className = "readout idle";
+    div.setAttribute("role", "status");
     div.textContent = t.hoverIdle;
     return div;
   }
@@ -523,28 +679,30 @@ class BalconyShadeProfileCard extends HTMLElement {
   _style() {
     const style = document.createElement("style");
     style.textContent = `
+      ${cardControlsCss}
       .content { padding: 0 16px 16px; }
       .controls {
         display: flex; flex-wrap: wrap; align-items: center; gap: 12px;
         padding: 4px 0 12px;
       }
-      .field { display: flex; flex-direction: column; gap: 2px; }
+      .field { display: flex; flex-direction: column; gap: 2px; max-width: 100%; min-width: 0; }
       .field label {
         font-size: 0.75rem; color: var(--secondary-text-color);
       }
       .controls select, .controls input[type="date"] {
+        min-width: 0; max-width: 100%; box-sizing: border-box;
         font: inherit; color: var(--primary-text-color);
         background: var(--card-background-color, #fff);
         border: 1px solid var(--divider-color, #e0e0e0);
-        border-radius: 6px; padding: 6px 8px; min-height: 34px;
+        border-radius: 6px; padding: 6px 8px; min-height: 44px;
       }
-      .compare-row { display: inline-flex; align-items: center; gap: 6px; }
+      .compare-row { display: inline-flex; align-items: center; flex-wrap: wrap; gap: 6px; }
       .compare-clear {
         font: inherit; line-height: 1; cursor: pointer;
         color: var(--primary-text-color);
         background: var(--card-background-color, #fff);
         border: 1px solid var(--divider-color, #e0e0e0);
-        border-radius: 6px; min-height: 34px; padding: 4px 10px;
+        border-radius: 6px; min-height: 44px; min-width: 44px; padding: 4px 10px;
       }
       .legend {
         display: flex; flex-wrap: wrap; gap: 16px; padding: 0 0 8px;
@@ -558,7 +716,7 @@ class BalconyShadeProfileCard extends HTMLElement {
       .compare-error { color: var(--error-color, #c0392b); }
       .toggle {
         display: inline-flex; border: 1px solid var(--divider-color, #e0e0e0);
-        border-radius: 6px; overflow: hidden; min-height: 34px;
+        border-radius: 6px; overflow: hidden; min-height: 44px;
       }
       .toggle-btn {
         font: inherit; color: var(--primary-text-color); cursor: pointer;
@@ -566,10 +724,6 @@ class BalconyShadeProfileCard extends HTMLElement {
         padding: 6px 12px;
       }
       .toggle-btn + .toggle-btn { border-left: 1px solid var(--divider-color, #e0e0e0); }
-      .toggle-btn.active {
-        background: var(--primary-color, #03a9f4);
-        color: var(--text-primary-color, #fff); font-weight: 600;
-      }
       .badge {
         margin-left: auto; padding: 6px 12px; border-radius: 16px;
         background: var(--secondary-background-color, #f0f0f0);
@@ -611,33 +765,39 @@ class BalconyShadeProfileCard extends HTMLElement {
     return div;
   }
 
-  _controls(hass, ids, s, sel, d, t) {
+  _controls(s, sel, d, t, series) {
     const wrap = document.createElement("div");
     wrap.className = "controls";
 
     // Module <select> from the select entity's options (current = its state).
-    if (sel && isArray(sel.attributes.options)) {
+    if (isArray(sel?.attributes?.options)) {
       const field = document.createElement("div");
       field.className = "field";
       const label = document.createElement("label");
       label.textContent = t.module;
       const select = document.createElement("select");
-      for (const opt of sel.attributes.options) {
+      const confirmed = series.moduleLabel ?? sel.state;
+      const options = sel.attributes.options.includes(confirmed)
+        ? sel.attributes.options : [confirmed, ...sel.attributes.options];
+      for (const opt of options) {
         const o = document.createElement("option");
         o.value = opt;
         o.textContent = opt;
-        if (opt === sel.state) o.selected = true;
+        if (opt === confirmed) o.selected = true;
         select.appendChild(o);
       }
+      select.value = confirmed;
       select.addEventListener("change", (ev) => {
-        hass.callService("select", "select_option", {
-          entity_id: ids.module_select,
-          option: ev.target.value,
-        });
+        const requested = ev.target.value;
+        ev.target.value = confirmed;
+        const id = Object.entries(sel.attributes.module_labels || {})
+          .find(([, label]) => label === requested)?.[0] ?? requested;
+        this._requestSelection("module", requested, confirmed, id);
       });
       labelControl(label, select, "shade-module");
       field.appendChild(label);
       field.appendChild(select);
+      field.appendChild(this._selectionStatus("module", t, select));
       wrap.appendChild(field);
     }
 
@@ -649,18 +809,18 @@ class BalconyShadeProfileCard extends HTMLElement {
       label.textContent = t.date;
       const input = document.createElement("input");
       input.type = "date";
-      // The date entity's state is already an ISO YYYY-MM-DD string.
-      input.value = /^\d{4}-\d{2}-\d{2}$/.test(d.state) ? d.state : "";
+      const date = series[A_DATE] ?? d.state;
+      const confirmed = /^\d{4}-\d{2}-\d{2}$/.test(date) ? date : "";
+      input.value = confirmed;
       input.addEventListener("change", (ev) => {
-        if (!ev.target.value) return;
-        hass.callService("date", "set_value", {
-          entity_id: ids.date_entity,
-          date: ev.target.value,
-        });
+        const requested = ev.target.value;
+        ev.target.value = confirmed;
+        this._requestSelection("date", requested, confirmed);
       });
       labelControl(label, input, "shade-date");
       field.appendChild(label);
       field.appendChild(input);
+      field.appendChild(this._selectionStatus("date", t, input));
       wrap.appendChild(field);
     }
 
@@ -681,7 +841,7 @@ class BalconyShadeProfileCard extends HTMLElement {
         ? this._compareDate
         : "";
       input.addEventListener("change", (ev) => {
-        this._onCompareChange(hass, s, ev.target.value);
+        this._onCompareChange(this._hass, s, ev.target.value);
       });
       const clear = document.createElement("button");
       clear.type = "button";
@@ -695,13 +855,13 @@ class BalconyShadeProfileCard extends HTMLElement {
       row.appendChild(clear);
       field.appendChild(label);
       field.appendChild(row);
+      field.appendChild(cardStatus(input, t.local));
       wrap.appendChild(field);
     }
 
     // Group/Single τ view toggle — only when the sensor exposes a non-empty
     // individual (own-channel) τ array, i.e. this module is grouped (SPEC §9.2).
-    const indiv = s.attributes[A_TRANSMITTANCE_INDIVIDUAL];
-    if (isArray(indiv) && indiv.length > 0) {
+    if (series.grouped) {
       const field = document.createElement("div");
       field.className = "field";
       const label = document.createElement("label");
@@ -709,12 +869,14 @@ class BalconyShadeProfileCard extends HTMLElement {
       const group = document.createElement("div");
       group.className = "toggle";
       group.setAttribute("role", "group");
+      group.setAttribute("aria-label", t.view);
       for (const [key, text] of [
         ["group", t.viewGroup],
         ["single", t.viewSingle],
       ]) {
         const btn = document.createElement("button");
         btn.type = "button";
+        btn.id = `shade-view-${key}`;
         btn.textContent = text;
         btn.className = "toggle-btn" + (this._view === key ? " active" : "");
         pressed(btn, this._view === key);
@@ -733,7 +895,11 @@ class BalconyShadeProfileCard extends HTMLElement {
     // Shaded-fraction badge from the sensor state.
     const badge = document.createElement("div");
     badge.className = "badge";
-    const val = Number.parseFloat(s.state);
+    const fraction = series.shaded_fraction;
+    const individualThreshold = Number.isFinite(series.tau_threshold) ? series.tau_threshold : TAU_PARTIAL_MIN;
+    const val = Number.isFinite(fraction) ? fraction * 100
+      : series.own ? series.transmittance.filter((tau) => tau < individualThreshold).length * 100 / series.transmittance.length
+      : Number.parseFloat(s.state);
     badge.textContent = Number.isFinite(val)
       ? `${Math.round(val)}% ${t.shaded}`
       : "—";
@@ -742,28 +908,35 @@ class BalconyShadeProfileCard extends HTMLElement {
     return wrap;
   }
 
-  _table(s, t) {
-    const a = s.attributes || {};
-    const tau = this._view === "single" && a[A_TRANSMITTANCE_INDIVIDUAL]?.length
-      ? a[A_TRANSMITTANCE_INDIVIDUAL] : a[A_TRANSMITTANCE];
-    const rows = (a[A_TIME] || []).map((time, i) => [time,
-      `${Number(a[A_AZIMUTH]?.[i]).toFixed(1)}°`,
-      `${Number(a[A_SUN_ELEVATION]?.[i]).toFixed(1)}°`,
-      `${Math.round((1 - Number(tau?.[i])) * 100)}%`, a[A_SAMPLE_N]?.[i] ?? "—"]);
-    return dataTable(t.table, [t.time, "Az", t.hoverElevation, t.hoverShading, "n"], rows);
+  _table(t, primary, comparison) {
+    const headings = (profile) => {
+      const date = profile[A_DATE] || "—";
+      return [t.time, "Az", t.hoverElevation, t.hoverShading, "n"]
+        .map((label) => `${label} · ${date}${profile.viewSuffix ? ` ${profile.viewSuffix}` : ""}`);
+    };
+    const number = (value, units) => Number.isFinite(value) ? `${value.toFixed(1)}${units}` : "—";
+    const cells = (profile, i) => {
+      const tau = profile[A_TRANSMITTANCE]?.[i];
+      return [profile[A_TIME]?.[i] ?? "—", number(profile[A_AZIMUTH]?.[i], "°"),
+        number(profile[A_SUN_ELEVATION]?.[i], "°"),
+        Number.isFinite(tau) ? `${Math.round((1 - tau) * 100)}%` : "—", profile[A_SAMPLE_N]?.[i] ?? "—"];
+    };
+    const count = Math.max(primary[A_TIME]?.length || 0, comparison?.[A_TIME]?.length || 0);
+    // Each date keeps its own time column and sample order.
+    return dataTable(t.table, [...headings(primary), ...(comparison ? headings(comparison) : [])], () =>
+      Array.from({ length: count }, (_, i) => [...cells(primary, i), ...(comparison ? cells(comparison, i) : [])]));
   }
 
-  _plot(s, t) {
-    const a = s.attributes || {};
+  _plot(s, t, a = this._profileView(s.attributes, t), cmp = this._comparisonView(s, a)) {
     const sunAz = a[A_AZIMUTH];
     const sunEl = a[A_SUN_ELEVATION];
-    const tau = a[A_TRANSMITTANCE];
-    const indiv = a[A_TRANSMITTANCE_INDIVIDUAL];
+    const activeTau = a[A_TRANSMITTANCE];
     const sampleN = a[A_SAMPLE_N];
     const time = a[A_TIME];
     const horAz = a[A_HORIZON_AZIMUTH];
     const shadeH = a[A_SHADE_HORIZON];
     const staticH = a[A_STATIC_HORIZON];
+    const viewSuffix = a.viewSuffix;
 
     // Sun-path samples require the four arrays to be present, non-empty and of
     // equal length; a mismatch is treated as "no samples" (axes + horizons may
@@ -771,11 +944,11 @@ class BalconyShadeProfileCard extends HTMLElement {
     const nSun =
       isArray(sunAz) &&
       isArray(sunEl) &&
-      isArray(tau) &&
+      isArray(activeTau) &&
       isArray(time) &&
       sunAz.length > 0 &&
       sunAz.length === sunEl.length &&
-      sunAz.length === tau.length &&
+      sunAz.length === activeTau.length &&
       sunAz.length === time.length
         ? sunAz.length
         : 0;
@@ -792,7 +965,6 @@ class BalconyShadeProfileCard extends HTMLElement {
     // Card-local comparison overlay: a SECOND date's sun path, fetched via the
     // get_shade_profile service and kept in the card. Drawn only when loaded for
     // the module now on screen; its shade horizon is intentionally NOT drawn.
-    const cmp = this._activeCompare(s);
     const cAz = cmp ? cmp[A_AZIMUTH] : null;
     const cEl = cmp ? cmp[A_SUN_ELEVATION] : null;
     const cTau = cmp ? cmp[A_TRANSMITTANCE] : null;
@@ -814,16 +986,6 @@ class BalconyShadeProfileCard extends HTMLElement {
       return this._message(t.noSamples);
     }
 
-    // Group/single toggle: colour the dots + drive the hover shading % by the
-    // ACTIVE view's τ. The individual (own-channel) array is present only for a
-    // grouped plane and runs parallel to the sun-path samples; otherwise the
-    // pooled τ is the only view and no suffix is shown (SPEC §9.2).
-    const hasIndiv = isArray(indiv) && indiv.length === nSun && nSun > 0;
-    const activeSingle = this._view === "single" && hasIndiv;
-    const activeTau = activeSingle ? indiv : tau;
-    const viewSuffix = hasIndiv
-      ? `(${activeSingle ? t.viewSingle : t.viewGroup})`
-      : "";
     // Confidence viz drives the dot sizing only when the sensor supplies a
     // parallel sample_n array (SPEC §9.2); otherwise dots stay the fixed size.
     const hasSampleN = isArray(sampleN) && sampleN.length === nSun && nSun > 0;
@@ -869,9 +1031,9 @@ class BalconyShadeProfileCard extends HTMLElement {
     const yMax = Math.max(...elValues) + 5;
 
     // --- layout ----------------------------------------------------------
-    const W = 700;
-    const H = 380;
-    const m = { top: 12, right: 14, bottom: 34, left: 44 };
+    const W = plotWidth(this, 700);
+    const H = Math.max(220, Math.min(380, Math.round(W * 0.55)));
+    const m = { top: 12, right: 14, bottom: 40, left: 44 };
     const plotW = W - m.left - m.right;
     const plotH = H - m.top - m.bottom;
     const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
@@ -887,10 +1049,10 @@ class BalconyShadeProfileCard extends HTMLElement {
       role: "img",
     });
 
-    describeChart(el, `${t.chartDescription} ${a[A_DATE] || ""}`);
+    describeChart(el, `${t.chartDescription} ${a.moduleLabel || a[A_MODULE] || ""} ${a[A_DATE] || ""} ${viewSuffix}`);
 
     // Grid + axes.
-    el.appendChild(this._axes(X, Y, xMin, xMax, yMax, m, plotW, plotH, W, H));
+    el.appendChild(this._axes(X, Y, xMin, xMax, yMax, m, plotW, plotH, t));
 
     // (1) learned shade horizon — filled polygon down to y=0.
     if (nHor && isArray(shadeH)) {
@@ -937,23 +1099,23 @@ class BalconyShadeProfileCard extends HTMLElement {
       );
 
       // (4) one dot per sample, coloured by the ACTIVE view's τ, SIZED by the
-      // pooled evidence n (confidence viz), with a native hover tooltip. n=0
+      // active view's evidence n, with a native hover tooltip. n=0
       // (static prior only) → a small HOLLOW ring stroked in the τ colour; n>0 →
       // a filled dot whose radius ramps with evidence to N_SAT. No sample_n array
       // → the fixed full-size filled dot (graceful fallback).
       for (let i = 0; i < nSun; i++) {
         const color = tauColor(activeTau[i]);
         const n = hasSampleN ? Number(sampleN[i]) || 0 : null;
-        const filled = !hasSampleN || n > 0;
+        const filled = hasSampleN ? n > 0 : !a.own;
         const dot = svg("circle", {
           cx: X(sunAz[i]),
           cy: Y(sunEl[i]),
-          r: hasSampleN ? dotRadius(n) : DOT_R_FULL,
+          r: hasSampleN ? dotRadius(n) : a.own ? DOT_R_MIN : DOT_R_FULL,
           fill: filled ? color : "transparent",
           stroke: filled ? null : color,
           "stroke-width": filled ? null : "1.2",
         });
-        const title = document.createElementNS(SVGNS, "title");
+        const title = svg("title");
         const nTxt = hasSampleN ? ` · n=${n}` : "";
         title.textContent = `${hhmm(time[i])} · el ${Number(sunEl[i]).toFixed(
           1,
@@ -1022,19 +1184,9 @@ class BalconyShadeProfileCard extends HTMLElement {
       // render time and never clear at sunset.
       this._lastCtx = ctx;
 
-      // Pointer Events unify mouse + touch and — crucially — avoid the
-      // synthesized "compat" mouse events a tap generates: those fire a
-      // mousemove AFTER the tap with no following mouseleave, which would
-      // re-hide the now-marker and leave _hovering stuck true (freezing the
-      // refresh timer). pointerleave fires on touch-end too (the touch pointer
-      // is destroyed), so a tap cleanly restores the resting now-state;
-      // pointercancel covers a touch that turns into a page scroll.
-      const onMove = (ev) => this._hoverMove(ev, ctx);
-      const onLeave = () => this._hoverLeave(ctx);
-      overlay.addEventListener("pointerdown", onMove);
-      overlay.addEventListener("pointermove", onMove);
-      overlay.addEventListener("pointerleave", onLeave);
-      overlay.addEventListener("pointercancel", onLeave);
+      inspectChart(el, overlay, ctx.n, (event) => this._hoverMove(event, ctx),
+        (index) => this._showSample(ctx, index), () => this._hoverLeave(ctx));
+
     }
 
     // (6) card-local comparison overlay: a DASHED sun path (same yellow, 0.6
@@ -1062,7 +1214,7 @@ class BalconyShadeProfileCard extends HTMLElement {
           svg("circle", {
             cx: X(cAz[i]),
             cy: Y(cEl[i]),
-            r: hasCmpN ? dotRadius(cN[i]) : DOT_R_FULL,
+            r: hasCmpN ? dotRadius(cN[i]) : cmp.own ? DOT_R_MIN : DOT_R_FULL,
             fill: "none",
             stroke: tauColor(cTau[i]),
             "stroke-width": "1.2",
@@ -1261,14 +1413,19 @@ class BalconyShadeProfileCard extends HTMLElement {
         best = i;
       }
     }
+    this._showSample(ctx, best);
+    return best;
+  }
+
+  _showSample(ctx, index) {
     // Active hover takes over: hide the live now-marker and its readout tint,
     // and flag hovering so the minute timer does not fight the crosshair.
     this._hovering = true;
     if (ctx.nowMarker) ctx.nowMarker.style.display = "none";
-    this._drawCrosshair(ctx, best);
+    this._drawCrosshair(ctx, index);
     ctx.readout.classList.remove("idle");
     ctx.readout.classList.remove("now");
-    ctx.readout.textContent = this._hoverText(ctx, best);
+    ctx.readout.textContent = this._hoverText(ctx, index);
   }
 
   /**
@@ -1353,7 +1510,7 @@ class BalconyShadeProfileCard extends HTMLElement {
     const sector = ((Math.round(az / 45) % 8) + 8) % 8;
     const compass = (t.compass && t.compass[sector]) || "";
     const shadingPct = Math.round((1 - tau) * 100);
-    // Confidence: the pooled evidence n behind this sample (SPEC §9.2).
+    // Confidence: the active view's evidence n behind this sample (SPEC §9.2).
     const nTag = ctx.sampleN ? ` · n=${Number(ctx.sampleN[i]) || 0}` : "";
     // Group/single view tag, only when a distinct individual view exists.
     const suffix = ctx.viewSuffix ? ` · ${ctx.viewSuffix}` : "";
@@ -1396,112 +1553,26 @@ class BalconyShadeProfileCard extends HTMLElement {
     );
   }
 
-  /** Axis frame: gridlines, x ticks every 30° (+ E/S/W), y ticks every 15°. */
-  _axes(X, Y, xMin, xMax, yMax, m, plotW, plotH, W, H) {
-    const g = svg("g", {});
-    const axisColor = "var(--secondary-text-color)";
-    const gridColor = "var(--divider-color, #e0e0e0)";
-
-    // Frame lines (left + bottom).
-    g.appendChild(
-      svg("line", {
-        x1: m.left,
-        y1: m.top,
-        x2: m.left,
-        y2: m.top + plotH,
-        stroke: axisColor,
-        "stroke-width": "1",
-      }),
-    );
-    g.appendChild(
-      svg("line", {
-        x1: m.left,
-        y1: m.top + plotH,
-        x2: m.left + plotW,
-        y2: m.top + plotH,
-        stroke: axisColor,
-        "stroke-width": "1",
-      }),
-    );
-
-    // Compass markers for the sun azimuth (0 = N clockwise).
-    const compass = { 90: "E", 180: "S", 270: "W" };
-
-    // X ticks every 30°.
-    const startX = Math.ceil(xMin / 30) * 30;
-    for (let deg = startX; deg <= xMax; deg += 30) {
+  _axes(X, Y, xMin, xMax, yMax, m, plotW, plotH, t) {
+    const elevationTicks = Array.from({ length: Math.floor(yMax / 15) + 1 }, (_, i) => i * 15);
+    const group = plotAxes(m, plotW, plotH, elevationTicks, Y, (degrees) => `${degrees}°`);
+    const compass = { 0: t.compass[0], 90: t.compass[2], 180: t.compass[4], 270: t.compass[6], 360: t.compass[0] };
+    const step = [15, 30, 45, 90, 180].find((candidate) =>
+      candidate * plotW / (xMax - xMin) >= 38) || 360;
+    const startX = Math.ceil(xMin / step) * step;
+    const endX = Math.floor(xMax / step) * step;
+    const ticks = startX <= endX ? [] : [Math.round((xMin + xMax) / 2)];
+    for (let deg = startX; deg <= endX; deg += step) ticks.push(deg);
+    const bottom = m.top + plotH;
+    for (const deg of ticks) {
       const x = X(deg);
-      g.appendChild(
-        svg("line", {
-          x1: x,
-          y1: m.top,
-          x2: x,
-          y2: m.top + plotH,
-          stroke: gridColor,
-          "stroke-width": "1",
-        }),
-      );
-      const label = svg(
-        "text",
-        {
-          x,
-          y: m.top + plotH + 14,
-          fill: axisColor,
-          "font-size": "10",
-          "text-anchor": "middle",
-        },
-        [],
-      );
-      label.textContent = `${deg}°`;
-      g.appendChild(label);
-      if (compass[deg]) {
-        const c = svg(
-          "text",
-          {
-            x,
-            y: m.top + plotH + 25,
-            fill: axisColor,
-            "font-size": "10",
-            "font-weight": "700",
-            "text-anchor": "middle",
-          },
-          [],
-        );
-        c.textContent = compass[deg];
-        g.appendChild(c);
-      }
+      group.appendChild(svg("line", { x1: x, y1: m.top, x2: x, y2: bottom, stroke: GRID_COLOR }));
+      axisLabel(group, x, bottom + 14, `${deg}°`);
+      if (compass[deg]) axisLabel(group, x, bottom + 30, compass[deg], "middle", "700");
     }
-
-    // Y ticks every 15°.
-    for (let deg = 0; deg <= yMax; deg += 15) {
-      const y = Y(deg);
-      g.appendChild(
-        svg("line", {
-          x1: m.left,
-          y1: y,
-          x2: m.left + plotW,
-          y2: y,
-          stroke: gridColor,
-          "stroke-width": "1",
-        }),
-      );
-      const label = svg(
-        "text",
-        {
-          x: m.left - 6,
-          y: y + 3,
-          fill: axisColor,
-          "font-size": "10",
-          "text-anchor": "end",
-        },
-        [],
-      );
-      label.textContent = `${deg}°`;
-      g.appendChild(label);
-    }
-
-    return g;
+    return group;
   }
+
 }
 
 if (!customElements.get(CARD_TAG)) {

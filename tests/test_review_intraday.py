@@ -43,7 +43,10 @@ def test_live_saturation_does_not_train_a_weather_loss(eta):
 def test_rearm_saturation_does_not_restore_false_weather_loss(theta):
     coord, result, start = _saturated_site(600)
     coord._day_factor = dict.fromkeys(result.slot_starts, theta)
-    rows = [(start + timedelta(minutes=minute), 600.0) for minute in (0, 5, 10)]
+    rows = {"sensor.m1": [
+        {"start": start + timedelta(minutes=minute), "min": 600.0, "mean": 600.0, "max": 600.0}
+        for minute in (0, 5, 10)
+    ]}
     assert coord._rearm_samples_from_rows(result, rows, start + timedelta(minutes=15)) == []
 
 

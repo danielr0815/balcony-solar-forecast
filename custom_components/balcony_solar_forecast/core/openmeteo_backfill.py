@@ -230,18 +230,34 @@ async def fetch_weather_range(
     hourly_vars = ",".join([*_RADIATION_VARS, *_CONTEXT_VARS])
     params["hourly"] = hourly_vars
     payload = await _get_json(session, HISTORICAL_FORECAST_URL, params)
-    records = within(parse_hourly_payload(payload, var_suffix=""))
-    return records, False
+    try:
+        return within(parse_hourly_payload(payload, var_suffix="")), False
+    except (ValueError, TypeError, OverflowError):
+        # Parsing exceptions can quote the offending response field.
+        pass
+    raise RuntimeError("Open-Meteo returned invalid hourly data")
 
 
 async def _get_json(session, url: str, params: dict) -> dict:
     import aiohttp  # lazy
 
     timeout = aiohttp.ClientTimeout(total=_HTTP_TIMEOUT_SECONDS)
-    async with session.get(url, params=params, timeout=timeout) as resp:
-        if resp.status >= 400:
-            text = await resp.text()
-            if resp.status == 400:
-                raise _UnsupportedRequest(f"HTTP 400 from {url}: {text[:200]}")
-            raise RuntimeError(f"HTTP {resp.status} from {url}: {text[:200]}")
-        return await resp.json()
+    # aiohttp exceptions may include the URL (site location) even when the
+    # caller never logs it. Raise outside the handler so no raw chain escapes.
+    status = 0
+    try:
+        async with session.get(url, params=params, timeout=timeout) as resp:
+            status = resp.status
+            if status < 400:
+                payload = await resp.json()
+                if isinstance(payload, dict):
+                    return payload
+    except Exception:  # noqa: BLE001 - never forward provider-controlled text
+        pass
+    if status == 400:
+        raise _UnsupportedRequest("Open-Meteo HTTP 400")
+    if status >= 400:
+        raise RuntimeError(f"Open-Meteo HTTP {status}")
+    if status:
+        raise RuntimeError("Open-Meteo returned an invalid response")
+    raise RuntimeError("Open-Meteo connection failed")

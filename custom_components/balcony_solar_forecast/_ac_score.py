@@ -7,10 +7,17 @@ from dataclasses import replace
 from datetime import date, datetime, timedelta
 from math import isfinite
 
-from ._nightly import _local_day_hour_keys, has_fractional_utc_day_boundary
+from homeassistant.util import dt as dt_util
+
+from ._generation import time_zone_state
+from ._nightly import (
+    _local_day_hour_keys,
+    archived_day_matches_time_zone,
+    has_fractional_utc_day_boundary,
+)
 from ._scoreboard_glue import (
-    _effective_issue_time,
-    issued_after_cutoff,
+    IssueTiming,
+    issue_timing,
     save_scoreboard_state,
 )
 from .core.solpos import sun_position
@@ -50,18 +57,15 @@ def _forecast(coord, day: date, source: str) -> tuple[float, datetime] | None:
     # The AC archive has UTC hour totals only. At a fractional day boundary
     # they cannot establish the exact energy on either side of midnight.
     if (not curve or snap.weather_day_complete is not True
-            or snap.complete_weather_hours is None or has_fractional_utc_day_boundary(day)
-            or issued_after_cutoff(coord, snap, day)):
+            or snap.complete_weather_hours is None or has_fractional_utc_day_boundary(day)):
         return None
     hours = _local_day_hour_keys(day)
     if (curve.keys() != hours or raw["corrected_ac_hourly_wh"].keys() != hours
             or not all(snap.weather_hour_usable(h) for h in hours)):
         return None
     total = sum(curve.values())
-    stamp = _effective_issue_time(snap)
-    if stamp is None or not isfinite(total):
-        return None
-    if any(wh > 0 and datetime.fromisoformat(h) < stamp for h, wh in curve.items()):
+    timing, stamp = issue_timing(coord, snap, day, additional_curves=(curve,))
+    if timing is not IssueTiming.ELIGIBLE or stamp is None or not isfinite(total):
         return None
     return total, stamp
 
@@ -73,6 +77,10 @@ async def assess_ac_day(coord, day: date) -> tuple[str, dict[str, float]] | None
     if not source or not coord._scoreboard_enabled:
         return None
     iso = day.isoformat()
+    if not archived_day_matches_time_zone(coord, iso):
+        return None
+    now = dt_util.utcnow()
+    zone = time_zone_state(coord, now)
     state = coord._scoreboard_state
     previous = state.ac_days.get(iso)
     publication = _forecast(coord, day, source)
@@ -94,6 +102,8 @@ async def assess_ac_day(coord, day: date) -> tuple[str, dict[str, float]] | None
     except Exception:
         _LOGGER.warning("AC meter read failed for %s", iso, exc_info=True)
         return meter, {}
+    if time_zone_state(coord, now) != zone or not archived_day_matches_time_zone(coord, iso):
+        return None
     if coord._ac_comparison_source() != source or not coord._scoreboard_enabled:
         return meter, {}
     # Recheck the archive and take the latest ring after the Recorder await.

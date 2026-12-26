@@ -12,12 +12,9 @@ lovelace collection lives in ``_services.py``):
     ``f"{entry_id}_{key}"`` contract every entity uses — NOT the name-derived
     object_id, which diverges, e.g. ``learner_status_fast`` →
     ``sensor.…_fast_learner_status``).
-  * :func:`build_dashboard_config` — mirror ``dashboards/balcony_solar_forecast``
-    ``.yaml`` (its single view + card inventory), substituting the real ids. A
-    card whose entity is absent from the map is OMITTED (a partial install still
-    renders); an entities-card drops only the missing row. The opt-in HACS
-    apexcharts snippet is replaced by the bundled ``custom:balcony-shade-profile``
-    ``-card`` shipped with the integration.
+  * :func:`build_dashboard_config` — generate the operator views wired to the
+    installation's real ids, omitting unavailable bindings and using the
+    bundled power-history and shade-profile cards.
 
 Both functions stay import-light: only :mod:`.const` (itself HA-free) is
 imported, never ``sensor.py`` (which pulls in Home Assistant). The handful of
@@ -57,6 +54,7 @@ SENSOR_LAST_FETCH_AGE = "last_fetch_age_min"
 SENSOR_LEARNER_STATUS_FAST = "learner_status_fast"
 SENSOR_LEARNER_STATUS_SLOW = "learner_status_slow"
 SENSOR_LEARNER_STATUS_DAY_AHEAD = "learner_status_day_ahead"
+SENSOR_DAY_PROJECTION = "day_projection_ac"
 
 # The marker key stamped at the top of every config this service writes. Its
 # PRESENCE is the idempotent-refresh / safe-overwrite signal (the safety gate
@@ -71,6 +69,9 @@ _SHADE_PROFILE_CARD = "custom:balcony-shade-profile-card"
 # REPLACES the messy per-module "Measured DC power" history-graph with stacked
 # hourly production bars per module + a dashed forecast line.
 _POWER_HISTORY_CARD = "custom:balcony-power-history-card"
+_SUMMARY_CARD = "custom:balcony-forecast-summary-card"
+_SUMMARY_INPUTS = ("projection_sensor", "score_sensor", "dc_sensor", "ac_sensor")
+_NO_MODULE_TOTAL = "Module history requires an available DC total sensor."
 
 # Every INTEGRATION-OWNED entity key the dashboard can reference (the measured-
 # power ids are dynamic and handled separately). A key absent from the
@@ -80,6 +81,7 @@ DASHBOARD_ENTITY_KEYS: tuple[str, ...] = (
     SENSOR_FORECAST_DAILY_KWH_MAE,
     SENSOR_FORECAST_HOURLY_MAE,
     SENSOR_ENERGY_TODAY,
+    SENSOR_DAY_PROJECTION,
     SENSOR_POWER_NOW,
     SENSOR_MEASURED_DC_TOTAL,
     SENSOR_MEASURED_AC_POWER,
@@ -176,52 +178,68 @@ def build_dashboard_config(
     measured_entities: list[tuple[str, str]],
     version: str,
     entry_id: str | None = None,
+    language: str = "en",
+    dc_full_site: bool = True,
 ) -> dict[str, Any]:
-    """Assemble the full Lovelace config, mirroring the shipped YAML.
+    """Assemble four Lovelace views in the configured Home Assistant language.
 
     ``entity_map`` maps entity KEY (unique_id suffix) → real entity_id;
     ``measured_entities`` is ``[(plane_name, entity_id), ...]`` for the planes'
-    measured DC-power sensors — the ``plane_name`` becomes each row's label so
-    the graph reads M1…M8 instead of the sensors' ambiguous own friendly names.
+    measured DC-power sensors. Only the presence of bindings is relevant;
+    individual names and IDs are never published in the generated config.
     ``version`` stamps the :data:`MANAGED_MARKER`.
 
     A card referencing an entity missing from ``entity_map`` is omitted; an
-    entities-card drops just that row. Returns
-    ``{MANAGED_MARKER: version, "title": ..., "views": [one view]}``.
+    entities-card drops just that row.
     """
-    cards: list[dict[str, Any]] = []
+    german = language.lower().replace("_", "-").split("-", 1)[0] == "de"
+    labels = _GERMAN if german else {}
+    today: list[dict[str, Any]] = []
+    history: list[dict[str, Any]] = []
+    modules: list[dict[str, Any]] = []
+    diagnosis: list[dict[str, Any]] = []
 
-    _add_scoreboard(cards, entity_map)
-    _add_forecast_history(cards, entity_map)
-    _add_dc_diagnostics(cards, entity_map)
-    # No per-module LTS statistics-graph here: the bundled power-history card
-    # added just above already charts daily Wh per module from the SAME hourly
-    # `mean` statistics of the SAME power sensors, stacked and with the forecast
-    # overlay. The shipped built-ins-only YAML still carries the statistics-graph
-    # (there the bundled card does not exist, so it is the only per-module view).
-    _add_measured_power(cards, entity_map, measured_entities)
-    _add_forecast_band(cards, entity_map)
-    _add_learners(cards, entity_map)
-    _add_drift_trend(cards, entity_map)
-    _add_shademap_markdown(cards)
-    _add_shade_profile_card(cards, entity_map)
+    _add_today(today, entity_map, german=german)
+    _add_forecast_band(today, entity_map)
+    _add_forecast_history(history, entity_map, dc_full_site=dc_full_site)
+    _add_measured_power(history, entity_map, measured_entities)
+    if SENSOR_MEASURED_DC_TOTAL in entity_map:
+        history.append({"type": "markdown", "content": _HISTORY_NOTE})
+    _add_measurement_health(modules, entity_map)
+    _add_shade_profile_card(modules, entity_map)
+    _add_shademap_markdown(modules)
+    _add_learners(diagnosis, entity_map)
+    _add_measurement_health(diagnosis, entity_map)
+    _add_scoreboard(diagnosis, entity_map)
+    _add_dc_diagnostics(diagnosis, entity_map)
+    _add_drift_trend(diagnosis, entity_map)
 
-    if entry_id is not None:
+    views = []
+    for path, title, icon, cards in (
+        ("forecast", "Today", "mdi:solar-power", today),
+        ("history", "History", "mdi:chart-line", history),
+        ("modules", "Modules", "mdi:solar-panel", modules),
+        ("diagnostics", "Diagnostics", "mdi:stethoscope", diagnosis),
+    ):
         for card in cards:
-            if card["type"] in (_SHADE_PROFILE_CARD, _POWER_HISTORY_CARD):
+            if entry_id is not None and card["type"] in (_SHADE_PROFILE_CARD, _POWER_HISTORY_CARD, _SUMMARY_CARD):
                 card["entry_id"] = entry_id
-                # The cards resolve their stable unique_ids via the registry.
-                # Saved entity_ids would become stale on a registry rename.
-                for field in ("sensor", "module_select", "date_entity", "total_sensor", "forecast_sensor"):
+                # Resolve stable unique IDs instead of saving renameable entity IDs.
+                for field in ("sensor", "module_select", "date_entity", "total_sensor", "forecast_sensor",
+                              *_SUMMARY_INPUTS):
                     card.pop(field, None)
+            title_key = card.get("title", "")
+            if title_key in labels:
+                card["title"] = labels[title_key]
+            if card.get("content", "") in labels:
+                card["content"] = labels[card["content"]]
+            for row in card.get("entities", ()):
+                for field in ("name", "label"):
+                    if row.get(field) in labels:
+                        row[field] = labels[row[field]]
+        views.append({"title": labels.get(title, title), "path": path, "icon": icon, "cards": cards})
 
-    view = {
-        "title": "Forecast",
-        "path": "forecast",
-        "icon": "mdi:solar-power",
-        "cards": cards,
-    }
-    return {MANAGED_MARKER: version, "title": "Balcony Solar Forecast", "views": [view]}
+    return {MANAGED_MARKER: version, "title": "Balcony Solar Forecast", "views": views}
 
 
 # ---------------------------------------------------------------------------
@@ -239,6 +257,48 @@ def _row(entity_map: dict[str, str], key: str, name: str) -> dict[str, Any] | No
 
 def _has_entity_row(rows: list[dict[str, Any]]) -> bool:
     return any("entity" in row for row in rows)
+
+
+def _add_today(cards, entity_map, *, german: bool) -> None:
+    rows = [row for key, name in (
+        (SENSOR_MEASURED_AC_POWER, "Measured power now (AC)"),
+        (SENSOR_POWER_NOW, "Forecast power now (AC)"),
+        (SENSOR_ENERGY_TODAY, "Forecast for the full day (AC)"),
+    ) if (row := _row(entity_map, key, name)) is not None]
+    if rows:
+        cards.append({"type": "entities", "title": "AC power and energy", "show_header_toggle": False,
+                      "entities": rows})
+
+    projection = entity_map.get(SENSOR_DAY_PROJECTION)
+    if projection is None:
+        if rows:
+            if SENSOR_MEASURED_AC_POWER in entity_map:
+                content = ("Der Tagesendstand mit Messung ist derzeit nicht verfügbar." if german else
+                           "The end-of-day estimate with measurements is currently unavailable.")
+            else:
+                content = ("Für einen Tagesendstand mit Messung fehlen AC-Messwerte." if german else
+                           "An end-of-day estimate with measurements requires AC readings.")
+            cards.append({"type": "markdown", "title": "Expected end-of-day energy (AC)", "content": content})
+        return
+
+    cards.append({
+        "type": _SUMMARY_CARD, "title": "Expected end-of-day energy (AC)",
+        "display": "projection", "projection_sensor": projection,
+    })
+
+
+def _add_measurement_health(cards: list[dict[str, Any]], entity_map: dict[str, str]) -> None:
+    sources = {
+        field: entity_map[key] for field, key in (
+            ("dc_sensor", SENSOR_MEASURED_DC_TOTAL),
+            ("ac_sensor", SENSOR_MEASURED_AC_POWER),
+        ) if key in entity_map
+    }
+    if sources:
+        cards.append({
+            "type": _SUMMARY_CARD, "title": "Measurement availability",
+            "display": "health", **sources,
+        })
 
 
 def _add_scoreboard(
@@ -263,10 +323,14 @@ def _add_scoreboard(
                 "entities": rows,
             }
         )
-
+    if daily := entity_map.get(SENSOR_FORECAST_DAILY_KWH_MAE):
+        cards.append({
+            "type": _SUMMARY_CARD, "title": "Last forecast evaluation (DC)",
+            "display": "score", "score_sensor": daily,
+        })
 
 def _add_forecast_history(
-    cards: list[dict[str, Any]], entity_map: dict[str, str]
+    cards: list[dict[str, Any]], entity_map: dict[str, str], *, dc_full_site: bool,
 ) -> None:
     """Pair forecast and measured power on the same basis (SPEC §18.1)."""
     forecast_ac = _row(entity_map, SENSOR_POWER_NOW, "Forecast")
@@ -275,10 +339,12 @@ def _add_forecast_history(
     measured_dc = _row(entity_map, SENSOR_MEASURED_DC_TOTAL, "Measured (metered modules)")
     if forecast_ac is not None and measured_ac is not None:
         title, rows = "Forecast vs. measured (AC power)", [forecast_ac, measured_ac]
-    elif forecast_dc is not None and measured_dc is not None:
+    elif forecast_dc is not None and measured_dc is not None and dc_full_site:
         title, rows = "Forecast vs. measured (DC power)", [forecast_dc, measured_dc]
     elif forecast_ac is not None:
         title, rows = "Forecast (AC power)", [forecast_ac]
+    elif forecast_dc is not None:
+        title, rows = "Forecast (DC power)", [forecast_dc]
     else:
         return
     cards.append(
@@ -349,10 +415,8 @@ def _add_measured_power(
     the module list + hourly LTS itself. It REPLACES the messy 8-line
     per-module history-graph.
 
-    Fallback: when the measured-total sensor is ABSENT from the map (e.g. the
-    entity is registered-but-disabled while the site still has ``actual_entity``
-    planes), keep the OLD per-module ``history-graph`` (labelled M1…M8) so a
-    partial install still renders a measured view.
+    A missing total can be acknowledged without embedding private bindings in
+    the shared Lovelace configuration.
     """
     total = entity_map.get(SENSOR_MEASURED_DC_TOTAL)
     if total is not None:
@@ -372,18 +436,8 @@ def _add_measured_power(
         cards.append(card)
         return
 
-    if not measured_entities:
-        return
-    cards.append(
-        {
-            "type": "history-graph",
-            "title": "Measured DC power per module (ground truth)",
-            "hours_to_show": 48,
-            "entities": [
-                {"entity": eid, "name": name} for name, eid in measured_entities
-            ],
-        }
-    )
+    if measured_entities:
+        cards.append({"type": "markdown", "content": _NO_MODULE_TOTAL})
 
 
 def _add_forecast_band(
@@ -512,17 +566,73 @@ def _add_shade_profile_card(
 # ---------------------------------------------------------------------------
 
 _SHADEMAP_MARKDOWN = (
-    "The slow learner holds a per-channel polar map of beam transmittance τ "
-    "over (sun-azimuth × elevation × half-year). It is **not** a sensor "
-    "attribute — pull the full polar table with the built-in service:\n\n\n"
-    "**Developer Tools → Actions →** `balcony_solar_forecast.dump_shademap` "
-    "(enable *\"Return response\"*). Each channel returns bins of "
-    "`{az_deg, el_deg, tau, n}`; a richer polar plot can be rendered offline "
-    "from that JSON.\n\n\n"
-    "Eyeball the learned τ against your site's known obstructions — persistent "
-    "low-τ wedges should line up with real objects (buildings, trees, terrain) "
-    "as seen from the modules, at the sun-azimuth and elevation where each one "
-    "cuts the beam.\n\n\n"
-    "Shademap status and bin count are in the *Learners, drift & degradation* "
-    "card above."
+    "The learned shade map shows how much direct sunlight reaches each module. "
+    "Open **Developer Tools → Actions** and run `balcony_solar_forecast.dump_shademap` "
+    "to see the underlying values."
 )
+
+_HISTORY_NOTE = (
+    "The power graph shows recent readings and forecasts. "
+    "The module energy chart uses DC and labels the forecast version. "
+    "For an earlier day it shows the night forecast saved for that date."
+)
+
+_GERMAN = {
+    "Today": "Heute",
+    "History": "Verlauf",
+    "Modules": "Module",
+    "Diagnostics": "Diagnose",
+    "AC power and energy": "AC-Leistung und -Ertrag",
+    "Measured power now (AC)": "Aktuelle Messleistung (AC)",
+    "Forecast power now (AC)": "Aktuelle Prognoseleistung (AC)",
+    "Forecast for the full day (AC)": "Prognose für den ganzen Tag (AC)",
+    "Expected end-of-day energy (AC)": "Erwarteter Tagesertrag (AC)",
+    "Measurement availability": "Verfügbarkeit der Messungen",
+    "Last forecast evaluation (DC)": "Letzte Prognosebewertung (DC)",
+    "Skill scoreboard": "Prognosefehler (DC)",
+    "Forecast daily-kWh MAE": "Mittlere absolute Abweichung pro Tag",
+    "Forecast hourly MAE": "Mittlere absolute Abweichung pro Tageslichtstunde",
+    "Forecast": "Prognose",
+    "Measured": "Messung",
+    "Measured (metered modules)": "Messung (erfasste Module)",
+    "Forecast vs. measured (AC power)": "Prognose und Messung (AC-Leistung)",
+    "Forecast vs. measured (DC power)": "Prognose und Messung (DC-Leistung)",
+    "Forecast (AC power)": "Prognose (AC-Leistung)",
+    "Forecast (DC power)": "Prognose (DC-Leistung)",
+    "Forecast power now (DC model)": "Aktuelle DC-Prognoseleistung",
+    "Forecast energy today (DC model)": "DC-Tagesprognose",
+    "Learned inverter η (AC-meter calibrated)": "Aus AC-Messung gelernter Wirkungsgrad",
+    "DC model & inverter calibration (diagnostic)": "DC-Modell und Wechselrichterkalibrierung",
+    "Production per module (measured DC · forecast DC)": "Modulertrag (DC-Messung und -Prognose)",
+    _NO_MODULE_TOTAL: "Der Modulverlauf setzt einen verfügbaren DC-Summensensor voraus.",
+    "P10 (conservative)": "P10 · niedriger Ertrag",
+    "Point forecast (planning)": "Prognose für die Planung",
+    "P90 (optimistic)": "P90 · hoher Ertrag",
+    "Today's forecast band (P10 / P50 / P90)": "Heutige Prognosespanne (AC)",
+    "Source status (degradation ladder)": "Wetterquelle",
+    "Degraded": "Prognose im Ersatzbetrieb",
+    "Weather image age": "Alter der Wetterdaten",
+    "Fast (intraday) learner": "Korrektur im Tagesverlauf",
+    "Shademap (slow) learner": "Gelernte Verschattung",
+    "Day-ahead bias": "Gelernte Korrektur für den Folgetag",
+    "Intraday scalar (applied)": "Angewandter Korrekturfaktor",
+    "Drift MAE (hourly error magnitude, 7d)": "Absoluter Stundenfehler (7 Tage)",
+    "Corrected daily bias (+ over / − under, 7d)": "Tagesfehler (+ zu hoch / − zu niedrig, 7 Tage)",
+    "Learners": "Lernstatus",
+    "Learners, drift & degradation": "Wetterquelle und Lernstatus",
+    "Hourly MAE · magnitude (Wh)": "Absoluter Stundenfehler (Wh)",
+    "Daily bias · +over / −under (Wh)": "Tagesfehler · + zu hoch / − zu niedrig (Wh)",
+    "Correction error: magnitude & direction (7d)": "Prognosefehler im Verlauf (7 Tage)",
+    "Shademap (learned shade transmittance)": "Gelernte Verschattung",
+    "Shade profile diagram": "Verschattungsverlauf",
+    _HISTORY_NOTE: (
+        "Der Leistungsverlauf zeigt kürzlich erfasste Messwerte und Prognosen. "
+        "Das Ertragsdiagramm verwendet DC und benennt den Prognosestand. "
+        "Für frühere Tage zeigt es die jeweils gespeicherte Nachtprognose."
+    ),
+    _SHADEMAP_MARKDOWN: (
+        "Die gelernte Schattenkarte zeigt pro Modul, wie viel direktes Sonnenlicht ankommt. "
+        "Rufe sie in den **Entwicklerwerkzeugen → Aktionen** mit "
+        "`balcony_solar_forecast.dump_shademap` ab."
+    ),
+}

@@ -63,6 +63,9 @@ class _FakeStore:
     def get_issued(self, iso):
         return self.issued.get(iso)
 
+    def has_changed_config_fingerprint(self):
+        return False
+
     def confirmed_late_issued(self, iso):
         return getattr(self, "late_issued", {}).get(iso)
 
@@ -76,6 +79,9 @@ class _FakeStore:
 
     def get_hourly_actuals(self, iso):
         return self.hourly_actuals.get(iso)
+
+    def has_verified_power(self, iso):
+        return iso in self.hourly_actuals
 
     def has_verified_actuals(self, iso):
         return False

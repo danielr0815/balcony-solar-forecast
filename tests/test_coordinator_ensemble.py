@@ -19,6 +19,7 @@ touches (mirrors tests/test_coordinator_learning.py). Covers:
 
 from __future__ import annotations
 
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 
 import pytest
@@ -41,6 +42,7 @@ from custom_components.balcony_solar_forecast.coordinator import (  # noqa: E402
 from custom_components.balcony_solar_forecast.core.types import (  # noqa: E402
     BiasState,
     DriftState,
+    InverterGroup,
     LearnerConfig,
     PlaneConfig,
     QuantileBands,
@@ -55,6 +57,11 @@ from custom_components.balcony_solar_forecast.fetcher import FetchError  # noqa:
 
 class _FakeConfig:
     time_zone = "UTC"
+
+
+from tests.helpers.coordinator import (  # noqa: E402
+    _make_coordinator as _make_live_coordinator,
+)
 
 
 class _FakeHass:
@@ -114,7 +121,6 @@ def _make_coordinator(
     c._ensemble_fetched_at = None
     c._ensemble_cache = None
     c._ensemble_factors = None
-    c._band_source = BAND_SOURCE_LEARNED
     c._fetcher = fetcher
     return c
 
@@ -159,18 +165,17 @@ def test_off_path_bit_identical_to_learned(monkeypatch):
     # OFF, but with factors present that WOULD have widened had the flag been on.
     off = _make_coordinator(ensemble_enabled=False, quantile_bins={"x": [["", 1.0]]})
     off._ensemble_factors = {_hourkey(_NOW): (0.5, 1.5)}
-    hooks_off = off._build_learner_hooks(weather, _NOW)
+    hooks_off = off._build_learner_hooks(weather, _NOW).hooks
 
     # ON but no factors available => same code path, must match OFF exactly.
     none = _make_coordinator(ensemble_enabled=True, quantile_bins={"x": [["", 1.0]]})
     none._ensemble_factors = None
-    hooks_none = none._build_learner_hooks(weather, _NOW)
+    hooks_none = none._build_learner_hooks(weather, _NOW).hooks
 
     assert hooks_off.band_by_slot == hooks_none.band_by_slot
     # And every slot carries the pure learned band (the ensemble was ignored).
     for start in starts:
         assert hooks_off.band_by_slot[start] == learned
-    assert off._band_source == BAND_SOURCE_LEARNED
 
 
 # ---------------------------------------------------------------------------
@@ -178,7 +183,7 @@ def test_off_path_bit_identical_to_learned(monkeypatch):
 # ---------------------------------------------------------------------------
 
 
-def test_cold_start_ensemble_win_and_15min_mapping():
+async def test_cold_start_ensemble_win_and_15min_mapping():
     c = _make_coordinator(ensemble_enabled=True, quantile_bins={})  # empty ring
     # Four 15-min slots share hour 12:00 (covered); two share hour 13:00 (not).
     covered = [_NOW + timedelta(minutes=15 * i) for i in range(4)]
@@ -189,7 +194,7 @@ def test_cold_start_ensemble_win_and_15min_mapping():
     weather = _weather(covered + uncovered)
     c._ensemble_factors = {_hourkey(_NOW): (0.8, 1.3)}
 
-    hooks = c._build_learner_hooks(weather, _NOW)
+    hooks = c._build_learner_hooks(weather, _NOW).hooks
     band = hooks.band_by_slot
 
     # All four covered slots share the SAME cold-start ensemble band.
@@ -199,11 +204,12 @@ def test_cold_start_ensemble_win_and_15min_mapping():
     for start in uncovered:
         assert start not in band
     # Learned collapsed everywhere today, ensemble supplied the spread.
-    assert c._band_source == BAND_SOURCE_ENSEMBLE
+    data = await _publish_bands(weather, c._ensemble_factors)
+    assert data["band_source"] == BAND_SOURCE_ENSEMBLE
     # Per-day provenance (SCT-4): 4 covered slots -> ensemble, 2 uncovered ->
     # neutral (no band), all on _NOW's local day.
     day = _NOW.date().isoformat()
-    assert c._band_source_by_day[day] == {
+    assert data["band_source_by_day"][day] == {
         "bin": 0, "envelope": 0, "ensemble": 4, "neutral": 2,
     }
 
@@ -213,7 +219,7 @@ def test_cold_start_ensemble_win_and_15min_mapping():
 # ---------------------------------------------------------------------------
 
 
-def test_envelope_widens_only_where_wider(monkeypatch):
+async def test_envelope_widens_only_where_wider(monkeypatch):
     learned = QuantileBands(p10=0.9, p50=1.0, p90=1.1, n=40)
     monkeypatch.setattr(
         coord_mod.quantiles_mod, "bands_for_bin",
@@ -229,17 +235,18 @@ def test_envelope_widens_only_where_wider(monkeypatch):
         _hourkey(narrow): (0.95, 1.05),
     }
 
-    band = c._build_learner_hooks(weather, _NOW).band_by_slot
+    band = c._build_learner_hooks(weather, _NOW).hooks.band_by_slot
 
     assert (band[wide].p10, band[wide].p50, band[wide].p90) == (0.7, 1.0, 1.3)
     assert (band[narrow].p10, band[narrow].p90) == (0.9, 1.1)  # never narrows
     assert (band[absent].p10, band[absent].p90) == (0.9, 1.1)  # learned unchanged
-    assert c._band_source == BAND_SOURCE_ENVELOPE
-    # Per-day provenance (SCT-4): two ensemble-covered slots widened (envelope),
-    # the beyond-horizon slot stayed on the trained-bin spread (bin).
+    data = await _publish_bands(weather, c._ensemble_factors, train=True)
+    assert data["band_source"] == BAND_SOURCE_ENVELOPE
+    # Per-day provenance (SCT-4): one ensemble-covered slot widened (envelope).
+    # The narrower and beyond-horizon slots kept the trained-bin spread (bin).
     day = _NOW.date().isoformat()
-    assert c._band_source_by_day[day] == {
-        "bin": 1, "envelope": 2, "ensemble": 0, "neutral": 0,
+    assert data["band_source_by_day"][day] == {
+        "bin": 2, "envelope": 1, "ensemble": 0, "neutral": 0,
     }
 
 
@@ -335,3 +342,109 @@ def test_ensemble_state_summary_shape():
     assert summary["member_count"] == 12
     assert summary["hours_covered"] == 1
     assert summary["payload_age_seconds"] is not None
+
+
+async def _publish_bands(weather, ensemble, *, train=False, limit_w=1000):
+    coord = _make_live_coordinator()
+    coord._ensemble_enabled = True
+    coord._ensemble_factors = ensemble
+    if train:
+        coord._quantile_state = QuantileState(bins={"x": [["", 1.0]]})
+    coord._site = replace(coord._site, groups=(
+        InverterGroup("one", ("M1", "M2"), limit_w, 0.9),
+    ))
+    weather = WeatherSeries(tuple(replace(slot, dhi=slot.ghi) for slot in weather.slots))
+    generation = await coord._compute(weather, _NOW)
+    result = generation.result
+    coord._generation = generation
+    return coord._build_data(result, result.hourly_wh, _NOW, "fresh", timedelta(), generation=generation)
+
+
+@pytest.mark.parametrize(("learned", "ensemble", "source", "category", "evidence", "limits"), [
+    (QuantileBands(0.9, 1, 1.1, 40), (0.95, 1.05), BAND_SOURCE_LEARNED, "bin", "trained", (0.9, 1.1)),
+    (QuantileBands(0.9, 1, 1.1, 40), (0.95, 1.2), BAND_SOURCE_ENVELOPE, "envelope", "mixed", (0.9, 1.2)),
+    (QuantileBands(1, 1, 1, 40), (1, 1), BAND_SOURCE_LEARNED, "neutral", "trained", None),
+    (QuantileBands(1, 1, 1, 40), (0.8, 1), BAND_SOURCE_ENSEMBLE, "ensemble", "mixed", (0.8, 1)),
+])
+async def test_ensemble_attribution_matches_changed_edges(
+    monkeypatch, learned, ensemble, source, category, evidence, limits,
+):
+    monkeypatch.setattr(coord_mod.quantiles_mod, "bands_for_bin", lambda *a, **k: learned)
+    coord = _make_coordinator(ensemble_enabled=True, quantile_bins={"x": [["", 1.0]]})
+    coord._ensemble_factors = {_hourkey(_NOW): ensemble}
+
+    hooks = coord._build_learner_hooks(_weather([_NOW]), _NOW).hooks
+
+    data = await _publish_bands(_weather([_NOW]), coord._ensemble_factors, train=True)
+    assert data["band_source"] == source
+    counts = data["band_source_by_day"][_NOW.date().isoformat()]
+    assert counts[category] == 1
+    assert sum(counts.values()) == 1
+    if limits is None:
+        assert hooks.band_by_slot is None
+    else:
+        band = hooks.band_by_slot[_NOW]
+        assert (band.p10, band.p90) == limits
+        assert data["band_evidence_by_slot"][_NOW.isoformat()] == evidence
+
+
+@pytest.mark.parametrize(("limit_w", "ghi"), [(1000, 0), (15, 800)])
+async def test_ensemble_does_not_contribute_where_dc_band_is_unchanged(limit_w, ghi):
+    weather = _weather([_NOW], ghi=ghi)
+    control = await _publish_bands(weather, None, limit_w=limit_w)
+    with_ensemble = await _publish_bands(weather, {_hourkey(_NOW): (1.0, 1.3)}, limit_w=limit_w)
+
+    slot = _NOW.isoformat()
+    assert with_ensemble["quantile_curves"]["p90"][slot] == control["wh_period"][slot]
+    assert with_ensemble["band_source"] == BAND_SOURCE_LEARNED
+    assert with_ensemble["band_evidence_by_slot"][slot] == "neutral"
+    assert with_ensemble["band_source_by_day"][_NOW.date().isoformat()] == {
+        "bin": 0, "envelope": 0, "ensemble": 0, "neutral": 1,
+    }
+
+
+@pytest.mark.parametrize("ac_limit", [100, 200])
+async def test_ac_band_sensor_attributes_own_clipped_band(monkeypatch, ac_limit):
+    from custom_components.balcony_solar_forecast import sensor as sensor_mod
+
+    coord = _make_live_coordinator()
+    coord._site = replace(coord._site, planes=(
+        PlaneConfig(name="M1", azimuth_deg=180, tilt_deg=45, wp=150),
+    ), groups=(InverterGroup("one", ("M1",), ac_limit, 0.8),))
+    monkeypatch.setattr(coord_mod.solpos, "sun_position", lambda *args: (180.0, 45.0))
+    monkeypatch.setattr(coord, "_trusted_inverter_eta", lambda: 0.98)
+    monkeypatch.setattr(sensor_mod.dt_util, "now", lambda: _NOW)
+    midnight = _NOW.replace(hour=0)
+    starts = [midnight + timedelta(minutes=15 * i) for i in range(96)]
+    weather = WeatherSeries(tuple(
+        WeatherSlot(start, 550, 750, 50, 25) if start == _NOW else WeatherSlot(start, 0, 0, 0, 25)
+        for start in starts
+    ))
+    coord._ensemble_enabled = True
+    coord._ensemble_factors = {_hourkey(_NOW): (1.0, 1.1)}
+    generation = await coord._compute(weather, _NOW)
+    result = generation.result
+    coord._generation = generation
+    coord.data = coord._build_data(result, result.hourly_wh, _NOW, "fresh", timedelta(), generation=generation)
+    coord.last_update_success = True
+    band = sensor_mod.EnergyBandSensor.__new__(sensor_mod.EnergyBandSensor)
+    band.coordinator = coord
+    band._band = "p90"
+
+    slot = _NOW.isoformat()
+    assert coord.data["quantile_curves"]["p90"][slot] > coord.data["wh_period"][slot]
+    assert coord.data["band_source"] == BAND_SOURCE_ENSEMBLE
+    ac_high = coord.data["wh_period_ac_p90"][slot]
+    ac_point = coord.data["wh_period_ac"][slot]
+    changed = ac_limit == 200
+    if changed:
+        assert ac_high > ac_point
+    else:
+        assert ac_high == ac_point == 25.0
+    assert band.native_value == round(ac_high / 1000, 3)
+    assert band.extra_state_attributes["band_source"] == (
+        BAND_SOURCE_ENSEMBLE if changed else BAND_SOURCE_LEARNED
+    )
+    assert band.extra_state_attributes["band_source_by_day"][_NOW.date().isoformat()] == {
+        "bin": 0, "envelope": 0, "ensemble": int(changed), "neutral": 96 - int(changed),
+    }

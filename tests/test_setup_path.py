@@ -320,6 +320,7 @@ async def test_component_setup_registers_services_and_frontend():
         "/balcony_solar_forecast/frontend/card_data.js",
         "/balcony_solar_forecast/frontend/site_calendar.js",
         "/balcony_solar_forecast/frontend/card_ui.js",
+        "/balcony_solar_forecast/frontend/forecast_summary.js",
     ]
     assert hass.data[f"{DOMAIN}_frontend_static_registered"] is True
 

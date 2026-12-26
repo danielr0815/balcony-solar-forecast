@@ -447,3 +447,66 @@ async def test_counter_error_codes_are_scoped_to_the_day(monkeypatch, trial_site
     await _shadow_trial.check_counters(coord, DAY)
     assert coord._counter_checks == {ISO: "power_error"}
     assert _shadow_trial.daily_summary(coord)["daily"]["M4"]["n"] == 1
+
+
+@pytest.mark.parametrize("age", [1, 3, 4, 9])
+@pytest.mark.parametrize("first_energy", [None, "reference", "candidate", "counter"])
+async def test_shadow_times_have_identical_cutoffs_at_all_counter_ages(
+    monkeypatch, trial_site, age, first_energy,
+):
+    coord, raw, _ = trial_site
+    coord.data = None
+    producing_hour = START.replace(hour=4).isoformat()
+    raw["shadow_trial"]["computed_at"] = START.replace(hour=4, minute=30).isoformat()
+    raw["shadow_trial"]["forecast"]["M4"][producing_hour] = 2.0 if first_energy == "candidate" else 0
+    raw["per_plane"]["M4"]["corrected_wh"][producing_hour] = 2.0 if first_energy == "reference" else 0
+    today = START + timedelta(days=age, hours=1)
+    monkeypatch.setattr(dt_util, "utcnow", lambda: today)
+
+    async def read_actuals(_day):
+        return None
+
+    monkeypatch.setattr(coord, "_read_actuals_safe", read_actuals)
+
+    async def read(_hass, selected, _powers, _wp, _bounds):
+        first = START.replace(hour=4 if first_energy == "counter" else 9)
+        return _dc_counters.CounterRead({
+            m: _dc_counters.CounterDay(90, first - timedelta(minutes=5), first)
+            for m in selected
+        }, {})
+
+    monkeypatch.setattr(_dc_counters, "read", read)
+    await coord._async_nightly_job(today)
+
+    trial = coord._store.get_issued(ISO)["shadow_trial"]
+    if first_energy is None:
+        assert set(trial["counter_evidence"]) == {"M4", "M8"}
+        assert not trial.get("late")
+    else:
+        assert not trial.get("counter_evidence")
+        assert trial.get("late") is True
+
+
+def test_classifier_change_preserves_historical_counter_comparison(monkeypatch, trial_site):
+    from custom_components.balcony_solar_forecast import coordinator
+    from custom_components.balcony_solar_forecast.core.config_fingerprint import (
+        site_fingerprint,
+    )
+    from custom_components.balcony_solar_forecast.core.provenance import (
+        dc_bindings_digest,
+        digest,
+    )
+
+    coord, raw, bindings = trial_site
+    raw["shadow_trial"]["identity"] = digest((
+        "m48-beam5-v1", "UTC", site_fingerprint(coord._site, classifier_version=2),
+        dc_bindings_digest(coord.entry.entry_id, coord._site),
+    ))
+    raw["shadow_trial"]["counter_evidence"] = {
+        "M4": {"source": bindings["M4"].source, "production_error_wh": 5, "candidate_error_wh": -10},
+    }
+    monkeypatch.setattr(coordinator, "CLASSIFIER_VERSION", 3)
+    assert _shadow_trial.daily_summary(coord)["daily"]["M4"]["n"] == 1
+
+    coord._site = replace(coord._site, albedo=0.3)
+    assert _shadow_trial.daily_summary(coord)["daily"]["M4"]["n"] == 0

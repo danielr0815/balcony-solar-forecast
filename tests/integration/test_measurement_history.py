@@ -1,5 +1,7 @@
 """The bundled history card can read its configured data through HA's actual WS API."""
+import json
 from datetime import UTC, datetime, timedelta
+from pathlib import Path
 
 from aiohttp import ClientSession
 from homeassistant.auth.const import GROUP_ID_READ_ONLY
@@ -49,6 +51,8 @@ async def test_read_only_card_history_uses_recorder_units_and_timestamps(recorde
                             'start_time': start.isoformat(), 'end_time': (start + timedelta(hours=1)).isoformat()})
         history = await ws.receive_json()
         assert history['success']
+        contract = Path(__file__).parents[1] / "fixtures" / "measurement_history.json"
+        assert history["result"] == json.loads(contract.read_text(encoding="utf-8"))
         assert history['result']['sources'] == bindings['result']['sources']
         assert history['result']['statistics']['sensor.module_dc'] == [
             {'start': int(start.timestamp() * 1000), 'mean': 125.0},

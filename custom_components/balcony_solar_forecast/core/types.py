@@ -18,6 +18,7 @@ Conventions (all internal):
 from __future__ import annotations
 
 import logging
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime
 from enum import StrEnum
@@ -71,6 +72,7 @@ from ..const import (
     INVERTER_EFFICIENCY_MAX,
     INVERTER_EFFICIENCY_MIN,
     RLS_INIT_COVARIANCE,
+    SHADEMAP_OPAQUE_MIN_EVIDENCE_DAYS,
     SHADEMAP_TAU_MAX,
     SHADEMAP_TAU_MIN,
     SITE_ALBEDO_MAX,
@@ -613,8 +615,8 @@ class ForecastResult:
     slot_starts: tuple[datetime, ...]
     total_watts: tuple[float, ...]
     plane_results: tuple[PlaneResult, ...]
-    hourly_wh: dict[str, float]  # {iso_utc_hour: Wh} site total
-    daily_kwh: dict[str, float] = field(default_factory=dict)  # {iso_date: kWh}
+    hourly_wh: Mapping[str, float]  # {iso_utc_hour: Wh} site total
+    daily_kwh: Mapping[str, float] = field(default_factory=dict)  # {iso_date: kWh}
     # --- AC-side served curve (Phase 1, SPEC AC-side forecast) ---
     # Corrected unclamped plane DC run through each group's eta_inv + AC clamp
     # (electrical.clamp_groups_ac). Additive: default empty so a DC-only build
@@ -622,8 +624,8 @@ class ForecastResult:
     # DC ``total_watts`` / ``hourly_wh`` / ``daily_kwh`` above stay the learner
     # truth; these are the physical AC the inverters put out.
     ac_watts: tuple[float, ...] = ()  # per-slot site AC total, aligned to slot_starts
-    ac_hourly_wh: dict[str, float] = field(default_factory=dict)  # {iso_utc_hour: Wh}
-    ac_daily_kwh: dict[str, float] = field(default_factory=dict)  # {iso_date: kWh}
+    ac_hourly_wh: Mapping[str, float] = field(default_factory=dict)  # {iso_utc_hour: Wh}
+    ac_daily_kwh: Mapping[str, float] = field(default_factory=dict)  # {iso_date: kWh}
     # --- Dual-curve attribution (v0.2.0 + v0.3.0, SPEC §9/§16.2) ---
     # ``total_watts`` / ``hourly_wh`` / ``daily_kwh`` above are the CORRECTED
     # (served) curve. The additive fields below carry the pure-physics RAW
@@ -632,8 +634,8 @@ class ForecastResult:
     # served curve against physics. All default empty so a v0.1 engine build
     # (raw == corrected, learners off) round-trips unchanged.
     raw_total_watts: tuple[float, ...] = ()          # pure-physics site total
-    raw_hourly_wh: dict[str, float] = field(default_factory=dict)  # {iso_hour: Wh}
-    raw_daily_kwh: dict[str, float] = field(default_factory=dict)  # {iso_date: kWh}
+    raw_hourly_wh: Mapping[str, float] = field(default_factory=dict)  # {iso_hour: Wh}
+    raw_daily_kwh: Mapping[str, float] = field(default_factory=dict)  # {iso_date: kWh}
     # PRE-re-clamp corrected site total per slot: ``sum(cor_clamped * factor)``
     # BEFORE the second AC clamp, aligned to ``slot_starts``. The served
     # ``total_watts`` is this same series AFTER the second clamp, so a slot where
@@ -671,9 +673,9 @@ class ForecastResult:
     p90_watts: tuple[float, ...] = ()
     # Hourly Wh roll-ups of the three band curves (keyed by ISO-8601 UTC hour),
     # mirroring ``hourly_wh`` for the corrected curve. Empty when no bands.
-    p10_hourly_wh: dict[str, float] = field(default_factory=dict)
-    p50_hourly_wh: dict[str, float] = field(default_factory=dict)
-    p90_hourly_wh: dict[str, float] = field(default_factory=dict)
+    p10_hourly_wh: Mapping[str, float] = field(default_factory=dict)
+    p50_hourly_wh: Mapping[str, float] = field(default_factory=dict)
+    p90_hourly_wh: Mapping[str, float] = field(default_factory=dict)
     # --- AC-side day-ahead + band analogues (Phase 2, SPEC AC-side forecast) ---
     # PRE-AC-clamp AC total per slot: Sum_planes eta(group) * (cor_unclamped * factor)
     # BEFORE the inverter AC clamp bites, aligned to ``slot_starts`` — the AC
@@ -706,8 +708,8 @@ class ForecastResult:
     # (+ any ungrouped-plane AC). Filled only when the DC bands are present
     # (band_by_slot active); empty otherwise. The central point forecast is not
     # necessarily the empirical median and may lie outside the P10/P90 interval.
-    ac_p10_hourly_wh: dict[str, float] = field(default_factory=dict)
-    ac_p90_hourly_wh: dict[str, float] = field(default_factory=dict)
+    ac_p10_hourly_wh: Mapping[str, float] = field(default_factory=dict)
+    ac_p90_hourly_wh: Mapping[str, float] = field(default_factory=dict)
     # The corrected curves with only shademap and day-ahead bias. Apply group
     # limits before summing, since a site-wide ceiling cannot reverse clipping.
     dayahead_watts: tuple[float, ...] = ()
@@ -1016,18 +1018,40 @@ class ShademapBin:
 
     tau: float
     n: int = 0
+    opaque_evidence: tuple[str, ...] = ()
 
     @classmethod
     def from_dict(cls, d: dict) -> ShademapBin:
         if not isinstance(d, dict):
             return cls(tau=SHADEMAP_TAU_MAX, n=0)
+        n = _safe_int(d.get("n", 0), 0, minimum=0)
         return cls(
             tau=_clamp(d.get("tau", SHADEMAP_TAU_MAX), SHADEMAP_TAU_MIN, SHADEMAP_TAU_MAX),
-            n=_safe_int(d.get("n", 0), 0, minimum=0),
+            n=n,
+            opaque_evidence=cls.valid_opaque_evidence(d.get("opaque_evidence"), n),
         )
 
+    @staticmethod
+    def valid_opaque_evidence(raw: object, n: int) -> tuple[str, ...]:
+        """Accept only a bounded set of canonical, distinct ISO calendar days."""
+        if not isinstance(raw, list) or not 1 <= len(raw) <= min(n, SHADEMAP_OPAQUE_MIN_EVIDENCE_DAYS):
+            return ()
+        if not all(isinstance(day, str) for day in raw):
+            return ()
+        if len(set(raw)) != len(raw):
+            return ()
+        try:
+            if all(date.fromisoformat(day).isoformat() == day for day in raw):
+                return tuple(sorted(raw))
+        except ValueError:
+            pass
+        return ()
+
     def to_dict(self) -> dict:
-        return {"tau": self.tau, "n": self.n}
+        saved: dict = {"tau": self.tau, "n": self.n}
+        if self.opaque_evidence:
+            saved["opaque_evidence"] = list(self.opaque_evidence)
+        return saved
 
 
 @dataclass(frozen=True, slots=True)
@@ -1281,6 +1305,7 @@ class LearnerSnapshot:
     # Nightly evidence: no target on or after this local date had been
     # consumed when this pre-training snapshot was taken.
     training_before_day: str | None = None
+    bootstrap_provenance: dict | None = None
 
     @classmethod
     def from_dict(cls, d: dict) -> LearnerSnapshot:
@@ -1291,6 +1316,9 @@ class LearnerSnapshot:
             bias=BiasState.from_dict(d.get("bias", {})),
             shademap=ShademapState.from_dict(d.get("shademap", {})),
             quantile=QuantileState.from_dict(d.get("quantile", {})),
+            bootstrap_provenance=(
+                d["bootstrap_provenance"] if isinstance(d.get("bootstrap_provenance"), dict) else None
+            ),
             training_before_day=(
                 d["training_before_day"] if isinstance(d.get("training_before_day"), str) else None
             ),
@@ -1311,6 +1339,8 @@ class LearnerSnapshot:
             out["quantile"] = self.quantile.to_dict()
         if self.training_before_day is not None:
             out["training_before_day"] = self.training_before_day
+        if self.bootstrap_provenance is not None:
+            out["bootstrap_provenance"] = self.bootstrap_provenance
         return out
 
 

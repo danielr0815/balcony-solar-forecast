@@ -14,12 +14,12 @@ from custom_components.balcony_solar_forecast.core.types import (
 )
 from custom_components.balcony_solar_forecast.store import (
     ForecastStore,
-    _empty_state,
     _validate_v3,
 )
 from tests.helpers.coordinator import _make_coordinator
+from tests.helpers.recorder import _patch_day_statistics
+from tests.helpers.store import FakeStore
 from tests.helpers.weather import _coord, _FakeFetcher, _om_payload
-from tests.test_review_nightly_evidence import _patch_day_statistics
 
 
 def _recorded_coordinator(monkeypatch, tz, *, latitude, longitude):
@@ -28,9 +28,7 @@ def _recorded_coordinator(monkeypatch, tz, *, latitude, longitude):
     c._site = replace(c._site, latitude=latitude, longitude=longitude)
     c.hass.config.time_zone = tz.key
     c.data = None
-    store = ForecastStore.__new__(ForecastStore)
-    store._data = _empty_state()
-    monkeypatch.setattr(store, "_schedule_save", lambda: None)
+    store = ForecastStore(None, "e1", store=FakeStore())
     c._store = store
     day = date(2026, 6, 21)
     monkeypatch.setattr(c, "_catchup_days", lambda _: [day])
@@ -231,9 +229,8 @@ async def test_nightly_publishes_persists_and_revises_the_latest_checked_day(mon
     assert c.last_update_success is False
 
     # A restart revalidates the complete outer v3 payload.
-    restored_store = ForecastStore.__new__(ForecastStore)
-    restored_store._data = _validate_v3(c._store._data)
-    monkeypatch.setattr(restored_store, "_schedule_save", lambda: None)
+    restored_store = ForecastStore(None, "e1", store=FakeStore(_validate_v3(c._store._data)))
+    await restored_store.async_load()
     c._store = restored_store
     c._scoreboard_state = restored_store.get_scoreboard_state()
     assert c._scoreboard_summary().get("last_checked_day") == excluded
@@ -356,3 +353,26 @@ async def test_identical_nightly_verdict_retries_a_failed_store_write(monkeypatc
     await c._async_nightly_job(now)
     assert len(writes) == 2
     assert c._store.get_scoreboard_state() == c._scoreboard_state
+
+
+async def test_case_only_legacy_bindings_allow_verified_recorder_label_refresh(monkeypatch):
+    c, day, start = _recorded_coordinator(monkeypatch, ZoneInfo("UTC"), latitude=62, longitude=0)
+    iso = day.isoformat()
+    noon = start.replace(hour=12).isoformat()
+    bindings = {"M1": "Sensor.M1", "M2": "Sensor.M2"}
+    assert c._store.record_verified_actuals(
+        iso, {"M1": 100, "M2": 100}, {"M1": {noon: 100}, "M2": {noon: 100}},
+        bindings=bindings,
+    )
+    monkeypatch.setattr(c, "_scoreboard_enabled", False)
+    fresh = {hour.isoformat(): wh for hour, wh in ((start.replace(hour=12), 100), (start.replace(hour=13), 110))}
+
+    async def read(_):
+        c._last_actuals_local_edges_complete = True
+        return {"M1": 210, "M2": 210}, {"M1": fresh, "M2": fresh}
+
+    monkeypatch.setattr(c, "_read_actuals_safe", read)
+    await c._async_nightly_job(start + timedelta(days=1, hours=2))
+    assert c._store.get_hourly_actuals(iso) == {"M1": fresh, "M2": fresh}
+    assert c._store.actuals_bindings(iso) == bindings
+    assert c._store.has_verified_local_day_edges(iso)

@@ -5,10 +5,6 @@ Balkonkraftwerke mit mehreren Modulausrichtungen, starker
 Standortverschattung (Gelände, Bäume, Gebäude) und Mikrowechselrichtern
 mit Port-genauen Messwerten.
 
-**Version: v0.28.0** — selbstlernende PV-Prognose im Betrieb: Physik-Motor mit
-lokaler Transposition und elevationsabhängigen Horizont-τ-Profilen, Lernschichten
-(Shademap, Intraday-Skalar, Day-ahead-Bias, η-Kalibrierung), Drift-Überwachung,
-P10/P50/P90-Quantilbändern, optionalem Ensemble-Band und einem Skill-Scoreboard.
 Versionshistorie in [CHANGELOG.md](CHANGELOG.md), vollständige
 Spezifikation in [docs/SPEC.md](docs/SPEC.md).
 
@@ -33,10 +29,28 @@ Den Ordner `custom_components/balcony_solar_forecast` aus diesem Repository in
 das `custom_components/`-Verzeichnis der Home-Assistant-Konfiguration kopieren,
 Home Assistant neu starten und die Integration wie oben hinzufügen.
 
+## Schnellstart mit einem Modul
+
+1. Wähle die geführte Einrichtung und kontrolliere den Standort. Trage zum
+   Beispiel für ein senkrechtes Südmodul 400 Wp, 180° Azimut und 90° Neigung
+   ein. Verwende die tatsächlichen Werte von Modul und Wechselrichter.
+2. Ohne Messung erhältst du nach dem ersten Wetterabruf eine Prognose.
+   Für den Vergleich wählst du je Modul eine eigene DC-Leistung in W oder kW.
+   Erste Stundenwerte erscheinen erst nach einer abgeschlossenen Recorder-Stunde.
+3. Bei einem AC-Leistungssensor mit **−350 W für 350 W Erzeugung** aktiviere
+   die Vorzeichenumkehr im Assistenten (`ac_actual_invert`). Bei **+350 W** bleibt es aus.
+   Ein Energiezähler in kWh ist eine eigene Quelle.
+4. Prüfe Module und Wechselrichter in der Übersicht. Korrigiere einzelne
+   Angaben direkt dort. Für den Nachtvergleich brauchst du die erste
+   archivierte Ausgabe. Die Prognosebänder lernen über mehrere geeignete Tage.
+
+Das [Dashboard](docs/DASHBOARD.md) führt von **Heute** über **Verlauf** und
+**Module** zur **Diagnose**. Wähle ein leeres Ziel für die Installation.
+
 ## Konfiguration
 
-Die Einrichtung läuft vollständig über den **Config-Flow** (UI, kein YAML). Beim
-Hinzufügen der Integration werden abgefragt:
+Für einfache Anlagen reicht der Assistent. Der erweiterte Editor in der
+Oberfläche bietet Zugriff auf die gesamte Konfiguration.
 
 - **Name** der Instanz,
 - **Koordinaten** (Breite/Länge des Standorts),

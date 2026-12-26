@@ -663,18 +663,18 @@ async def test_measured_total_state_change_event_recomputes(monkeypatch):
 
 
 async def test_measured_total_added_only_when_sources_configured():
-    # Planes carry actual_entity ids (deduped, order preserved) -> the sensor is
+    # Planes carry unambiguous canonical actual_entity IDs -> the sensor is
     # added, wired to those source ids.
     coord = _MeasuredCoordinator(
-        ["sensor.a", "sensor.b", "sensor.a", None]
+        ["sensor.a", "Sensor.B", "Sensor.A", None]
     )
     added: list = []
     await sensor_mod.async_setup_entry(_MeasuredHass(coord), coord.entry, added.extend)
     measured = [e for e in added if isinstance(e, MeasuredDcTotalSensor)]
     assert len(measured) == 1
-    assert measured[0]._source_ids == ["sensor.a", "sensor.b"]
+    assert measured[0]._source_ids == ["sensor.b"]
     # The server resolves the corresponding labels from the same config.
-    assert [name for _, name, _ in sensor_mod._measured_sources(coord)] == ["M1", "M2"]
+    assert [name for _, name, _ in sensor_mod._measured_sources(coord)] == ["M2"]
 
 
 async def test_measured_total_omitted_when_no_sources():
@@ -972,3 +972,19 @@ async def test_energy_hook_no_forecast_returns_none():
         data = {DOMAIN: {"eid": coord}}
 
     assert await async_get_solar_forecast(_Hass(), "eid") is None
+
+
+def test_source_status_omits_retained_readiness_when_update_fails():
+    readiness = {
+        "enabled": True,
+        "dated_days": 7,
+        "weather_status": "fresh",
+        "by_day": {"2026-07-05": {"positive_slots": 12, "trained_slots": 6}},
+    }
+    coord = _FakeCoordinator({"status": "fresh", "quantile_readiness": readiness})
+    sensor = _bare(SourceStatusSensor, coord)
+    assert sensor.extra_state_attributes == {"quantile_readiness": readiness}
+
+    coord.last_update_success = False
+    assert sensor.native_value == "unavailable"
+    assert sensor.extra_state_attributes == {}

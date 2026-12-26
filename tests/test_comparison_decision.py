@@ -29,3 +29,17 @@ def test_consistent_regression_and_small_effect_are_distinguished():
     assert decide({str(i): [(100, 99)] for i in range(30)})['status'] == 'inconclusive'
     with pytest.raises(ValueError):
         decide({}, minimum_days=29)
+
+
+def test_practical_gain_cannot_be_lowered_below_five_percent():
+    days = {str(i): [(100, 96)] for i in range(30)}
+    with pytest.raises(ValueError):
+        decide(days, minimum_relative_gain=.04)
+
+
+def test_positive_point_gain_needs_a_positive_interval_lower_bound():
+    days = {str(i): [(100, 60 if i < 20 else 160)] for i in range(30)}
+    result = decide(days)
+    assert result['relative_mae_gain'] > .05
+    assert result['gain_ci95_wh'][0] < 0
+    assert result['status'] == 'inconclusive'

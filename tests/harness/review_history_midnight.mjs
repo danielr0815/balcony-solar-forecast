@@ -20,7 +20,7 @@ card._hass = {
   states: { "sensor.total": { attributes: { sources: ["sensor.module"] } } },
   callWS: async (msg) => {
     if (msg.type === "balcony_solar_forecast/measurement_history") {
-      return { sources: ["sensor.module"], statistics: {} };
+      return { site_comparable: true, sources: ["sensor.module"], statistics: {} };
     }
     assert.equal(msg.type, "call_service");
     queried.push(msg.service_data.date);
@@ -36,6 +36,6 @@ card._navigate(1); // The 18th is now yesterday and still a historical view.
 await new Promise((resolve) => setImmediate(resolve));
 assert.deepEqual(queried, ["2026-11-17", "2026-11-18"]);
 assert.equal(card._dayForecast[11], 123);
-assert.equal(card._provenanceCaption(card._t()).textContent, "Forecast (legacy archive)");
+assert.equal(card._provenanceCaption(card._t()).textContent, "DC forecast (legacy archive)");
 card._navigate(1);
 assert.equal(card._isLive(), true);

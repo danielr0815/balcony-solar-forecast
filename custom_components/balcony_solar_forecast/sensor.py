@@ -66,13 +66,16 @@ from ._forecast_presenter import (
     _hourly_from_slots,  # noqa: F401 -- historical import surface
     _iter_curve,  # noqa: F401 -- historical import surface
 )
+from ._meter_bindings import conflicting_meters, meter_id, usable_ac_binding
 from .const import (
     ATTR_SP_AXIS_AZ_MAX,
     ATTR_SP_AXIS_AZ_MIN,
     ATTR_SP_AZIMUTH,
     ATTR_SP_HORIZON_AZIMUTH,
     ATTR_SP_SAMPLE_N,
+    ATTR_SP_SAMPLE_N_INDIVIDUAL,
     ATTR_SP_SHADE_HORIZON,
+    ATTR_SP_SHADE_HORIZON_INDIVIDUAL,
     ATTR_SP_STATIC_HORIZON,
     ATTR_SP_SUN_ELEVATION,
     ATTR_SP_TIME,
@@ -88,8 +91,8 @@ from .const import (
     ATTR_WH_PERIOD_P90,
     CHANNEL_INSTANT_PLAUSIBILITY_MAX_WP_FRAC,
     CHANNEL_PLAUSIBILITY_MAX_WP_FRAC,
-    DATA_KEY_BAND_SOURCE,
-    DATA_KEY_BAND_SOURCE_BY_DAY,
+    DATA_KEY_BAND_SOURCE_AC,
+    DATA_KEY_BAND_SOURCE_BY_DAY_AC,
     DATA_KEY_BIAS_CELLS,
     DATA_KEY_CURVE_AUDIT,
     DATA_KEY_DRIFT_MAE,
@@ -137,7 +140,7 @@ from .const import (
     STATUS_PHYSICS_FALLBACK,
     STATUS_UNAVAILABLE,
 )
-from .core.measurement_quality import power_watts
+from .core.measurement_quality import power_source_problem, power_watts
 
 # Diagnostic sensor keys (owned here; not part of the consumer contract).
 SENSOR_LAST_FETCH_AGE = "last_fetch_age_min"
@@ -535,10 +538,13 @@ class MeasuredDcTotalSensor(BalconyForecastEntity, SensorEntity):
         source_wps: list[float] | None = None,
     ) -> None:
         super().__init__(coordinator, SENSOR_MEASURED_DC_TOTAL)
-        self._source_ids = list(source_ids)
-        self._source_wps = (
-            list(source_wps) if source_wps is not None else [math.inf] * len(source_ids)
-        )
+        limits = source_wps if source_wps is not None else [math.inf] * len(source_ids)
+        unique_sources: dict[str, float] = {}
+        for source, wp in zip(source_ids, limits, strict=True):
+            if entity := meter_id(source):
+                unique_sources.setdefault(entity, wp)
+        self._source_ids = list(unique_sources)
+        self._source_wps = list(unique_sources.values())
         self._value: float | None = None
         self._reporting = 0
         self._rejected_sources: list[str] = []
@@ -765,7 +771,7 @@ class SourceStatusSensor(_DiagnosticSensor):
 
     @property
     def extra_state_attributes(self) -> dict[str, Any]:
-        data = self.coordinator.data or {}
+        data = current_forecast(self.coordinator)
         readiness = data.get("quantile_readiness")
         return {"quantile_readiness": readiness} if isinstance(readiness, dict) else {}
 
@@ -1171,11 +1177,13 @@ class EnergyBandSensor(BalconyForecastEntity, SensorEntity):
         """
         if self.native_value is None:
             return None
-        data = self.coordinator.data or {}
+        data = current_forecast(self.coordinator)
+        if not data:
+            return None
         attrs: dict[str, Any] = {
-            "band_source": data.get(DATA_KEY_BAND_SOURCE, "learned")
+            "band_source": data.get(DATA_KEY_BAND_SOURCE_AC, "learned")
         }
-        by_day = data.get(DATA_KEY_BAND_SOURCE_BY_DAY)
+        by_day = data.get(DATA_KEY_BAND_SOURCE_BY_DAY_AC)
         if isinstance(by_day, dict) and by_day:
             attrs["band_source_by_day"] = by_day
         readiness = data.get("quantile_readiness")
@@ -1222,9 +1230,11 @@ class ShadeProfileSensor(BalconyForecastEntity, SensorEntity):
             ATTR_SP_TRANSMITTANCE,
             ATTR_SP_TRANSMITTANCE_INDIVIDUAL,
             ATTR_SP_SAMPLE_N,
+            ATTR_SP_SAMPLE_N_INDIVIDUAL,
             ATTR_SP_HORIZON_AZIMUTH,
             ATTR_SP_STATIC_HORIZON,
             ATTR_SP_SHADE_HORIZON,
+            ATTR_SP_SHADE_HORIZON_INDIVIDUAL,
             ATTR_SP_AXIS_AZ_MIN,
             ATTR_SP_AXIS_AZ_MAX,
         }
@@ -1298,7 +1308,10 @@ def _numeric_state(state: Any) -> float | None:
     raw = getattr(state, "state", None)
     if raw is None or raw in (STATE_UNKNOWN, STATE_UNAVAILABLE):
         return None
-    return power_watts(raw, getattr(state, "attributes", {}).get("unit_of_measurement", "W"), signed=True)
+    attrs = getattr(state, "attributes", {})
+    if power_source_problem(attrs):
+        return None
+    return power_watts(raw, attrs.get("unit_of_measurement", "W"), signed=True)
 
 
 def _measurement_source_attributes(
@@ -1318,8 +1331,7 @@ def _measured_sources(coordinator: Any) -> list[tuple[str, str, float]]:
 
     Each plane's ``actual_entity`` (the HA sensor of that module's measured DC
     power) paired with the plane's NAME (M1…M8); planes without an
-    ``actual_entity`` are skipped and duplicate ids dropped while plane order is
-    preserved — a source shared by several planes keeps the FIRST plane's name.
+    ``actual_entity`` and ambiguous bindings are skipped while preserving plane order.
     Empty when no plane has an ``actual_entity`` — the platform then omits the
     summing sensor entirely (nothing to sum).
     """
@@ -1327,11 +1339,10 @@ def _measured_sources(coordinator: Any) -> list[tuple[str, str, float]]:
     if site is None:
         return []
     out: list[tuple[str, str, float]] = []
-    seen: set[str] = set()
+    conflicts = conflicting_meters(site)
     for plane in getattr(site, "planes", ()):
-        entity_id = getattr(plane, "actual_entity", None)
-        if isinstance(entity_id, str) and entity_id and entity_id not in seen:
-            seen.add(entity_id)
+        entity_id = meter_id(getattr(plane, "actual_entity", None))
+        if entity_id is not None and entity_id not in conflicts:
             name = getattr(plane, "label", None) or getattr(plane, "name", None)
             wp = getattr(plane, "wp", None)
             if not isinstance(wp, (int, float)) or not math.isfinite(wp) or wp <= 0:
@@ -1355,5 +1366,4 @@ def _measured_ac_source(coordinator: Any) -> str | None:
     site = getattr(coordinator, "_site", None)
     if site is None:
         return None
-    entity_id = getattr(site, "ac_actual_entity", None)
-    return entity_id if isinstance(entity_id, str) and entity_id else None
+    return usable_ac_binding(site)

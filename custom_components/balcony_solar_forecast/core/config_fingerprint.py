@@ -1,8 +1,18 @@
 """Shared semantic configuration identity for learning and change previews."""
 from __future__ import annotations
 
+from dataclasses import replace
+
 from ..const import CLASSIFIER_VERSION
-from .types import HorizonRow, PlaneConfig, SiteConfig
+from .types import DriftState, HorizonRow, PlaneConfig, SiteConfig
+
+
+def reset_drift_evidence(state: DriftState) -> DriftState:
+    """Old scores cannot judge a new model. Keep operator and disable flags."""
+    return replace(
+        state, daily_mae={}, slow_loss_streak=0, day_ahead_loss_streak=0,
+        fast_loss_streak=0, loss_evidence={}, collapse_frozen_date=None, version=2,
+    )
 
 
 def site_fingerprint(site: SiteConfig, *, classifier_version: int = CLASSIFIER_VERSION) -> str:

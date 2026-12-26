@@ -164,10 +164,12 @@ def test_validate_rejects_all_null_radiation_window(good_payload):
     window must be rejected (retryable), not accepted as a zero-PV day."""
     n = len(good_payload["minutely_15"]["time"])
     good_payload["minutely_15"]["shortwave_radiation"] = [None] * n
+    validate_payload(good_payload)
+    from balcony_solar_forecast.fetcher import require_forecast
+    weather = parse_weather(good_payload)
     with pytest.raises(FetchError) as e:
-        validate_payload(good_payload)
+        require_forecast(weather, weather.slots[0].start)
     assert e.value.retryable
-    assert "null" in str(e.value)
 
 
 def test_validate_accepts_null_tail_beyond_near_term():

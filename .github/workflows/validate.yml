@@ -190,6 +190,14 @@ jobs:
           --cov --cov-fail-under=95 --cov-report=term-missing:skip-covered
           --cov-report=xml
 
+      - name: Exercise both cards in isolated Chromium
+        env:
+          PLAYWRIGHT_BROWSERS_PATH: ${{ github.workspace }}/.ha-dev/playwright-browsers
+        run: |
+          npm install --prefix .ha-dev/playwright-runtime --ignore-scripts --no-save playwright@1.64.0-alpha-1789764292000
+          node .ha-dev/playwright-runtime/node_modules/playwright/cli.js install chromium
+          node scripts/validation/browser_cards.mjs "$RUNNER_TEMP/bsf-browser"
+
       - name: Upload coverage report
         uses: "actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a" # v7
         with:

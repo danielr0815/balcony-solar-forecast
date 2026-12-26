@@ -13,8 +13,8 @@ from custom_components.balcony_solar_forecast.core.types import (
     PlaneHourlyModeled,
 )
 from custom_components.balcony_solar_forecast.store import validate_state
+from tests.helpers.recorder import _patch_day_statistics
 from tests.helpers.weather import FETCH_INTERVAL, _FakeFetcher, _om_payload
-from tests.test_review_nightly_evidence import _patch_day_statistics
 from tests.test_review_score_evidence import _polar_day, _recorded_coordinator, _row
 
 
@@ -121,7 +121,6 @@ async def test_diffuse_twilight_first_score_uses_legacy_coverage_and_time_proof(
     c, day, start = _recorded_coordinator(monkeypatch, ZoneInfo("Asia/Kolkata"), latitude=60, longitude=82.5)
     iso = day.isoformat()
     c._fetch_interval = FETCH_INTERVAL
-    c._store._last_payload_save_at = None
     payload = _om_payload(n_quarters=100, start_iso=(start - timedelta(minutes=15)).isoformat())
     weather = payload["minutely_15"]
     following = start + timedelta(minutes=15)
@@ -168,3 +167,62 @@ async def test_diffuse_twilight_first_score_uses_legacy_coverage_and_time_proof(
         assert score.engine_kwh == pytest.approx(5.231, abs=.001)
         assert score.measured_kwh == pytest.approx(5.732)
     assert c._store.confirmed_late_issued(iso) is None
+
+
+async def test_pre_unit_check_labels_need_a_complete_reread_before_new_use(monkeypatch):
+    from homeassistant.components.recorder import statistics
+
+    c, day, start, snapshot, rows, early = _issued_after_midnight(monkeypatch)
+    now = start + timedelta(days=1, hours=2)
+    iso = day.isoformat()
+    _patch_day_statistics(monkeypatch, lambda *_: {"sensor.m1": rows, "sensor.m2": early})
+    daily, hourly = await c._async_read_actuals(day)
+    c._store.record_verified_actuals(
+        iso, daily, hourly, local_day_edges_complete=True,
+        bindings={"M1": "sensor.m1", "M2": "sensor.m2"},
+        first_edge_production=start.isoformat(),
+    )
+    c._store._data["verified_actuals_context"][iso].pop("power_verified", None)
+    c._store._data = validate_state(c._store._data)
+    monkeypatch.setattr(statistics, "get_metadata", lambda *a, **k: {})
+    await c._async_nightly_job(now)
+    assert c._store.get_actuals(iso) == daily
+    assert not c._store.confirmed_late_issued(iso)
+    assert not c._store.is_day_trained(iso)
+    assert iso not in c._store.get_scoreboard_state().days
+    assert iso not in c._store.get_drift_state().daily_mae
+
+    # A shorter retry cannot certify the retained, more complete labels.
+    _patch_day_statistics(monkeypatch, lambda *_: {"sensor.m1": rows[:-1], "sensor.m2": rows[:-1]})
+    await c._async_nightly_job(now)
+    assert not c._store.has_verified_power(iso)
+    assert c._store.get_hourly_actuals(iso) == hourly
+    _patch_day_statistics(monkeypatch, lambda *_: {"sensor.m1": rows, "sensor.m2": rows})
+    await c._async_nightly_job(now)
+    c._store._data = validate_state(c._store._data)
+    assert c._store.has_verified_power(iso)
+    assert c._store.first_actuals_edge_production(iso) is None
+    assert c._store.get_scoreboard_state().days[iso].measured_kwh == .2
+
+
+async def test_same_values_but_first_dimension_check_upgrades_the_evidence_once(monkeypatch):
+    c, day, start, _, rows, _ = _issued_after_midnight(monkeypatch)
+    iso = day.isoformat()
+    _patch_day_statistics(monkeypatch, lambda *_: {"sensor.m1": rows, "sensor.m2": rows})
+    daily, hourly = await c._async_read_actuals(day)
+    args = {"bindings": {"M1": "sensor.m1", "M2": "sensor.m2"}, "local_day_edges_complete": True}
+    assert c._store.record_verified_actuals(iso, daily, hourly, **args)
+    c._store._data["verified_actuals_context"][iso]["power_verified"] = "true"
+    c._store._data = validate_state(c._store._data)
+    assert c._store.record_verified_actuals(iso, daily, hourly, **args)
+    assert not c._store.record_verified_actuals(iso, daily, hourly, **args)
+
+
+def test_legacy_hour_without_slot_evidence_cannot_prove_late_issue(monkeypatch):
+    c, day, start, snapshot, _, _ = _issued_after_midnight(monkeypatch)
+    iso = day.isoformat()
+    assert not c._issued_after_cutoff(snapshot, day)
+    c._store.record_actuals(iso, {"M1": 2})
+    c._store.record_hourly_actuals(iso, {"M1": {start.isoformat(): 2}})
+    assert not c._store.has_verified_actuals(iso)
+    assert not c._issued_after_cutoff(snapshot, day)

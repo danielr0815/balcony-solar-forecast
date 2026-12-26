@@ -142,11 +142,12 @@ async def test_get_json_returns_payload_with_timeout(aiohttp_mod):
     assert timeout.total == omb._HTTP_TIMEOUT_SECONDS
 
 
-async def test_get_json_http_error_raises_with_body_snippet(aiohttp_mod):
+async def test_get_json_http_error_omits_body_and_url(aiohttp_mod):
     session = _FakeSession([_FakeResponse(None, status=500, text="upstream broke")])
     with pytest.raises(RuntimeError, match="HTTP 500") as excinfo:
         await omb._get_json(session, "https://example.test", {})
-    assert "upstream broke" in str(excinfo.value)
+    assert "upstream broke" not in str(excinfo.value)
+    assert "example.test" not in str(excinfo.value)
 
 
 async def test_fetch_range_previous_runs_success_is_as_issued(aiohttp_mod):
@@ -283,3 +284,30 @@ async def test_partial_or_mixed_context_is_reported_at_reconstruction(aiohttp_mo
     assert not issued and len(session.calls) == 2
     assert [rec.visibility_m for rec in records] == [100, 200]
     assert weather_provenance(records)["weather_source"] == "day1_radiation_unverified_context"
+
+
+@pytest.mark.parametrize("mode", ["HTTP", "content", "transport", "stamp"])
+async def test_backfill_errors_never_reveal_coordinates_or_provider_content(aiohttp_mod, mode, caplog):
+    import traceback
+
+    secret = "https://example.test?latitude=47.1234&longitude=9.8765"
+
+    class BadContent(_FakeResponse):
+        async def json(self):
+            raise ValueError(f"{secret} and secret-body")
+
+    failure = {
+        "HTTP": _FakeResponse(None, status=503, text=secret + " secret-body"),
+        "content": BadContent(None),
+        "transport": OSError(secret),
+        "stamp": _FakeResponse({"hourly": {"time": [secret]}}),
+    }[mode]
+    session = _FakeSession([OSError(secret), failure])
+    latitude, longitude = 47.1234, 9.8765
+    with pytest.raises(RuntimeError, match="Open-Meteo") as error:
+        await omb.fetch_weather_range(session, latitude=latitude, longitude=longitude,
+                                      start=date(2026, 8, 1), end=date(2026, 8, 2))
+    report = "".join(traceback.format_exception(error.value)) + caplog.text
+    for private in ("47.1234", "9.8765", "secret-body", "https://"):
+        assert private not in report
+    assert error.value.__cause__ is error.value.__context__ is None

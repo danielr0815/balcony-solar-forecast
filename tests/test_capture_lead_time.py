@@ -1,5 +1,6 @@
 """Anonymous prospective capture exercises same-axis forecast and DC measurement."""
 
+import json
 from datetime import timedelta
 
 import pytest
@@ -35,6 +36,8 @@ PLAN = {
 def _entry(at):
     slots = [(START + timedelta(minutes=15 * i)).isoformat() for i in range(8)]
     return {
+        "forecast_series": {"integration_version": "1.0", "model_contract": "test.dc.v1",
+                            "config_sha256": "a" * 64, "status": "fresh"},
         "published_at": at.isoformat(),
         "dc_bindings_sha256": _binding_sha256(PLAN),
         "forecast_dc_bindings_sha256": _binding_sha256(PLAN),
@@ -241,3 +244,62 @@ def test_previous_day_reference_requires_real_capture_before_publication():
                                       entry=_entry(publication), captured_at=at + timedelta(minutes=1),
                                       reference=reference)
     assert all("references" not in row for row in issued_earlier["records"])
+
+
+@pytest.mark.parametrize(("field", "different"), [
+    ("integration_version", "1.1"), ("model_contract", "test.dc.v2"),
+    ("config_sha256", "b"*64), ("status", "physics_fallback"),
+])
+def test_export_partitions_changes_with_identical_meters(tmp_path, field, different):
+    folder = tmp_path / "captures"
+    folder.mkdir()
+    for phase, stamp in (("previous_evening", "2026-06-20T18:00Z"), ("early_morning", "2026-06-21T02:00Z")):
+        published = timestamp(stamp)
+        entry = _entry(published)
+        if phase == "early_morning":
+            entry["forecast_series"][field] = different
+        image = forecast_capture(PLAN, "fixed", day=DAY, phase=phase, target=None,
+                                 entry=entry, captured_at=published + timedelta(seconds=1))
+        _write(_capture_path(folder, image), image)
+    actual = actual_capture(PLAN, "fixed", DAY, _stats(), captured_at=START + 3*HOUR,
+                            dc_bindings_sha256=_binding_sha256(PLAN))
+    _write(_capture_path(folder, actual), actual)
+    path = export_bundle(PLAN, "fixed", folder, tmp_path / "export")
+    index = json.loads(path.read_text())
+    assert len(index.get("series", [])) == 2, "mixed forecasts were scored as one series"
+    parts = [load_verified(path.parent / part["manifest"]) for part in index["series"]]
+    for part in parts:
+        assert len(part["records"]) == 2
+        assert all(r["forecast_series"] == part["forecast_series"] for r in part["records"])
+        assert all(timestamp(r["computed_at"]) < timestamp(r["issued_at"]) for r in part["records"])
+        assert sum(len(v) for v in part["missing_forecast_captures"].values()) == 4
+        assert compare(part)["test_comparisons"]["served"]["distinct_local_days"] == 0
+    with pytest.raises(ValueError, match="series"):
+        compare({**parts[0], "records": parts[0]["records"] + parts[1]["records"]})
+
+
+@pytest.mark.parametrize("broken", [None, {}, {"config_sha256": "not a hash"}, {"status": "unavailable"},
+                                    {"model_contract": ""}, {"integration_version": "private/value"}])
+def test_capture_rejects_missing_or_malformed_series(broken):
+    at = START - timedelta(minutes=15)
+    entry = _entry(at)
+    if broken:
+        entry["forecast_series"].update(broken)
+    else:
+        entry["forecast_series"] = broken
+    with pytest.raises(ValueError, match="series"):
+        forecast_capture(PLAN, "fixed", day=DAY, phase="intraday", target=START.isoformat(),
+                         entry=entry, captured_at=at)
+
+
+def test_plan_normalizes_meter_ids_before_matching_or_rejecting_aliases(tmp_path):
+    mixed = {**PLAN, "dc_sources": {"A": " sensor.DC_A ", "B": "SENSOR.dc_B"}}
+    path = tmp_path / "plan.json"
+    _write(path, mixed)
+    restored, _ = load_plan(path)
+    assert restored["dc_sources"] == PLAN["dc_sources"]
+    assert _binding_sha256(mixed) == _binding_sha256(PLAN)
+    path = tmp_path / "duplicate.json"
+    _write(path, {**PLAN, "dc_sources": {"A": "sensor.DC_A", "B": "sensor.dc_a"}})
+    with pytest.raises(ValueError, match="DC measurement"):
+        load_plan(path)

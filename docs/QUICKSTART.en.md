@@ -17,12 +17,22 @@ is shown by HACS; development changes listed as Unreleased are not installed yet
 4. Enter each panel's rated watts, azimuth (north 0°, east 90°, south 180°,
    west 270°), tilt (horizontal 0°, vertical 90°), and inverter group/AC limit.
    Review the panels and groups before creating the entry. Select the advanced
-   editor on the review screen to add known walls/obstructions or an AC meter;
-   your entered panels remain intact. Open sky is only a starting assumption.
+   editor on the review screen to add known walls or other obstructions.
+   Your entered panels remain intact. Open sky is only a starting assumption.
 5. DC sensors are optional. Each panel needs a distinct **power** source in W
    or kW. Energy sensors in Wh/kWh and one shared source assigned to multiple
    panels are unsuitable. The forecast also works without measurement sensors.
    An optional total AC power meter supports inverter-efficiency calibration.
+
+On the review screen you can correct one panel or remove it and keep
+the others. Choose an existing inverter to share its AC limit and efficiency.
+If the AC meter reports −350 W while generating 350 W, enable
+sign inversion during setup (`ac_actual_invert`). Leave it off for +350 W.
+Forecasts start after the first usable weather response. Allow at least
+one completed hour for Recorder statistics and a nightly run for the first
+archived forecast. Open **Today** for the expected AC yield, **History**
+to check measurements, **Modules** to inspect shading and **Diagnostics**
+to investigate missing readings.
 
 Example site object (the flow applies your chosen location):
 

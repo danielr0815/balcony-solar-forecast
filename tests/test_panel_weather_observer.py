@@ -10,6 +10,7 @@ from custom_components.balcony_solar_forecast.core.types import (
     InverterGroup,
     PlaneConfig,
     SiteConfig,
+    WeatherSlot,
 )
 
 
@@ -89,17 +90,19 @@ def test_non_independent_or_electrically_limited_panels_are_unknown(condition):
 
 def test_weather_prior_uses_current_interval_and_model_change_restarts_history(monkeypatch):
     monitor, coord, states, at = observer()
-    slot = SimpleNamespace(start=at-timedelta(minutes=15), cloud_low=0, cloud_mid=0,
+    slot = WeatherSlot(start=at-timedelta(minutes=15), dni=0, dhi=0, temp_c=10, cloud_low=0, cloud_mid=0,
                            cloud_high=0, visibility_m=10000, ghi=1)
-    current = SimpleNamespace(start=at, cloud_low=100, cloud_mid=100,
+    current = WeatherSlot(start=at, dni=0, dhi=0, temp_c=10, cloud_low=100, cloud_mid=100,
                               cloud_high=100, visibility_m=10000, ghi=2)
-    coord._cached_weather = lambda: SimpleNamespace(slots=(slot, current))
+    coord._generation = SimpleNamespace(
+        result=coord._last_result, site=coord._site,
+        weather=SimpleNamespace(slots=(slot, current)), provenance={},
+    )
     monkeypatch.setattr(_panel_weather.bias, 'classify_cloud',
                         lambda **kwargs: 'overcast' if kwargs['ghi'] == 2 else 'clear')
     monitor.sample(at)
     assert monitor.summary()['forecast_class'] == 'overcast'
-    coord._result_reference_context = (coord._last_result, {}, SimpleNamespace(slots=(
-        SimpleNamespace(**{**vars(slot), 'start': at}),)))
+    coord._generation.weather = SimpleNamespace(slots=(replace(slot, start=at),))
     monitor.sample(at+timedelta(seconds=1))
     assert monitor.summary()['forecast_class'] == 'clear'
     at += timedelta(minutes=5)
@@ -132,7 +135,7 @@ def test_moving_shadow_edge_removes_one_orientation(monkeypatch):
 
 def test_fog_survives_minute_refresh_of_same_reference(monkeypatch):
     monitor, coord, states, at = observer()
-    slot = SimpleNamespace(start=at, cloud_low=100, cloud_mid=0, cloud_high=0,
+    slot = WeatherSlot(start=at, dni=0, dhi=0, temp_c=10, cloud_low=100, cloud_mid=0, cloud_high=0,
                            visibility_m=200, ghi=100)
     weather = SimpleNamespace(slots=(slot,))
     monkeypatch.setattr(_panel_weather.bias, 'classify_cloud', lambda **kwargs: 'fog')
@@ -147,8 +150,10 @@ def test_fog_survives_minute_refresh_of_same_reference(monkeypatch):
                   for p in coord._site.planes]
         result = SimpleNamespace(slot_starts=starts, plane_results=planes)
         coord._last_result = result
-        coord._result_reference_context = (result, {}, weather)
-        coord._result_provenance = (result, {"weather_sha256": "a" if minute < 11 else "b"})
+        coord._generation = SimpleNamespace(
+            result=result, site=coord._site, weather=weather, day_factor={},
+            provenance={"weather_sha256": "a" if minute < 11 else "b"},
+        )
         monitor.sample(now)
         assert monitor.summary()["fog_likely"] == (minute == 10)
 
@@ -179,3 +184,29 @@ def test_history_snapshot_binds_measurement_to_reference_present_at_sampling(mon
     coord.last_update_success = False
     monitor.sample(at + timedelta(minutes=2))
     assert monitor.history_snapshot() is None
+
+
+@pytest.mark.parametrize("role", ["DC", "AC"])
+def test_observer_and_dashboard_use_canonical_unambiguous_ports(monkeypatch, role):
+    from custom_components.balcony_solar_forecast._services import _measured_entities
+
+    monitor, coord, _, at = observer()
+    a, b, c = coord._site.planes
+    coord._site = replace(
+        coord._site,
+        planes=(a, replace(b, actual_entity="Sensor.P0") if role == "DC" else b,
+                replace(c, actual_entity="Sensor.P2")),
+        ac_actual_entity="Sensor.P1" if role == "AC" else None,
+    )
+    frames = []
+    original = monitor._monitor.observe
+
+    def observe(frame, **kwargs):
+        frames.append(frame)
+        return original(frame, **kwargs)
+
+    monkeypatch.setattr(monitor._monitor, "observe", observe)
+    monitor.sample(at)
+    expected = [("0", "sensor.p0"), ("2", "sensor.p2")] if role == "AC" else [("2", "sensor.p2")]
+    actual = ([panel.source for panel in frames[0].panels], _measured_entities(coord))
+    assert actual == ([entity for _, entity in expected], expected)

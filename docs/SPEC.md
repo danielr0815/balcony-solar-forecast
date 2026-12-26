@@ -1,6 +1,6 @@
 # Spezifikation: Balcony Solar Forecast — Mehrebenen-PV-Prognose mit Selbstlernen
 
-> **Gilt für Version: 0.34.1** · Zuletzt aktualisiert: 2026-12-26
+> **Gilt für Version: 0.35.0** · Zuletzt aktualisiert: 2026-12-26
 >
 > Diese Spezifikation beschreibt **ausschließlich den Ist-Stand dieser Version**:
 > was die Integration `balcony_solar_forecast` heute tut und tun muss. Sie
@@ -146,6 +146,32 @@ Event-Loop** bleiben; der Engine-Pass läuft zusätzlich im Executor
 (`hass.async_add_executor_job`), sodass selbst ein Ausreißer den Loop nicht
 blockiert. Beide Intervalle sind je Entry konfigurierbar (§7.1).
 
+**Veröffentlichung einer Rechengeneration.** Vor dem Engine-Aufruf bindet
+der Coordinator Standort, Wetter, Zeitpunkt, Lernreferenzen, wirksame
+Korrekturen und Herkunft. `_generation.ForecastGeneration` verbindet diese
+Eingaben mit dem Rechenergebnis und den Angaben zu den Bändern (§11).
+Die Energieangaben je Stunde und Tag sowie die internen Metadaten sind
+schreibgeschützt.
+HA erhält serialisierbare Kopien. Für die spätere Auswertung gilt genau die
+Generation der ausgegebenen Prognose, auch wenn zwischenzeitlich neue
+Lerndaten vorliegen (§9.7).
+
+Ein Tick bereitet den Intraday-Ring samt Wiederanlauf, den Skalar und
+die Kurvenrevisionen (§14.4) zunächst lokal vor. Bei der abschließenden
+Zeitprüfung muss die verwendete Wetterreihe weiterhin ein offenes,
+verwendbares Intervall im 24-Stunden-Fenster enthalten (§3). Erst dann
+übernimmt der Coordinator diese Werte mit der Generation ohne weitere
+asynchrone Unterbrechung. Bei Abbruch oder fehlgeschlagener Berechnung
+bleibt der vorige veröffentlichte Stand erhalten. Der Wettercache kann
+unabhängig davon einen erfolgreichen Abruf enthalten. Der Ausfall einer
+optionalen Tagesprojektion wird getrennt ausgewiesen.
+
+Wechselt die HA-Zeitzone während des Laufs, wird die Berechnung verworfen.
+Die Nachtverarbeitung darf eine alte Ausgabe unter einer geänderten
+Zeitzone nicht als neue Tagesprognose archivieren. Die Nachtwertung (§15)
+läuft unabhängig von der Prognose. Veröffentlicht sie während der Berechnung
+ein neueres Ergebnis, bleibt dieses bei Übernahme der Prognose erhalten.
+
 **Eine Config-Entry je Standort**, eindeutig über den Anlagennamen. Mehrere
 Anlagen sind zulässig; die Aktionen lösen ihr Ziel entsprechend auf (§19).
 Eine **geteilte `actual_entity`** (zwei Entries verweisen auf denselben
@@ -183,10 +209,16 @@ weder den gespeicherten Last-Good-Payload noch seinen Altersanker.
 **Last-Good-Cache im Store.** Der zuletzt gültige Payload liegt im `Store`
 (§16.2) und **übersteht einen Neustart**. Beim Laden müssen die gespeicherten Anfrageparameter zum Standort und Wettermodell passen. Bei fehlender oder abweichender Kennung wird frisches Wetter angefordert. Sein Alter wird ehrlich fortgeschrieben
 (§13) und nie auf ~0 zurückgesetzt, auch nicht, wenn ein ärmerer neuer Payload
-zugunsten des reicheren alten verworfen wird. „Reicher“ zählt ausschließlich
-Intervalle mit numerisch gültigem GHI, DNI, DHI und Temperatur, deren Ende noch in der Zukunft liegt. Ein expliziter Strahlungswert von 0 ist gültig. Fehlende Strahlung oder Temperatur kennzeichnet einen unbekannten Slot. Ohne einen solchen zukünftigen Slot ist die neue Antwort ein
-Fehlversuch. Beim Veröffentlichen muss noch mindestens ein nutzbares Wetterintervall
-offen sein. Läuft es während der Berechnung ab, wird keine neue Ausgabe veröffentlicht
+zugunsten des reicheren alten verworfen wird. Zuerst zählt die Abdeckung der nächsten 24 Stunden. Bei gleicher Anzahl
+entscheidet das spätere Ende des letzten nutzbaren Nahintervalls, danach
+die Abdeckung der gesamten Zukunft. Es zählen ausschließlich
+Intervalle mit numerisch gültigem GHI, DNI, DHI und Temperatur, deren Ende noch in der Zukunft liegt. Ein expliziter Strahlungswert von 0 ist gültig. Fehlende Strahlung oder Temperatur kennzeichnet einen unbekannten Slot. Der zeitneutrale Parser akzeptiert Lücken. Die inhaltliche Prüfung
+verlangt mindestens ein nutzbares Viertelstundenintervall, das die nächsten
+24 Stunden ab dem UTC-Bezugszeitpunkt schneidet. Ein exakt jetzt endendes
+Intervall zählt nicht. Beim Abruf bleibt der Zeitpunkt über alle Versuche
+gleich. Fehlende Vergangenheit ist unkritisch, ausschließlich ferne Daten
+lösen einen erneuten Versuch aus. Auch ein bevorzugter Altstand und die
+endgültige Ausgabe brauchen noch ein solches Intervall. Läuft es während der Berechnung ab, wird keine neue Ausgabe veröffentlicht
 oder archiviert. Ein alter Payload darf einen Ersatz nur bis `MAX_PAYLOAD_AGE_HOURS`
 zurückhalten; abgelaufene historische Abdeckung blockiert die Erholung nicht.
 
@@ -378,13 +410,15 @@ skaliert. Der Himmel **unterhalb** der Horizontlinie geht dabei
 das Diffus nicht wie eine Hauswand. τ = 1 lässt den SVF unverändert, τ = 0
 ergibt die volle opake Reduktion.
 
-Trägt eine Zeile ein `tau_points`-Profil, wird der blockierte Keil `[0, h]` an
-den Profilknoten **segmentiert** und je Segment mit seiner Mittelpunkts-τ
-gewichtet (Band-Integral in geschlossener Form). Trägt sie `diffuse_tau`, wird
-für den Diffuspfad **dieses** statt der Beam-τ verwendet.
+Bei Höhenprofilen genügen pro Azimut die wirksamen Profilknoten der beiden
+benachbarten Zeilen. Das Integral gewichtet die abschnittsweise lineare
+Transmission mit der positiven projizierten Himmelsfläche. Die 360
+Azimut-Mittelpunkte bleiben erhalten. Ein explizites `diffuse_tau` ersetzt
+für den Diffuspfad das Beam-Profil der jeweiligen Zeile.
 
-Bei saisonaler diffuser Transmission berücksichtigt der Cache den Tag des Jahres (`doy`). Bei statischer diffuser Transmission teilen sich alle Tage den Eintrag für dieselbe Geometrie. Der Sommer-SVF einer belaubten Baumzeile ist damit
-kleiner als der Winter-SVF derselben Zeile.
+Identische Geometrie und identische Belaubung verwenden denselben Cacheeintrag.
+Das gilt auch für verschiedene Tage innerhalb der Sommer- und Winterplateaus.
+Änderungen während der saisonalen Übergänge bleiben wirksam.
 
 ### §5.4 Wirkung auf die Kurve
 
@@ -464,23 +498,36 @@ Config-Fingerprint (§7.7) eingehen. Die Bereichsprüfungen und ihre Fehlercodes
 
 ### §7.1 Entry-Ebene
 
+Der Editor prüft verschachtelte Rohwerte vor der Konvertierung. Insbesondere
+erfordern Modul- und Gruppennamen Text mit Inhalt, Leistungsquellen eine
+gültige Sensor-ID und Zahlenfelder echte Zahlen. Unbekannte oder ungültige
+Felder werden mit dem betroffenen Pfad angezeigt. Die Indizes beginnen
+bei null. Texte und Wahrheitswerte gelten auch bei möglicher Umwandlung
+nicht als Zahlen. Für AC-Quelle, Vorzeichen, Albedo und Beam-Gain sind
+die separaten Felder maßgeblich. Bei Korrekturen bleiben
+Formularwerte einschließlich bewusst geleerter optionaler Felder erhalten.
+Prüfung und Speicherung verwenden denselben Entwurf. Das Laden vorhandener
+Installationen behält seinen gesonderten Kompatibilitätspfad.
+
 Auf Entry-Ebene stehen `name`, `latitude`, `longitude`,
 `fetch_interval_seconds`, `recompute_interval_seconds` und das Objekt `site`.
 `latitude`/`longitude` werden zusätzlich **in** das `site`-Objekt gespiegelt,
 denn Fetcher und Sonnenstand lesen ausschließlich die site-eigenen Koordinaten.
 
 Die Ersteinrichtung bietet **geführt** und **erweiterter Standorteditor** an.
-Der geführte Weg sammelt zuerst Anlagenname und HA-vorbelegten Standort,
+Der geführte Weg sammelt zuerst Anlagenname, HA-vorbelegten Standort und
+optional AC-Sensor mit Vorzeichen,
 danach beliebig wiederholt Panelname, Azimut, Neigung, Wp, optionale DC-Quelle,
-Wechselrichtergruppe, deren AC-Grenze und Wirkungsgrad. Panels derselben Gruppe
-müssen dieselben elektrischen Werte angeben (`guided_group_conflict`). Für
-alle Panels derselben Gruppe gilt der voreingestellte Wirkungsgrad von 0,965
-auch dann, wenn das optionale Feld im gespeicherten Gruppenentwurf fehlt.
+Wechselrichtergruppe, deren AC-Grenze und Wirkungsgrad. Bestehende
+Gruppen sind auswählbar. Grenze und Wirkungsgrad gelten für alle zugeordneten
+Module. Fehlt der optionale Wirkungsgrad, gilt 0,965. Die Übersicht zeigt
+auch Zuordnung und Quelle. Einzelne Module lassen sich vor der Erstellung
+korrigieren oder entfernen, ohne die übrigen Angaben neu einzugeben.
 Eingaben werden gegen dieselbe Site-/Messquellenvalidierung wie der erweiterte
 Editor geprüft. Ein Fehler verändert den bisherigen Entwurf nicht. Die
 abschließende Übersicht zeigt Panels und Gruppen; erst ihr Absenden erzeugt
 den Entry. Alternativ öffnet sie den erweiterten Editor mit erhaltenem Entwurf,
-etwa für Horizontzeilen oder einen AC-Zähler. Keine Subentries oder neuen
+etwa für Horizontzeilen oder einen Energiezähler. Keine Subentries oder neuen
 Persistenzformate werden eingeführt.
 
 Neuvorgaben sind eine offene ungemessene 400-Wp-Ebene (180°/30°), eine
@@ -529,7 +576,13 @@ kanonisch in W an.
 
 Ein `actual_entity` darf bei der Konfigurationsvalidierung nur einer Ebene
 zugeordnet sein. Geteilte Summensensoren werden nicht implizit auf Module
-verteilt und nicht doppelt gezählt (`duplicate_actual_entity`).
+verteilt und nicht doppelt gezählt (`duplicate_actual_entity`). Die
+Prüfung gilt je Anlage mit kleingeschriebenen HA-IDs ohne umgebende
+Leerzeichen und schließt die Wiederverwendung einer DC-Quelle für AC aus.
+Bei mehrdeutigen Altbindungen weist eine Reparaturmeldung auf die betroffene
+Anlage hin. Die Prognose läuft weiter. Die betroffenen Messungen sind bis
+zur Korrektur für Lernen und Bewertung gesperrt. Der vorhandene Lernstand
+bleibt erhalten.
 
 | Feld | Bedeutung | Bereich / Default | Fingerprint |
 |---|---|---|---|
@@ -651,10 +704,11 @@ die alte korrigierte Kurve gelernte Quantilring
 wird geleert und startet auf der neuen Basis neutral. Zusätzlich INFO-Log und
 das persistente Repair-Issue
 `config_changed_bias_reseed` (`ISSUE_CONFIG_CHANGED_BIAS_RESEED`) mit der
-Empfehlung, einen Re-Bootstrap oder Reset zu fahren.
+Information, dass die Anpassung mit neuen geeigneten Messungen fortgesetzt wird.
 
-Ein **Erststart ohne gespeicherten Fingerprint** (frische Installation)
-speichert nur den aktuellen Fingerprint — es wird nichts angesät.
+Eine neue Installation startet ohne Sicherung mit neutralen Werten.
+Ein bereits genutzter Speicher kann auch ohne Fingerprint alte Klassen
+enthalten. Für ihn gilt die gesicherte Umstellung unter §8.
 
 ### §7.8 Auslieferungs-Default `const.DEFAULT_SITE`
 
@@ -734,6 +788,30 @@ auf „unbekannt".
 veraltet alle je Klasse gelernten Inhalte semantisch und geht deshalb in den
 Config-Fingerprint ein (§7.7).
 
+**Umstellung auf Klassifikator 3.** Für Viertelstundenmittel verwendet der
+Klarheitsindex den Sonnenstand nach 450 Sekunden, wie die Leistungsberechnung.
+Die Panel-Diagnose und das zur Ausgabe gehörende Lernarchiv verwenden dieselbe
+Funktion. Die Tagesabschnittszuordnung und UTC-Zeitschlüssel bleiben gleich.
+Beim historischen Stundenmodell zählt weiterhin die Stundenmitte.
+
+Vor der Umstellung sichert der Store den bisherigen Lernstand einschließlich
+θ, Shademap, Quantilen, Drift und bisherigem Rücksetzring dauerhaft in
+`classifier_backup`. Dieser Stand ist vom rollierenden Rücksetzring getrennt.
+Erst nach positiver Schreibbestätigung folgen die neu geöffneten Bias-Zellen
+mit erhaltenem θ, ein neutraler Quantilring und zurückgesetzte
+Driftbeobachtungen (§7.7). Eine zweite bestätigte Sicherung übernimmt diese
+Änderungen zusammen mit `classifier_version` und dem neuen Fingerprint.
+Scheitert einer der Schritte, bleibt der letzte bestätigte Zustand gültig
+und der nächste Start kann die Umstellung fortsetzen. Nach erfolgreicher
+Umstellung wird der Bestand bei späteren Starts nicht erneut zurückgesetzt.
+
+Die frühere Shademap, abgeschaltete Schichten, gespeicherte Messungen,
+Wertungen und historische Ausgaben einschließlich passivem Modellvergleich
+bleiben erhalten. Die reguläre Rollback-Aktion arbeitet anschließend nur mit
+neuen Rücksetzpunkten. Frühere Ausgaben ohne passenden Konfigurationsbeleg
+dürfen die neuen Klassen weder trainieren noch über Drift beeinflussen.
+Auch ein neu trainiertes Band muss die Mindestbelegung aus §11.1 erreichen.
+
 **Tagesabschnitt in scheinbarer Sonnenzeit.** Ein Slot wird nicht nach der
 Ortsuhr einsortiert, sondern nach dem Stundenwinkel der Sonne
 (`solpos.hours_from_solar_noon` → `bias.day_part_for_solar`): `midday` ist das
@@ -776,6 +854,9 @@ nur einen Sonnenstandsbereich trainieren. Liefern die Mittelpunkte der
 Viertelstunden und der Stundenmittelpunkt an der statischen Horizontkante
 sowohl freie als auch gedämpfte Sicht, bleibt diese Stunde für das betroffene
 Modul aus dem Geometrietraining und dem Nachbarschaftsvergleich heraus.
+Dasselbe gilt, wenn die wirksame direkte Transmission an diesen fünf
+Zeitpunkten um mindestens 0,20 schwankt. Damit werden Wechsel innerhalb
+derselben Horizontkante auch beim Bootstrap erkannt.
 Eine Schneehöhe über `SNOW_DEPTH_THRESHOLD_M` (1 cm) in einer beteiligten
 Viertelstunde sperrt die Geometriestunde ebenfalls. Der Bootstrap prüft
 denselben Grenzwert an seinen Stundenwerten. Die übrigen Wetterkorrekturen
@@ -846,6 +927,16 @@ Eine Beam-/Diffus-Anteilsnäherung ist unzulässig:
 Gruppen-Clipping und gelernte Faktoren verändern die Ebenenanteile je Schicht.
 Fehlt die benötigte exakte Kurve (Alt-Snapshot), wird der Tag nicht trainiert
 oder bewertet.
+
+**Vollständig blockierter Strahl.** Bei Roh-POA null gilt für den
+Umrechnungsfaktor die Umgebungstemperatur als Grenzwert der Zelltemperatur.
+Die Rohleistung bleibt null. Die unabhängige Direktstrahlreferenz darf dann
+weiterhin positiv sein. Das Öffnen einer opaken Zelle erfordert plausible
+Beobachtungen mit 0,05 ≤ T ≤ 1,1 an mindestens drei verschiedenen UTC-Tagen
+auf demselben Modul und in derselben Zelle. `opaque_evidence` speichert
+diese Datumsbelege. Geschwistermodule und alte, unbestätigte Zellen können
+diese Voraussetzung nicht ersetzen. Eine Beobachtung am Diffusminimum
+schließt die Zelle wieder. Null ohne Strahlreferenz liefert keinen Öffnungsbeleg.
 
 **Clamp [0,0 … 1,1]** — volle Okklusion muss darstellbar sein (Hauswand), und
 die Obergrenze **über** 1 hält reale **Reflexionsgewinne** darstellbar: eine
@@ -928,16 +1019,14 @@ herausnormiert), auf die nächsten ~6 h abklingend angewandt.
 oder Reload beginnt er bei `INTRADAY_NEUTRAL` (1,0).
 
 Verboten ist allein die Persistenz des **Skalars als Zustand**. Die
-Trailing-**Samples** sind neu bewertbare Rohdaten und dürfen beim Setup einmalig
-rekonstruiert werden: 5-min-Recorder-Statistik des Gesamt-DC-Sensors als
-gemessene Seite, die zwischengespeicherte θ-korrigierte Kurve als modellierte
-Seite — **modellierte Seite auf die gemeterten Ebenen beschränkt** (nur Ebenen
-mit `actual_entity`, exakt die Teilmenge, die der Gesamt-DC-Sensor summiert; auf
-teilgemeterten Anlagen überhöhte die volle Kurve die modellierte Seite sonst und
-halbierte den Skalar nach jedem Reload auf den Clamp-Boden). Die Rekonstruktion
-läuft nur bei frischem (FRESH/CACHED) Wetter-Cache, sonst sauberer Abfall auf
-neutral; `compute_intraday_scalar` läuft damit nach einem Reload sofort
-organisch weiter, statt den Trailing-Fenster-Vorlauf neutral zu verbringen.
+Messintervalle lassen sich beim Setup mit Wetterstatus FRESH oder CACHED
+aus den Recorder-Statistiken der einzelnen DC-Ports rekonstruieren. Jede
+verwendete Ebene benötigt je abgeschlossener Viertelstunde drei eindeutige,
+gültige Fünfminutenwerte. Messung und Modell verwenden in diesem Intervall
+genau dieselben Ebenen. Die aggregierte DC-Anzeige erlaubt keinen Rückschluss
+auf die damals verfügbaren Module und dient daher nicht als Ersatz.
+Die Mindestabdeckung erfordert 120 Minuten aus verschiedenen verwertbaren Viertelstunden. Bei unzureichenden
+Belegen bleibt der Startwert neutral.
 
 **Nichtzirkularität.** Die modellierte Seite ist die **vollständig
 vor-intraday-korrigierte** Kurve — exakte Slow-only-Ebenenkurve × nächtlich
@@ -956,10 +1045,8 @@ skaliert, statt das Verhältnis in Richtung Ausfallanteil zu drücken.
 **Clipping ist eine zensierte Messung.** Erreicht eine vollständig gemeterte
 Gruppe 95 % ihrer DC-Grenze (`ac_limit_w / konfigurierte Gruppen-eta`), liefert der Live-Sampler kein
 Verhältnis für diesen Slot. Fehlen Gruppenkanäle, wird ein laut Modell
-geclippter Slot ebenfalls ausgelassen. Historische Gesamt-DC-Zeilen sind nur
-bei genau einer vollständig gemeterten Gruppe eindeutig zuordenbar; bei
-potenziellem Clipping gemischter/teilgemeterter Anlagen werden sie konservativ
-verworfen. Echte Messdefizite unterhalb der Grenze bleiben bei eindeutigem
+geclippter Slot ebenfalls ausgelassen. Bei der Rekonstruktion werden die je Port
+überlieferten Fünfminutenspitzen auf Sättigung geprüft. Echte Messdefizite unterhalb der Grenze bleiben bei eindeutigem
 Gruppenbezug lernbar: die Referenz ist weiterhin **Slow-only × θ vor dem
 letzten Clamp**, damit die gelernte Skalierung den Messwert reproduziert.
 Die gemeinsame Policy liegt in `core.intraday.censored_sample`.
@@ -1081,6 +1168,30 @@ Rollback-Ring (selbst-gatend).
 
 ### §9.7 Nächtlicher Trainingsjob
 
+Das Ausgabeprotokoll nennt die wirksame Korrektur (`correction_source`).
+`learning_basis_sha256` beschreibt die bei Berechnung freigegebenen
+Korrekturschichten einschließlich Deaktivierung durch Drift, temporärer
+Sperre und rein physikalischem Modus. Ein späterer Wechsel dieser Basis
+sperrt Nachtraining und Drift-Updates mit der alten Ausgabe. Die Bewertung
+der damals ausgegebenen Energie bleibt unabhängig davon möglich. Änderungen
+einzelner gelernter Werte sind kein Wechsel der Schichtkonfiguration.
+
+Ein gespeicherter Zwölf-Intervall-Beleg allein bestätigt die Dimension der
+Messung nicht. Erst ein erfolgreicher Recorder-Abruf mit validierter Leistung
+belegt zusätzlich `power_verified`. Ältere Reihen bleiben lesbar. Vor einer
+neuen Verwendung für Lernen, Bewertung oder den Nachweis einer verfrühten
+Produktion muss ein erneuter Abruf mindestens dieselben Stunden belegen.
+Ein unvollständiger Abruf wertet alte Werte nicht auf. Bereits gewertete Tage
+behalten bei fehlendem Einheitenbeleg ihre ursprüngliche Wertung.
+
+- **Einheiten.** Die Leistungsleser für Nachtlauf, Tagesprojektion, Intraday,
+  Bootstrap und Kartenhistorie prüfen vor dem Lesen die Metadaten der
+  angeforderten Statistiken. Nur arithmetische Mittel mit nach Watt
+  konvertierbarer Leistungseinheit sind zulässig. Die angeforderte Umrechnung
+  nach W allein belegt keine Leistungsdimension. Fehlerhafte Quellen liefern
+  keinen Ersatzwert. Die Kartenhistorie nennt Ablehnungsgründe in
+  `rejected_sources` nur für weiterhin lesbare Quellen. AC kann vorzeichenbehaftet sein. Energiezähler werden
+  getrennt als Zählerdifferenzen ausgewertet.
 - **Quelle** sind die Fünfminutenstatistiken des Recorders je Messkanal. Eine DC-Stunde braucht zwölf verschiedene Fünfminutenwerte auf dem erwarteten UTC-Raster je Port. In jedem Bucket müssen Minimum, Mittelwert und Maximum endlich und geordnet sein, bei DC innerhalb von 0 bis 1,25 × Modul-Wp. Liegt der Mittelwert genau einen darstellbaren Gleitkommaschritt außerhalb der geordneten Extremwerte, gilt der nähere Grenzwert. Größere Abweichungen und doppelte Zeitstempel machen das Intervall unbrauchbar. AC-Paare für die η-Kalibrierung benötigen denselben Nachweis am AC-Zähler. Die Stundenenergie in Wh ist die Summe der zwölf mittleren Leistungen in Watt geteilt durch zwölf. Bei gebrochenen UTC-Offsets zählen die Fünfminutenintervalle an beiden Ortsmitternachten anteilig zum tatsächlichen lokalen Messtag. Bei möglicher oder beobachteter Produktion am Ortsmitternachtsrand braucht die Tagesbewertung einen gesonderten Fünfminuten-Abdeckungsnachweis (`verified_local_day_edges`). Stundenvergleiche verwenden weiterhin vollständige UTC-Stunden.
 - Im Archiv belegt `complete_weather_hours` die Stunden mit vier bekannten Viertelstunden. Der Nachtjob unterscheidet fehlende Belege älterer Archive von einer ausdrücklich leeren Menge. Er bewahrt deren Verlauf. Neue Lerndaten benötigen die Positivnachweise der Ausgabe und der Messung (`verified_five_minute_actuals`).
 - Für Bias, Shademap, Quantile und die zugehörigen Schutzmechanismen müssen
@@ -1148,7 +1259,7 @@ Der Nachtjob verwendet die effektive Ausgabezeit der eingefrorenen Kurve. Ausgab
   Summenbildung als fehlender Kanal behandelt. Die bewusst weitere
   Momentangrenze lässt kurze Cloud-Edge-Spitzen zu, blockiert aber physikalisch
   unmögliche Geräteframes. Bei der einmaligen Intraday-Rekonstruktion gilt
-  dieselbe Grenze über die Summe der gemeterten Kanal-Wp für jede 5-min-Zeile;
+  dieselbe Grenze je Port für jedes Fünfminutenmaximum. Auch doppelte oder
   verworfene Zeilen gelangen weder organisch noch nach einem Reload in den
   schnellen Lerner.
 - **Drift-Monitor:** rollierende 7-Tage-**Stunden-MAE** über die verfügbaren
@@ -1458,6 +1569,15 @@ jeder Ausfall degradiert **nahtlos** auf die gelernten Bänder. Das Ensemble ist
 ein **Opt-in-Schalter, Standard AUS**, und ausdrücklich **keine Stufe der
 Degradationsleiter** (§13).
 
+Nur eine Erweiterung der unteren oder oberen Bandgrenze zählt als
+Ensemble-Beitrag. Ein verfügbares Ensemble innerhalb des gelernten Bands
+ändert dessen Herkunft nicht. Maßgeblich ist der ausgegebene Wert nach
+Begrenzung und Rundung im jeweiligen Messbereich. Die AC-Bandsensoren
+bewerten die AC-Grenzen separat. Erreicht der Wechselrichter bereits mit
+dem gelernten P90 sein Limit, zählt eine reine DC-Erhöhung dort nicht.
+Der Quellenstatus weist nach einem fehlgeschlagenen Abruf keine frühere
+Bandbereitschaft als frisch aus.
+
 **Herkunftsausweis.** Ein `band_source`-Attribut auf den P10/P90-Sensoren fasst
 die heutigen Slots zusammen: `learned` (nur Ring), `envelope` (Ensemble hat
 irgendwo geweitet) oder `ensemble` (gelernt überall kollabiert, Ensemble lieferte
@@ -1494,6 +1614,20 @@ blockiert zu keinem Zeitpunkt: ohne Bootstrap läuft sie einfach kalt an.
 
 Der Abruf fragt Strahlung, Temperatur und Kontext zuerst mit `_previous_day1` an. Weist der Anbieter die Variablenkombination zurück, nutzt der Bootstrap Day-1-Strahlung mit separat gekennzeichnetem Kontext ohne bestätigten Vorlauf. Antwort und exportierte Bootstrap-Datei weisen die Herkunft und fehlende Werte je Kontextfeld für die Wetterstunden der tatsächlich zum Lernen verwendeten lokalen Tage aus. Vollständig verworfene Tage gehen in diese Herkunftsstatistik nicht ein. `as_issued` erfordert vollständig belegten Day-1-Kontext. `day1_partial_context`, `day1_radiation_unverified_context` und `analysis_fallback` kennzeichnen die jeweiligen Einschränkungen. Bei mehreren Herkünften enthält die Zusammenfassung `mixed` und die Stundenanzahlen.
 
+Bei Fehlern des historischen Abrufs dürfen weder Anwendertext noch Logs
+oder verkettete Ausnahmen die Anfrage-URL, Standortdaten oder Teile der
+Antwort enthalten. Die Ablehnung der Variablenkombination (HTTP 400) bleibt
+für den zweiten Abruf mit eingeschränktem Kontext erkennbar.
+
+**Trainingsherkunft.** Für θ und operative Quantile benötigen alle
+erforderlichen Tageslichtstunden des lokalen Tages vollständige
+`as_issued`-Daten und Messwerte aller zugeordneten Module. Ein einziger Tag mit gemischter Herkunft entwertet keine
+anderen Tage. Die Shademap darf auch geeignete Analyse- und eingeschränkte
+Day-1-Daten bei belegter Schneelage und erfüllten Geometrieprüfungen nutzen.
+`training_provenance` nennt die beitragenden Ortsdaten und Quellen je
+Lerner (`shademap`, `bias`, `quantile`). Diese Day-1-Rekonstruktion ist
+vom archivierten Ausgabezeitpunkt der HA-Prognose zu unterscheiden.
+
 ### §12.2 Standardweg: die Aktion `run_bootstrap`
 
 `balcony_solar_forecast.run_bootstrap` läuft **in-process** in den
@@ -1528,7 +1662,7 @@ Refresh), sodass die importierte Shademap sofort die nächste servierte Kurve
 formt.
 
 **Antwort.** Die Aktion liefert **immer** die Summary
-`{days_used, days_skipped, date_range, weather_source, hours_by_weather_source, hours_missing_context, bias_cells,
+`{days_used, days_skipped, date_range, weather_source, hours_by_weather_source, hours_missing_context, training_provenance, bias_cells,
 shademap_channels, shademap_bins, shademap_samples, quantile_bins,
 quantile_samples, imported, duration_s}`; im Dry-Run zusätzlich ein `hint` auf
 `dry_run: false`.
@@ -1567,6 +1701,13 @@ HA-Box).
 - Werden **beide** angegeben, gewinnt `--site`.
 
 ### §12.4 Gemeinsamer HA-freier Kern
+
+Die Referenz für Tagesklarheit und Produktionsausfall berücksichtigt die
+elektrische Begrenzung der gesamten Gruppe einschließlich ungemessener
+Module. Erst danach wird die DC-Energie der tatsächlich gemessenen Teilmenge
+summiert. Unbegrenzte Werte bleiben für die physikalische Ursachenanalyse
+erhalten. Temperaturumrechnung, Begrenzung und Ausschluss von Mischstunden
+verwenden dieselben fachlichen Regeln in Stunden- und Viertelstundenrechnung.
 
 Historische Open-Meteo-Strahlungswerte sind Mittel der vorausgehenden Stunde:
 `parse_hourly_payload` verschiebt ihren Endstempel um eine Stunde auf den
@@ -1628,12 +1769,42 @@ Tagesabschnitts-Energie-Gate.
 
 ### §12.5 Import-Semantik
 
-`store.import_bootstrap` ist **additiv**:
+`import_bootstrap` bindet die Zielanlage vor dem Lesen der Datei. Nach dem
+Einlesen muss dieselbe Coordinator-Instanz registriert sein, auch wenn nur
+eine Anlage vorhanden war. Ein Reload beendet den Import ohne Übernahme.
 
-- Ein Payload **ohne** `quantile_state`-Schlüssel lässt den Live-Quantilring
-  unangetastet; ein Payload **mit** dem Schlüssel ersetzt ihn wie die anderen
-  beiden Lerner.
-- Vor dem Ersetzen wird ein **Rollback-Snapshot** abgelegt (§16.2).
+Mit `dry_run: true` führt die Aktion dieselbe Prüfung ohne Übernahme,
+Sicherung oder Neuberechnung durch. Die Vorschau zeigt Zielanlage, belegten
+Zeitraum sowie Entscheidung und Anzahl der Einträge vor und nach dem Import
+je Lernbereich. Die Antwort enthält `result.target`, `result.date_range`
+und `result.sections` mit `action` (`replace` oder `preserve`), `before`
+und `after`. Fehlen Datumsbelege, bleibt der Zeitraum unbekannt.
+Bei `import_bootstrap` bleibt der Standard `false`. Bei `run_bootstrap`
+ist er weiterhin `true`.
+
+Ein Import **ersetzt** jeden zugelassenen Lernbereich als Ganzes. Die
+validierten Einzelwerte werden nicht mit den bisherigen Zellen vermischt.
+
+- `bias_state.cells` und `shademap_state.channels` sind Pflichtstrukturen.
+  Explizit leere Maps unterscheiden sich von fehlenden oder beschädigten
+  Abschnitten. Widersprüche zwischen belegten Trainingstagen, zugehörigen
+  Daten und Wetterquellen führen zur Ablehnung. Wenn vorhanden, wird auch `quantile_state.bins` vorab geprüft.
+  Fehlt der Quantilabschnitt, bleibt der vorhandene Ring erhalten.
+- Bei rein geometrischen Belegen bleiben Bias und Quantile unverändert.
+  Nur bei einer Altdatei mit unbekannter Trainingsherkunft erlaubt
+  `allow_unverified_training: true` die ausdrückliche Übernahme ihrer
+  Prognoselerner. Standard ist `false`. Belegte Analysewerte werden dadurch
+  nicht zu Vortagsprognosen. Die Diagnose unterscheidet unbestätigte Importe
+  von belegten Trainingsdaten.
+- Vorschau und Import prüfen auch die Speicherbarkeit der Daten mit dem
+  JSON-Encoder von HA, einschließlich Zählern und Schlüsseln. Bei einem
+  Schreibfehler oder einer bis zum HA-Stopp aufgeschobenen Sicherung
+  bleibt die Übernahme aus. Die alten Lerner und der Rücksetzring bleiben
+  bis zur positiven Schreibbestätigung gültig. Ein bereits bestätigter
+  Schreibvorgang bleibt auch bei Abbruch des Aufrufers wirksam.
+- Alle Prüfungen erfolgen vor dem Rollback-Snapshot (§16.2). Bei Ablehnung
+  ändern sich weder Lerner noch Rücksetzpunkte. Das tolerante Laden lokaler
+  Speicherstände bleibt unabhängig von der Importprüfung.
 - **Site-Signatur-Prüfung:** `bootstrap_build.site_signature` ist ein
   semantischer Digest über Standort, vollständige Ebenengeometrie und
   Horizonte, Shade-Pools, elektrische Gruppen samt Mitgliedschaft/Grenze/η,
@@ -1644,8 +1815,8 @@ Tagesabschnitts-Energie-Gate.
 - **n-Cap:** backfillte Shademap-Bins erhalten ihr `n` auf `BOOTSTRAP_MAX_BIN_N`
   gedeckelt, weil ihre Samples stundengeglättet sind — die feineren
   15-min-Live-Daten sollen sie schnell überschreiben.
-- Unbekannte Schema-Versionen werden **abgelehnt**; alle Werte innerhalb eines
-  wohlgeformten Payloads werden geklemmt, nie zurückgewiesen.
+- Unbekannte Schema-Versionen und beschädigte Strukturen werden abgewiesen.
+  Fachliche Grenzwerte gültiger numerischer Inhalte werden weiterhin geklemmt.
 
 ### §12.6 Quantil-Seeding
 
@@ -1678,6 +1849,14 @@ erfindet keine Werte.
 Repair-Issue. `get_forecast` liefert bei fehlgeschlagenem Coordinator-Update leere Kurven,
 der Energy-Hook liefert `None`. Diagnostics meldet das aktuelle Alter und den
 aktuellen Fehler ohne den alten Forecast als verfügbar auszuweisen.
+
+Für eine verfügbare Kurve beziehen sich `source_status`, `degraded`,
+`weather_age_seconds` und `last_error` im Diagnosedownload auf die
+veröffentlichte Ausgabe. Das Alter läuft seit dem damals verwendeten Abruf
+weiter. `last_fetch_age_min` zeigt getrennt das Alter des letzten guten
+Wetterabrufs. Es kann bereits null sein, während die vorherige Kurve noch
+angezeigt wird, etwa nach einem abgebrochenen Rechenlauf.
+
 Die Prognose-Entitäten gehen ehrlich auf `unavailable`, statt
 stille Altwerte zu halten; Diagnose-Entitäten bleiben **immer** verfügbar, damit
 „wir sind degradiert" auch dann lesbar ist, wenn die Prognose selbst fehlt.
@@ -1766,7 +1945,18 @@ DC-Referenz je UTC-Stunde. `invalid_weather_slots` kennzeichnet 15-Minuten-Slots
 mit unvollständigen Wetterdaten. Mit `include_capture_metadata: true` liefert der
 Dienst zusätzlich SHA-256-Kennungen für die aktuelle und die beim Rechnen verwendete
 Zuordnung der DC-Messkanäle zum Konfigurationseintrag. Damit kann eine Auswertung
-falsch gepaarte Messungen erkennen. `night_zero_slots` weist physikalisch bestätigte
+falsch gepaarte Messungen erkennen. Bei vollständigem Herkunftsnachweis
+enthält `forecast_series` den Softwarestand `integration_version`, Modellvertrag
+`model_contract`, Konfigurationshash `config_sha256` und Ausgabestatus `status`
+der veröffentlichten Rechengeneration. Dieser Vergleichshash
+(`series_config_sha256` im Archiv) erfasst ungerundete Standortdaten,
+Zeitzone, aktive Lernregeln und Schalter einschließlich Bändern und Ensemble.
+Laufende Lernwerte, Intraday-Faktor und Wetter sind keine Seriengrenzen.
+Der gerundete Fingerprint für die Wiederanlernentscheidung bleibt separat.
+Das Aufnahmeprogramm trennt bei
+Änderungen die Reihen einschließlich ihrer geplanten Fehlstellen. Eine spätere
+Konfigurationsänderung darf alte Ausgaben nicht neu kennzeichnen.
+`night_zero_slots` weist physikalisch bestätigte
 Nacht-Nullen aus. `band_evidence_by_slot` bezeichnet, soweit vorhanden, die Herkunft
 des zugehörigen Bandes je Viertelstunde.
 
@@ -1807,7 +1997,11 @@ Provenienz (`at`, `date`, `day_offset`, `old_kwh`, `new_kwh`,
 `payload_refreshed` — letzteres genau dann wahr, wenn der Zählzyklus zugleich
 das Wetter-Payload ersetzt hat: echte Modell-Revision statt Lerner-Rauschen).
 Gezählt wird pro **Ziel-Kalenderdatum** — der Mitternachts-Rollover eines
-Tageswerts ist keine Revision. Der Zählerstand wird persistiert (additive
+Tageswerts ist keine Revision. Nach einem Wechsel der HA-Zeitzone dient
+die erste erfolgreiche Ausgabe als neue Vergleichsbasis, da sich die
+UTC-Grenzen des Zieltags verschieben können. Bereits erfasste Ereignisse
+und der reguläre Tageswechsel bleiben erhalten.
+Der Zählerstand wird persistiert (additive
 Store-Sektion, kein Schema-Bump, §16; die Vergleichs-Baseline bleibt bewusst
 flüchtig, damit ein Neustart keine Revision fabriziert) und steht im
 Diagnostics-Dump unter `store.curve_audit`.
@@ -1828,6 +2022,9 @@ Serving-Gate; ein trainierter konstanter Residualring kann deshalb auch bei
 kollabiertem Band als trainiert zählen. `weather_status` bleibt separat. Datierte
 Tage werden nicht als statistisch unabhängige Wetterepisoden bezeichnet. Der
 Quellenstatus-Sensor zeigt diesen Block auch während des Lernanlaufs.
+Die Prognoseaktion und der Diagnosedownload geben denselben Stand aus.
+Die Speicherdiagnose nennt `classifier_version` und `classifier_backup_at`.
+Das vollständige Backup bleibt im lokalen Store.
 
 Der Block `panel_weather` enthält einen ausschließlich beobachtenden
 Panel-/Wetterindikator: Zustand, Grund, Zahl nutzbarer Panels, elektrischer
@@ -1936,6 +2133,23 @@ Ein Diagnose-Sensor behauptet nie eine Wirkung, die er nicht hat.
   Intraday-Skalar plus breite Bänder.
 
 ### §15.2 Scoreboard-Berechnung
+
+Die zeitliche Zulassung folgt für reguläre Wertung, Parallelvergleich
+und die spätere Zählerauswertung derselben Regel. Maßgeblich ist der
+spätere Zeitpunkt von Ausgabe und Berechnung. Die Prüfung umfasst die erste
+positive Stunde der Referenz, beim Vergleich zusätzlich jene des Kandidaten,
+sowie bestätigte frühere Messproduktion. Eine positive Stunde vor Verfügbarkeit
+oder eine Ausgabe nach der lokalen Ausschlusszeit verhindert die Wertung.
+Das Alter bei der Nachholung ändert diesen Entscheid nicht. Die gesonderten
+Regeln für AC-Eigenverbrauch und den belegbaren Messbeginn bleiben erhalten.
+
+Ist im Archiv eine andere Ausgabezeitzone als die aktuelle HA-Zeitzone
+hinterlegt, setzt die Nachholung für diesen Tag aus. Dieselbe Datumsangabe
+kann dann einen anderen UTC-Zeitraum bezeichnen. Die vorhandenen Messungen
+und Wertungen bleiben erhalten. Aus dem Zonenwechsel entsteht kein
+Verspätungsbeleg. Bei Rückkehr zur ursprünglichen Zone gelten wieder die
+regulären Prüfungen. Ältere Ausgaben ohne Angabe der Zone durchlaufen die
+bisherigen Zeit- und Abdeckungsprüfungen.
 
 Nächtlich, **pro Vortag**, berechnet der Coordinator den Tages-kWh-Fehler der
 Motor-Prognose **as issued** gegen die **gemessene** Ist-Summe, plus die
@@ -2258,18 +2472,40 @@ heutigen Informationen vervollständigt. Der äußere Store bleibt Version 1.
 
 ### §16.3 Schreibsemantik
 
-Schreibvorgänge werden **gebündelt** über `async_delay_save` geplant.
-Payload-Writes sind zusätzlich **zeitgetaktet**
-(`PAYLOAD_MIN_SAVE_INTERVAL_SECONDS` = 6 h), sodass eine Wetteränderung
-höchstens alle sechs Stunden auf die Platte geht. Budget: **≤ 4 gebündelte
-Writes/Tag** (eMMC-Schonung). Der nächtliche Job und der Flush bei HA-Stop bzw.
-beim Unload garantieren eventuelle Persistenz. Vor dem finalen Flush endet
-alle vom Entry erfasste Arbeit; neue Schreiber werden nicht mehr zugelassen. Nach einem fehlgeschlagenen Setup werden vom Einrichtungsversuch ausgelöste Schreibvorgänge einschließlich Migrationen beendet. Ein unveränderter, bereits aktueller Store löst beim Retry keinen sofortigen Schreibvorgang aus.
+Der gesamte Store bündelt reguläre Änderungen der Wetterdaten, Diagnosen
+und Lerner über `async_delay_save`. Zwischen Routineausführungen liegen
+mindestens sechs Stunden (`STORAGE_MIN_SAVE_INTERVAL_SECONDS`). Weitere
+Änderungen verschieben den geplanten Termin nicht. Der letzte Routinetermin
+bleibt über Neustarts erhalten. Das Ziel von höchstens vier Ausführungen in
+24 Stunden gilt je Anlage. Die Anzahl der Aufrufe von `async_delay_save`
+ist kein Beleg für die Anzahl ausgeführter Speicherungen oder physischer
+Schreibzugriffe auf den Datenträger.
+
+Pflichtsicherungen bei Migration, nächtlichem Abschluss, Import, Rücksetzung,
+Rollback, HA-Stop und Unload werden gesondert behandelt. Vor dem finalen Flush
+endet die vom Entry erfasste Arbeit. Neue Schreiber werden nicht mehr zugelassen.
+Auch bei mehrfachem Abbruch des Aufrufers wartet die Integration auf das
+Ende eines bereits gestarteten Schreibvorgangs. Erst danach darf ein anderer
+Schreibvorgang übernehmen. So kann der ältere Stand den Abschlussstand
+nicht nachträglich überschreiben.
+
+Nach einem fehlgeschlagenen Setup werden vom Einrichtungsversuch ausgelöste
+Schreibvorgänge einschließlich Migrationen beendet. Ein unveränderter, bereits
+aktueller Store löst beim Retry keinen sofortigen Schreibvorgang aus.
+
+Bei fehlgeschlagener Sicherung bleiben Änderungen einer laufenden Instanz
+zur Wiederholung vorgemerkt. Eine beendete Instanz darf nach einem Fehler
+keinen neuen Schreibtermin anlegen und dadurch eine nachfolgende
+Installation überschreiben.
 
 Nach einem **harten Crash** dürfen Last-Good-Cache und As-issued-Log bis zu
 einige Stunden verlieren — akzeptiert, weil die Degradationsleiter (§13) greift.
 
 #### §16.4 Lade-Robustheit
+
+Ein fehlender oder ungültiger Cachezeitpunkt einschließlich eines Überlaufs
+bei der Umrechnung nach UTC verwirft ausschließlich den Wettercache. Danach
+ist ein neuer Abruf möglich. Ältere Zeitangaben ohne Offset gelten als UTC.
 
 **Validate-and-clamp je Sektion:** jede Sektion läuft durch ihre klemmende
 Dataclass. Ein korrupter, falsch geformter oder unbekannter Blob ergibt eine
@@ -2380,9 +2616,9 @@ kompakte Shademap-Transmittanz-Tabelle je Kanal (Template/Markdown) **plus** dem
 Hinweis, dass `dump_shademap` die rohen Polardaten für einen reicheren Plot
 liefert. Der Leistungsvergleich verwendet in der YAML-Vorlage DC für beide
 Reihen. Das erzeugte Dashboard verwendet bevorzugt ein AC-Paar und
-ersatzweise ein DC-Paar. Beim DC-Paar umfasst die Prognose die gesamte Anlage.
-Die Messreihe ist als Summe der gemessenen Module gekennzeichnet und kann
-deshalb nur einen Teil der Anlage abdecken. Fehlt ein zusammenpassendes Paar, darf nur eine
+ersatzweise ein DC-Paar. Ein DC-Paar im
+generierten Leistungsgraphen setzt vollständige Modulzuordnung voraus.
+Teilmessungen sind in der Modulauswertung getrennt gekennzeichnet. Fehlt ein zusammenpassendes Paar, darf nur eine
 verfügbare Prognose ohne Messreihe erscheinen. Installationsschritte in
 `docs/DASHBOARD.md`.
 
@@ -2393,12 +2629,28 @@ Statt das Referenz-YAML zu kopieren und Objekt-IDs von Hand anzupassen, richtet
 Entity-IDs dieser Installation** ein. Der Betreiber legt **einmal** über die UI
 ein leeres Dashboard an und ruft dann die Aktion auf.
 
-Die reine Konfig-Erzeugung liegt in `_dashboard.py` (HA-frei, bare unit-getestet).
-Sie spiegelt die Karten des mitgelieferten YAML, ersetzt das opt-in-ApexCharts-
-Snippet durch die gebündelte `custom:balcony-shade-profile-card` (§18.3), bettet
-an Stelle des per-Modul-History-Graphs die `custom:balcony-power-history-card`
-(§18.4) ein und **lässt Karten und Zeilen mit fehlenden Entitäten weg**, sodass
-eine Teilinstallation weiterhin rendert. Die IDs stammen aus der Entity-Registry
+Der HA-freie Generator in `_dashboard.py` erzeugt vier Ansichten in der
+HA-Sprache (Deutsch, ansonsten Englisch). Er verwendet die vorhandenen
+Entitäten und die beiden mitgelieferten Karten. Nicht vorhandene Quellen
+dürfen weder als gemessene Null noch als vollständige Anlage erscheinen.
+
+| Ansicht | Entscheidung und Grundlage |
+|---|---|
+| Heute | Aktuelle AC-Leistung und erwarteter Tagesertrag, Messanteil, geschätzte Lücke, Rest und Stand der Daten |
+| Verlauf | Messung und Prognose in derselben Einheit, Verlauf der Leistung und ausgegebene bzw. aktuelle Energiekurve |
+| Module | Modulmessungen und Verschattungsverlauf, Vergleichsdatum und Gruppenbezug |
+| Diagnose | Datenqualität, Lernstand, Fehlermaße, fehlende Messungen und nächste Schritte |
+
+Die Ressource der Verlaufskarte lädt auch das Anzeigeelement
+`custom:balcony-forecast-summary-card`. Seine Bereiche `projection`, `health`
+und `score` verwenden ausschließlich die im Frontend für diesen Benutzer
+verfügbaren Zustände der gewählten Anlage. Es gibt keine serverseitigen
+Messwertvorlagen. Bei fehlendem Summensensor erscheint ein Einrichtungshinweis.
+Namen und Entity-IDs einzelner Messquellen gelangen nicht in die gemeinsame
+Dashboard-Konfiguration. Der erwartete Tagesendstand gilt ausschließlich für
+den aktuellen Ortstag. Die Anzeige prüft Tageswechsel und Alter einmal pro Minute.
+Vorhandene persönliche Dashboards ändern sich durch ein Update nicht.
+Die IDs stammen aus der Entity-Registry
 (`{entry_id}_{key}` → reale `entity_id`), die gemessenen Modul-Sensoren aus
 Coordinator und Site-Config. Neu erzeugte Spezialkarten verwenden die Entry-ID als dauerhafte Zuordnung. Damit folgen sie über die Entity Registry auch späteren Umbenennungen.
 
@@ -2439,6 +2691,10 @@ Eine Archivcaption verwendet den tatsächlichen gespeicherten Ausgabezeitpunkt,
 soweit vorhanden, und behauptet keinen festen 01:30-Zeitpunkt.
 Beide Diagramme bieten beschriftete Controls, Zustandsangaben (`aria-pressed`),
 Diagrammbeschreibungen und eine per Tastatur zugängliche ausklappbare Wertetabelle.
+Die Achsen passen Teilung und Beschriftung der Kartenbreite an.
+Die effektive Schriftgröße der Teilstriche beträgt mindestens 12 CSS-Pixel.
+Fokus, geöffnete Tabellen und deren Scrollposition bleiben bei Aktualisierungen
+erhalten. Auswahl und Details sind auch per Tastatur und Touch zugänglich.
 
 `custom:balcony-shade-profile-card` (`frontend/shade_profile_card.js`) ist
 **abhängigkeitsfrei**: vanilla `HTMLElement` plus programmatisch erzeugtes SVG,
@@ -2463,6 +2719,17 @@ Attributen von §17.1:
   liefert die rein lesende Aktion `get_shade_profile`, aufgerufen über das
   stabile Low-Level-Websocket-`call_service` mit `return_response`.
 
+Die Profilwahl für Modul und Hauptdatum ist geteilt. Bis zur Bestätigung
+durch HA gilt das letzte bestätigte Profil. Eine abgelehnte oder ausbleibende
+Antwort führt zu einem Hinweis am Feld. Ältere Antworten dürfen eine neuere
+Auswahl nicht ersetzen. Der lokale Vergleich verwendet denselben Gruppen-
+oder Einzelbezug wie die Hauptkurve, auch in der Tabelle. Bei einer Gruppe
+sind zusätzlich zu `transmittance_individual` die parallelen Arrays
+`sample_n_individual` und `shade_horizon_individual` verfügbar. Die skalaren
+Felder `shaded_fraction_individual`, `mean_transmittance_individual`,
+`has_learned_data_individual` und `learned_bins_individual` beziehen sich nur
+auf den gewählten Kanal. Die beiden neuen Arrays werden nicht aufgezeichnet.
+
 ### §18.4 Power-History-Karte
 
 `custom:balcony-power-history-card` (`frontend/power_history_card.js`) zeigt im
@@ -2470,8 +2737,16 @@ Stil des Energie-Dashboards **gestapelte stündliche Balken der gemessenen
 Produktion je Modul** (aus den Recorder-Stundenstatistiken der
 `actual_entity`-Sensoren), überlagert von einer **gestrichelten Prognoselinie**,
 mit einem **Hover-Panel** je Stunde (Werte je Modul, Gesamt, Prognose). Die
-Modulkanäle werden auch bei einem aktuellen Zustand `unavailable` über die Entry-Zuordnung des Summensensors ermittelt. `balcony_solar_forecast/measurement_sources` liefert die lesbaren Kanäle. `balcony_solar_forecast/measurement_history` prüft das Leserecht des Benutzers auf den Summensensor und auf jede einzelne Quelle und beschränkt die angeforderte Historie auf die konfigurierte Anlage. Eine Abfrage umfasst höchstens acht Tage und enthält nur einzeln zugelassene Modulreihen. Sie aktualisiert sich alle **5 min**, aber **nur in der
-Live-Ansicht**; eine Vergangenheits-Ansicht ist statisch.
+Modulkanäle werden auch bei einem aktuellen Zustand `unavailable` über die Entry-Zuordnung des Summensensors ermittelt. `balcony_solar_forecast/measurement_sources` liefert die lesbaren Kanäle. `balcony_solar_forecast/measurement_history` prüft das Leserecht des Benutzers auf den Summensensor und auf jede einzelne Quelle und beschränkt die angeforderte Historie auf die konfigurierte Anlage. Eine Abfrage umfasst höchstens acht Tage und enthält nur einzeln zugelassene Modulreihen. Die Karte lädt das gewählte Fenster
+alle fünf Minuten erneut, auch für vergangene Tage und Wochen. So werden
+geänderte Zugriffsrechte berücksichtigt. Der gespeicherte Ausgabestand
+bleibt dabei unverändert. `site_comparable` bestätigt, dass jeder Anlageebene
+genau eine zugelassene Quelle entspricht und keine Statistik abgelehnt wurde.
+Das Feld gibt keine Namen oder Anzahl zurückgehaltener Quellen preis und
+ersetzt keinen Nachweis für einzelne Stunden. Bei abweichendem Messumfang
+entfällt der Vergleich mit der Gesamtanlage. Nach einem Fehler verschwinden
+die bisherigen Messwerte. Fehlende Berechtigung, noch fehlende Statistiken
+und technischer Ausfall werden soweit unterscheidbar getrennt angezeigt.
 
 **Tages-/Wochennavigation** (karten-lokal, nicht persistiert): eine Kopfzeile
 `◀ [Label] ▶` blättert den gewählten Tag (▶ deaktiviert am heutigen Tag); ein
@@ -2485,15 +2760,21 @@ dadurch unentdeckt in den Balken gelangen. Zugleich wird der laufende Tag nicht
 auf 24 Stunden extrapoliert. Das Fenster endet am gewählten Tag und springt in
 7-Tages-Schritten.
 
+**Heute** beginnt mit der aktuellen Prognose. In der Tagesansicht lässt
+sich bei vergleichbarer Messbasis die Nachtprognose für denselben Tag
+aus dem Archiv wählen. Der Wechsel beeinflusst die Messwerte nicht.
+
 **Vergangene Tage: as-issued statt Nachrechnen.** Im Tagesmodus zeigt die
 gestrichelte Linie für vergangene Tage die Prognose **wie ausgegeben** aus dem
 90-Tage-Ring (§16.2), gelesen über die schreibgeschützte Aktion
-`get_issued_forecast`. Das ist der **eingefrorene ~01:30-Stand ohne Rückschau**,
+`get_issued_forecast`. Das ist die **tatsächlich archivierte Ausgabe**,
 nie aus dem heutigen Lernstand nachgerechnet, sodass der Vergleich „ausgegeben
 vs. gemessen" ehrlich bleibt. Fehlt ein archivierter Snapshot, **entfällt die
 Linie** mit explizitem, datiertem Hinweis (inklusive „Archiv seit <Datum>" aus
 dem `oldest_available`-Feld der Antwort); eine gezeichnete Linie trägt eine
-Herkunfts-Beschriftung („Prognose (live)" vs. „Prognose (Stand 01:30)"). Die
+Herkunftsangabe. Für die Archivkurve ist `issued_at` in der Anlagenzeit
+maßgeblich. Die Planzeit um 01:30 Uhr ist kein Beleg für die Ausgabezeit.
+Die letzte Aktualisierung der Anzeige ist ein eigener Zeitpunkt. Die
 Wochenansicht überlagert je Tagesspalte eine gestrichelte Markierung auf Höhe der
 Prognose-Tagessumme: vergangene Tage aus dem Ring, der heutige Tag aus der
 Live-`wh_period`-Summe, Tage ohne Snapshot bleiben **ehrlich lückenhaft**.
@@ -2628,10 +2909,16 @@ bzw. `OPTIONAL`).
 | `dump_shademap` | `ONLY` | gelernte Schattenkarte als Polartabelle je Kanal (visuelle Prüfung gegen bekannte Hindernisse) | §9.1 |
 | `suggest_shade_groups` | `ONLY` | datengetriebener Gruppierungsvorschlag + Ähnlichkeitsmatrix + aktuelle Gruppierung | §9.3 |
 | `run_bootstrap` | `ONLY` | In-Process-Re-Bootstrap mit der Live-Config; **`dry_run` Default `true`** | §12.2 |
-| `import_bootstrap` | `OPTIONAL` | Import eines offline erzeugten Bootstrap-Payloads (additiv, mit Rollback-Snapshot) | §12.5 |
+| `import_bootstrap` | `OPTIONAL` | Vorschau mit `dry_run: true`, sonst Ersatz je zugelassenem Lernbereich mit Rollback-Snapshot | §12.5 |
 | `rollback_learners` | `OPTIONAL` | Bias + Shademap + Quantile gemeinsam aus dem Snapshot-Ring zurücksetzen (nur Zustand, keine Schalter) | §9.8, §16.2 |
 | `reset_day_ahead_bias` | `OPTIONAL` | alle gelernten θ-Zellen löschen; die Kurve fällt sofort auf Physik + Shademap | §9.5 |
 | `install_dashboard` | `OPTIONAL` | Observability-Dashboard mit den echten Entity-IDs schreiben (Marker-Gate, idempotent) | §18.2 |
+
+**Berechtigungen.** Für `run_bootstrap` einschließlich Probelauf,
+`import_bootstrap`, `rollback_learners`, `reset_day_ahead_bias` und
+`install_dashboard` gilt der HA-Adminvertrag. Ein unbekannter oder nicht
+administrativer Benutzer wird vor Datei-, Recorder- und Netzwerkzugriff
+abgewiesen. HA-interne Aufrufe ohne Benutzer-ID folgen dem HA-Standard.
 
 **Lese- vs. Schreibgrenze:** die `ONLY`-Aktionen sind — mit Ausnahme von
 `run_bootstrap` mit `dry_run: false` — **rein lesend** und dürfen weder
@@ -2679,6 +2966,45 @@ einem klaren Tag prüfen:
 
 ## §21 Qualitätssicherung: Referenzvektoren, Anker und maschinelle Wächter
 
+**Verbindliche Modellbewertung (§§11, 14 und 15).** Vor dem ersten Vergleich
+werden Ziel, Module, Messquellen, lokale Tage, Zeitfenster und Ausgabephasen
+festgelegt. Das gilt auch für die Zeitpunkte, an denen eine Prognose im
+Betrieb tatsächlich verfügbar sein muss. Optimierung und Auswahl verwenden
+frühere Zeiträume. Die spätere Testperiode bleibt bis zur Entscheidung getrennt.
+
+| Ziel | Einheit und Stichtag | Zulässige Vergleichswerte | Umgang mit Lücken und Nachweis |
+|---|---|---|---|
+| AC-Tagesertrag | Wh oder kWh, eingefrorene Nachtprognose | archivierte AC-Prognose und vollständige AC-Tagesmessung derselben Anlage | Keine heutige η-Rekonstruktion als Beleg. Prüfung über AC-Score und lokale Tagesgrenzen |
+| DC-Modulenergie | Wh je vorab gewähltem Intervall | dieselben Modulbindungen, Zeitfenster und vollständigen Leistungsstunden oder separat ausgewiesene Zählerdifferenzen | Fehlende Kanäle bleiben offen. Ausgabe- und Messzeitprüfung über `issue_timing` und `replay_benchmark` |
+| Momentane Leistung | W AC oder W DC, vorab festgelegter Messzeitpunkt und Vorlauf | zeitlich passende Leistung derselben Messbasis, identischer Umfang, gültige und frische Quellen | Kein Vergleich einer Momentanleistung mit Stundenenergie. Alter und Verfügbarkeit getrennt ausweisen |
+| Vorhersageband | P10 und P90 in der jeweiligen Zieleinheit | gleiches Ziel und Ausgabe wie beim Punktwert, Herkunft und Lernstand aus derselben Generation | Abdeckung, mittlere Breite und Anzahl gültiger Bänder ausweisen. Keine Ersatzintervalle bei fehlenden Grenzen |
+
+Für jedes Ziel werden MAE, vorzeichenbehafteter Bias (Prognose minus Messung),
+WAPE (Summe der absoluten Fehler geteilt durch die Summe der Messungen),
+Datenverfügbarkeit und, wo vorhanden, Bandgüte getrennt berichtet. Ein
+Nullnenner ergibt keine WAPE. Echte gemessene Nullen bleiben im Vergleich.
+Eine fehlende Beobachtung oder ein Platzhalter für unbrauchbare Wetterdaten
+gilt nie als Nullmessung. Überlappende Ausgaben zählen nicht als unabhängige Tage.
+
+**Entscheidung.** Nur die auf den vorab geplanten Intervallen vollständig
+vergleichbaren lokalen Testtage zählen. Ohne expliziten Teilplan muss jede
+Ausgabephase den ganzen Ortstag abdecken, einschließlich 23 bzw. 25 Stunden
+bei Zeitumstellung. Ein geplanter Ausfall bleibt im Nenner. Die Vorbewertung
+setzt mindestens 30 vollständige Tage, mindestens 5 % relativen MAE-Gewinn,
+eine positive Untergrenze des nach Ortstagen gepaarten 95-%-Bootstrapintervalls
+und keinen Verlust verfügbarer Referenzziele voraus. Teildaten sind
+explorativ und begründen keine Freigabe. Gemeinsame Gewitter- oder Nebeltage
+können zeitlich abhängig sein. Deshalb sind Wetterlagen, Vorlauf,
+Modulgruppen, Einschränkungen durch den Wechselrichter und saisonale Abdeckung
+vor einer Entscheidung fachlich zu prüfen. Für M4 und M8 werden Schattenbeginn,
+Übergang und vollständige Verschattung je Modul getrennt ausgewiesen.
+Eine Stunde, die mehrere Phasen umfasst, belegt keine getrennten Teilphasen.
+Es gibt keine automatische Aktivierung des Kandidaten.
+
+Die historische Begründung steht in [HISTORIE](HISTORIE.md) und den
+[Architekturentscheidungen](adr/). Das [Auswertungshandbuch](../scripts/validation/README.md)
+beschreibt Eingaben, Berechnung und die Grenzen der Stichprobe.
+
 **Golden-Tests gegen pvlib-Referenzvektoren** über alle Ebenen — inklusive
 Tiefstand 2–10° und der Konventionsgrenzen — sind **Merge-Blocker**. Die
 Vektoren werden über das eingecheckte Referenzskript in einer getrennten,
@@ -2700,10 +3026,15 @@ Genauigkeitsziel, weil die Anker durch Abtasten der Tageskurve bestimmt werden.
 **HA-Freiheit des Kerns:** `tests/core/` importiert die Kernmodule ohne HA.
 Ein AST-Importwächter prüft zusätzlich `core/` und `const.py` gegen HA- und
 Drittabhängigkeiten, einschließlich der einzigen lazy-aiohttp-Ausnahme (§2).
-Branch-Coverage wird separat berichtet; gezielte Mutationen prüfen fachliche
-Gates. Eine höhere Ausführungsquote ersetzt keine Regression mit beobachtbarer
-Verhaltensaussage. Die portable Suite deaktiviert das PHACC-Plugin; der echte
-HA-Lebenszyklus wird getrennt unter Linux geprüft.
+Die Zweigabdeckung wird getrennt berichtet. Gezielte Mutationen prüfen
+Gruppengrenzen, Alter der Messung, Nachholen fehlender Tage, Leistungsdimension,
+Importschema, Veröffentlichungsraster und Adminregistrierung. Jede unveränderte
+Probe muss erfolgreich sein und nach dem Eingriff an der fachlichen Aussage
+scheitern. Die portable Suite deaktiviert das PHACC-Plugin. Die separate
+HA-Suite prüft unter Linux unter anderem die Berechtigungen beim Aktionsaufruf,
+Recorder-Statistiken im Nachtlauf und den Lernzustand nach Schreibfehler,
+Wiederholung und Neustart. Karten- und HA-Tests teilen sich ein Antwortbeispiel
+für `measurement_history`.
 
 **Byte-Identitäts-Regressionen:**
 

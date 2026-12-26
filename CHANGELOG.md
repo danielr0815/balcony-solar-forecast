@@ -13,6 +13,66 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.35.0] - 2026-12-26
+
+### Upgrade notes
+
+- On first start, the integration saves the previous learner state before
+  switching weather classification to the midpoint of each 15-minute interval.
+  Bias factors are retained as starting values. Prediction intervals need
+  fresh observations, so their coverage may be limited during the transition.
+- Use an administrator account for bootstrap, import, rollback and bias reset.
+  Preview an import with `dry_run: true`. For older files with unknown weather
+  provenance, review the training source before using `allow_unverified_training`.
+- Check Repairs if multiple inputs share a meter. Forecasts continue while
+  learning and scoring are paused for affected inputs.
+- Run `install_dashboard` again to update a managed dashboard. Existing
+  personal dashboards are left in place during the upgrade.
+
+### Changed
+
+- Publish the forecast, learning references, correction metadata and curve
+  revisions together after checking that the weather is still usable.
+  Preserve the previous intraday state if a calculation is interrupted.
+  Discard an update if its time zone changes, retain the latest nightly score
+  and distinguish the published weather source from a pending refresh.
+- Exercise Recorder units, admin access and recovery from failed imports in
+  Home Assistant. Verify seven targeted mutations in the portable test suite.
+- Organize newly generated dashboards into Today, History, Modules and
+  Diagnostics. Edit individual panels and reuse inverters during setup.
+- Keep module and date controls aligned with confirmed HA profiles. Show
+  individual shading evidence and comparison dates in accessible tables.
+- Refresh permissions on historical charts and omit incompatible site totals.
+  Check both cards in Chromium against the same history example as HA.
+- Separate captured forecast series by software, model, configuration and
+  weather status. Evaluate model gains only on complete planned days and
+  report each module's predeclared wall-shadow phases independently.
+
+### Fixed
+
+- Wait for a pending storage write to finish even if import cancellation and
+  entry unload overlap. Rebase daily comparisons after a time zone change.
+- Match late training to the original correction layers and use the same
+  publication checks for archived forecasts and delayed counter comparisons.
+- Check shadow transitions and clipped DC references consistently. Require
+  repeated local measurements before overriding a fully opaque beam profile.
+- Classify irradiance at interval midpoint. Save the previous learners before
+  reopening bias cells and rebuilding intervals. Reuse equal seasonal profiles.
+- Report interval readiness in diagnostics and count ensemble contributions
+  only when the interval expands.
+- Preview file imports with `dry_run: true` and abort if the target reloads.
+  Hide weather request details from errors and isolate invalid cache dates.
+- Validate nested settings before conversion and retain cleared fields.
+  Recheck units before using legacy DC records for new learning or scores.
+- Coalesce routine store writes across all sections and save required checkpoints separately.
+- Protect learner actions with HA admin checks, validate import sections before
+  replacing state and report training origins. Use verified day-1 forecasts
+  for operational bias and intervals. Legacy training requires explicit opt-in.
+- Validate power statistics and unique sensor bindings. Recover intraday
+  samples from complete per-port intervals after reload.
+- Check forecast availability in the coming 24 hours, even when yesterday's
+  radiation history is missing.
+
 ## [0.34.1] - 2026-12-26
 
 ### Fixed

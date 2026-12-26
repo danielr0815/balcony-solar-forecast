@@ -8,7 +8,7 @@ from dataclasses import asdict, is_dataclass
 from datetime import datetime
 
 MODEL_CONTRACT = 'postclip-dc-ac-v2-positive-sky'
-_HASH_KEYS = {'config_sha256', 'learner_sha256', 'weather_sha256'}
+_HASH_KEYS = {'series_config_sha256', 'config_sha256', 'learner_sha256', 'weather_sha256', 'learning_basis_sha256'}
 _TEXT_KEYS = {'model_contract', 'integration_version', 'basis'}
 
 
@@ -27,7 +27,7 @@ def dc_bindings_digest(entry_id: str, site) -> str:
     """Identify the selected entry and its configured per-plane DC bindings."""
     return digest({
         "entry_id": entry_id,
-        "dc_sources": {p.name: p.actual_entity for p in site.planes if p.actual_entity},
+        "dc_sources": {p.name: p.actual_entity.strip().lower() for p in site.planes if p.actual_entity},
     })
 
 
@@ -37,6 +37,9 @@ def bounded_provenance(value: object) -> dict[str, str] | None:
     out = {}
     for key, item in value.items():
         if not isinstance(item, str):
+            continue
+        if key == 'correction_source' and re.fullmatch(r'[a-z_+]{1,40}', item):
+            out[key] = item
             continue
         if key in _HASH_KEYS and re.fullmatch(r'[a-f0-9]{64}', item) or key in _TEXT_KEYS and re.fullmatch(r'[A-Za-z0-9._-]{1,80}', item):
             out[key] = item

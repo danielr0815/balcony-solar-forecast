@@ -15,9 +15,10 @@ from custom_components.balcony_solar_forecast.core.types import (
     ShademapBin,
     ShademapState,
 )
-from custom_components.balcony_solar_forecast.store import ForecastStore, _empty_state
+from custom_components.balcony_solar_forecast.store import ForecastStore
 from tests.helpers.coordinator import _make_coordinator
-from tests.test_review_nightly_evidence import _five_minute_rows, _patch_day_statistics
+from tests.helpers.recorder import _five_minute_rows, _patch_day_statistics
+from tests.helpers.store import FakeStore
 
 
 def _issued(day, raw, slow, corrected):
@@ -35,9 +36,7 @@ def _hourly(day):
 
 async def test_twelfth_recorder_bucket_completes_score_without_refolding_learners(monkeypatch):
     c = _make_coordinator()
-    store = ForecastStore.__new__(ForecastStore)
-    store._data = _empty_state()
-    monkeypatch.setattr(store, "_schedule_save", lambda: None)
+    store = ForecastStore(None, "e1", store=FakeStore())
     c._store = store
     c.data = None
     c._site = replace(c._site, ac_actual_entity="sensor.total_ac")

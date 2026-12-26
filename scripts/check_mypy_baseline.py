@@ -22,7 +22,7 @@ ROOT = Path(__file__).resolve().parents[1]
 BASELINE = ROOT / "scripts" / "mypy_baseline.json"
 HA_BOUNDARIES = (
     "_forecast_access.py", "_operations.py", "_weather_cache.py",
-    "fetcher.py", "store.py", "coordinator.py",
+    "fetcher.py", "store.py", "coordinator.py", "_generation.py", "_curve_audit.py",
 )
 ERROR = re.compile(r"^(.+\.py):(\d+): error: (.+)  \[([^]]+)\]$")
 

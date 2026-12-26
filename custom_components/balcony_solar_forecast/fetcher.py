@@ -55,10 +55,7 @@ _REQUEST_TIMEOUT_SECONDS = 30.0
 # last-good cache and retries on its own cadence (SPEC §13 degradation ladder).
 _RETRY_AFTER_MAX_INLINE_SECONDS = 30.0
 
-# Near-term window (in 15-min samples) that must carry at least one non-null
-# radiation sample for a payload to count as usable: 24 h * 4 slots/h. The
-# model-horizon tail beyond this being null is normal and tolerated.
-_NEAR_TERM_M15_SAMPLES = 24 * 4
+_NEAR_TERM = timedelta(hours=24)
 
 
 class FetchError(Exception):
@@ -169,32 +166,42 @@ def validate_payload(payload: object) -> None:
     for var in OPEN_METEO_HOURLY:
         _require_array(hourly, var, nh)
 
-    # HTTP-200-with-nulls guard (SPEC §3/§13: validate beyond HTTP status,
-    # never degrade silently). Open-Meteo returns 200 with all-null value
-    # arrays on a model outage and for the tail beyond the model horizon.
-    # A structurally intact but content-empty payload must NOT be treated as
-    # a good forecast (it would parse to an all-zero PV day and poison the
-    # last-good cache). We require at least one non-null shortwave-radiation
-    # sample in the near-term window (the model horizon tail being null is
-    # normal and tolerated). This is retryable: a transient outage may clear.
-    swr = m15.get("shortwave_radiation")
-    if isinstance(swr, list):
-        window = swr[:_NEAR_TERM_M15_SAMPLES]
-        if window and all(v is None for v in window):
-            raise FetchError(
-                "Open-Meteo returned a null radiation window "
-                "(model outage / empty payload)",
-                retryable=True,
-            )
+
+def forecast_coverage(weather: WeatherSeries, now: datetime) -> tuple[int, datetime, int]:
+    """Prefer usable intervals in [now, now+24h), then the whole open horizon.
+
+    A long tail must not outweigh a gap tomorrow or a single expiring slot
+    today. Yesterday's samples lie outside both windows.
+    """
+    end = now + _NEAR_TERM
+    step = timedelta(minutes=SLOT_MINUTES)
+    near = total = 0
+    last_end = now
+    for slot in weather.slots:
+        if slot.usable and slot.start + step > now:
+            total += 1
+            if slot.start < end:
+                near += 1
+                last_end = slot.start + step  # parse_weather enforces increasing time
+    return near, last_end, total
+
+
+def has_near_term_weather(weather: WeatherSeries, now: datetime) -> bool:
+    return forecast_coverage(weather, now)[0] > 0
+
+
+def require_forecast(weather: WeatherSeries, now: datetime) -> tuple[int, datetime, int]:
+    """An outage can recover on retry. A real nighttime zero is a measurement."""
+    coverage = forecast_coverage(weather, now)
+    if not coverage[0]:
+        raise FetchError("Payload has no usable future weather intervals in the next 24 hours")
+    return coverage
 
 
 def radiation_coverage(payload: dict) -> int:
     """Count non-null shortwave-radiation samples in a payload (0 if absent).
 
-    A coarse "how much real forecast is in here" measure used by the
-    coordinator to refuse overwriting a good last-good cache with a payload
-    that carries strictly less non-null coverage (e.g. a partial-outage
-    response). Purely structural: never raises.
+    A structural diagnostic only. Cache selection uses forecast_coverage.
     """
     m15 = payload.get("minutely_15") if isinstance(payload, dict) else None
     if not isinstance(m15, dict):
@@ -474,10 +481,10 @@ class OpenMeteoFetcher:
         return parse_weather(payload)
 
     async def async_fetch_raw(
-        self, latitude: float, longitude: float, forecast_days: int
+        self, latitude: float, longitude: float, forecast_days: int, *, now: datetime | None = None,
     ) -> dict:
         """Fetch + validate and return the raw payload (for the last-good store)."""
-        return await self._async_fetch_payload(latitude, longitude, forecast_days)
+        return await self._async_fetch_payload(latitude, longitude, forecast_days, now=now)
 
     async def async_fetch_ensemble_raw(
         self, latitude: float, longitude: float
@@ -495,7 +502,7 @@ class OpenMeteoFetcher:
         )
 
     async def _async_fetch_payload(
-        self, latitude: float, longitude: float, forecast_days: int
+        self, latitude: float, longitude: float, forecast_days: int, *, now: datetime | None = None,
     ) -> dict:
         """Fetch + SHAPE-validate one payload with bounded retries.
 
@@ -509,7 +516,12 @@ class OpenMeteoFetcher:
         fail fast.
         """
         params = build_params(latitude, longitude, forecast_days)
-        return await self._fetch_validated(params, validate_payload)
+        reference = now if now is not None else datetime.now(UTC)
+
+        def validate_forecast(body: dict) -> None:
+            require_forecast(parse_weather(body), reference)
+
+        return await self._fetch_validated(params, validate_forecast)
 
     async def _fetch_validated(
         self, params: dict[str, str], validate, *, url: str | None = None

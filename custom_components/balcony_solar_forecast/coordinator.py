@@ -31,9 +31,10 @@ from __future__ import annotations
 import logging
 import math
 from collections import deque
-from collections.abc import Callable, Iterable, Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, replace
 from datetime import UTC, date, datetime, timedelta
+from types import MappingProxyType
 from typing import Any
 
 from homeassistant.config_entries import ConfigEntry
@@ -47,16 +48,26 @@ from homeassistant.util import dt as dt_util
 # Extracted concern groups (HA-glue level). The coordinator keeps every public /
 # tested method name as a thin delegate into these modules (code motion only —
 # SPEC unchanged); they reach coordinator state back through the ``coord`` param.
-from . import _actuals, _channel_health, _nightly, _scoreboard_glue
+from . import _actuals, _channel_health, _curve_audit, _nightly, _scoreboard_glue
 from ._actuals import (
     _actuals_from_stats,  # noqa: F401  re-exported for tests
     _is_frozen_channel,  # noqa: F401  re-exported for tests
-    _stat_row_datetime,
 )
 
 # Pure helpers moved to _glue_util; imported for the coordinator's own use AND
 # re-exported so the historical ``coordinator.<name>`` import path / monkeypatch
 # surface the tests rely on keeps resolving (# noqa: F401 = re-export only).
+from ._generation import (
+    BoundHooks,
+    ForecastGeneration,
+    band_metadata,
+    freeze_metadata,
+    freeze_result,
+    generation_for,
+    has_current_time_zone,
+    payload_metadata,
+    time_zone_state,
+)
 from ._glue_util import (
     _UNUSABLE_STATES,  # noqa: F401
     _complete_local_days,
@@ -75,16 +86,11 @@ from ._glue_util import (
     _slot_index_at,
     _usable_power,
 )
+from ._meter_bindings import conflicting_meters, dc_bindings, usable_ac_binding
 from ._nightly import _NIGHTLY_HOUR, _NIGHTLY_MINUTE
 from ._operations import LearnerOperations, owned_operation
-from ._weather_cache import WeatherCache, future_coverage
+from ._weather_cache import WeatherCache
 from .const import (
-    BAND_SLOT_BIN,
-    BAND_SLOT_ENSEMBLE,
-    BAND_SLOT_ENVELOPE,
-    BAND_SLOT_NEUTRAL,
-    BAND_SOURCE_ENSEMBLE,
-    BAND_SOURCE_ENVELOPE,
     BAND_SOURCE_LEARNED,
     CHANNEL_INSTANT_PLAUSIBILITY_MAX_WP_FRAC,
     CLASSIFIER_VERSION,
@@ -104,7 +110,6 @@ from .const import (
     CORRECTION_SOURCE_SHADEMAP,
     CORRECTION_SOURCE_SHADEMAP_DAY_AHEAD,
     DATA_KEY_BAND_SOURCE,
-    DATA_KEY_BAND_SOURCE_BY_DAY,
     DATA_KEY_BIAS_CELLS,
     DATA_KEY_CORRECTED_HOURLY_WH,
     DATA_KEY_CORRECTION_SOURCE,
@@ -135,7 +140,6 @@ from .const import (
     FORECAST_RESP_KEY_P10,
     FORECAST_RESP_KEY_P50,
     FORECAST_RESP_KEY_P90,
-    HEADLINE_REVISION_THRESHOLD_KWH,
     INTRADAY_MAX_STEP_PER_TICK,
     INTRADAY_MIN_MODELED_WH,
     INTRADAY_MIN_SUN_ELEVATION_DEG,
@@ -155,7 +159,6 @@ from .const import (
     OPEN_METEO_URL,
     RECOMPUTE_INTERVAL_SECONDS,
     RLS_MIN_SAMPLES,
-    SENSOR_MEASURED_DC_TOTAL,
     SLOT_HOURS,
     SLOT_MINUTES,
     STATUS_CACHED,
@@ -206,58 +209,21 @@ from .fetcher import (
     FetchError,
     OpenMeteoFetcher,
     build_params,
+    has_near_term_weather,
     parse_ensemble,
 )
 from .store import ForecastStore, _empty_curve_audit
 
 _LOGGER = logging.getLogger(__name__)
 
-# The three published AC day-headline keys, indexed by day offset (today=0) —
-# the values whose significant revisions the curve audit counts (SPEC §14.4).
-_HEADLINE_KEYS_AC = (
-    "energy_today_kwh_ac",
-    "energy_tomorrow_kwh_ac",
-    "energy_d2_kwh_ac",
-)
+_IntradaySample = bias_mod.IntradaySample
 
 
-# ---------------------------------------------------------------------------
-# Duck-typed sample container handed to core/bias.py. The bias contract only
-# requires attribute access (SPEC §9.5: "may realise it as a frozen dataclass");
-# the coordinator builds these so the two owners share only the const tunables.
-# (The nightly ``_DayAheadSample`` sibling lives in ``_nightly.py``.)
-# ---------------------------------------------------------------------------
-
-
-@dataclass(frozen=True, slots=True)
-class _IntradaySample:
-    """One trailing-window observation for the intraday scalar (k_c space)."""
-
-    at: datetime
-    measured_kc: float
-    modeled_kc: float
-    modeled_wh: float
-
-
-def _measured_power_rows(rows: Iterable[Mapping[str, Any]] | None) -> list[tuple[datetime, float]]:
-    """Reduce one entity's short-term stat rows to ``[(utc_time, mean_w)]`` (pure).
-
-    Used by the A7 intraday ring re-arm: ``start`` is disambiguated via
-    ``_stat_row_datetime`` (epoch SECONDS from the in-process
-    ``statistics_during_period`` API vs. MS from the WebSocket layer — the
-    historical epoch bug, mirrored from ``_actuals``). Rows without a usable
-    ``mean`` or an unparseable ``start`` are dropped. Never raises.
-    """
-    out: list[tuple[datetime, float]] = []
-    for row in rows or ():
-        mean = row.get("mean")
-        if mean is None:
-            continue
-        ts = _stat_row_datetime(row.get("start"))
-        if ts is None:
-            continue
-        out.append((ts, float(mean)))
-    return out
+@dataclass(slots=True)
+class _IntradayTick:
+    scalar: float
+    samples: deque[_IntradaySample]
+    rearmed: bool
 
 
 class BalconySolarCoordinator(DataUpdateCoordinator[dict[str, Any] | None]):
@@ -334,14 +300,7 @@ class BalconySolarCoordinator(DataUpdateCoordinator[dict[str, Any] | None]):
         # Per-hour (f10, f90) relative-spread factors, recomputed every cycle
         # against the CURRENT deterministic weather; None when unavailable.
         self._ensemble_factors: dict[str, tuple[float, float]] | None = None
-        self._result_provenance: tuple[ForecastResult, dict[str, str]] | None = None
-        self._result_reference_context: tuple[ForecastResult, dict[datetime, float], WeatherSeries] | None = None
-        self._result_correction_context: tuple[ForecastResult, ShademapState | None, dict[str, Any]] | None = None
-        # Which source shaped TODAY's band slots (const BAND_SOURCE_*), for the
-        # P10/P90 sensors' ``band_source`` attribute. Recomputed per hooks build.
-        self._band_source: str = BAND_SOURCE_LEARNED
-        # Per-LOCAL-day band-provenance counts (SCT-4), recomputed per hooks build.
-        self._band_source_by_day: dict[str, dict[str, int]] = {}
+        self._generation: ForecastGeneration | None = None
         # Curve audit (SPEC §14.4): the persisted revision counters (loaded
         # lazily from the store on first use) + the RAM-only per-date baseline
         # the next tick compares against. The baseline is deliberately NOT
@@ -374,8 +333,6 @@ class BalconySolarCoordinator(DataUpdateCoordinator[dict[str, Any] | None]):
         # has a curve to reference; the flag stops any refill after that (the
         # samples are re-derivable raw data, but re-armed exactly once).
         self._intraday_rearmed: bool = False
-        # Correction source shaping the served curve this cycle.
-        self._correction_source: str = CORRECTION_SOURCE_NONE
 
         # --- Persisted learner state (validate-and-clamp on load) -----------
         # Loaded lazily from the store on first refresh (store is async-loaded
@@ -405,18 +362,6 @@ class BalconySolarCoordinator(DataUpdateCoordinator[dict[str, Any] | None]):
         # Collapse detector: the frozen local date is persisted in DriftState
         # (collapse_frozen_date) so a mid-day restart keeps the freeze; there is
         # no transient copy here (SPEC §9.8).
-
-        # Last computed ForecastResult (for the nightly per-plane snapshot).
-        self._last_result: ForecastResult | None = None
-
-        # Per-slot day-ahead (RLS θ) factor of the LAST engine pass, keyed by the
-        # slot.start datetimes ``_last_result`` is aligned to. Cached so the
-        # intraday sampler can reference the θ-corrected modeled curve (the served
-        # curve minus the intraday scalar), not pure raw — otherwise θ and the
-        # intraday scalar would double-correct the same morning error (A2). Empty
-        # when the day-ahead layer is inactive => the sampler falls back to raw,
-        # matching the served curve (which then carries no θ either).
-        self._day_factor: dict[datetime, float] = {}
 
         # --- Shade-profile diagram selection (SPEC §17) ---------------------
         # Which module/plane + local date the shade-profile sensor renders. The
@@ -484,12 +429,17 @@ class BalconySolarCoordinator(DataUpdateCoordinator[dict[str, Any] | None]):
 
     @property
     def forecast_provenance(self) -> dict[str, Any]:
-        """Live availability and weather age, including failed refreshes."""
-        available = self.last_update_success and bool(self.data)
-        age = self.weather_age_seconds_live
-        status = (self._status_for_age(timedelta(seconds=age))
-                  if available and age is not None else STATUS_UNAVAILABLE)
-        error = self._last_error
+        """Describe the issued curve even if a newer fetch is still computing."""
+        data = self.data if self.last_update_success else None
+        available = bool(data)
+        status = data.get("status", STATUS_UNAVAILABLE) if data else STATUS_UNAVAILABLE
+        generation = getattr(self, "_generation", None)
+        age: float | None
+        if data and generation is not None and generation.fetched_at is not None:
+            age = max(0.0, (dt_util.utcnow() - generation.fetched_at).total_seconds())
+        else:
+            age = self.weather_age_seconds_live
+        error = data.get("last_error") if data else self._last_error
         if not self.last_update_success and error is None:
             exception = getattr(self, "last_exception", None)
             error = str(exception) if exception is not None else None
@@ -511,6 +461,10 @@ class BalconySolarCoordinator(DataUpdateCoordinator[dict[str, Any] | None]):
         exception (SPEC §9.8). The intraday scalar is deliberately NOT loaded
         (transient, re-init 1.0).
         """
+        if await self._store.async_upgrade_classifier(self._config_fingerprint()):
+            self._learner_states_loaded = False
+            if self._store.get_bias_state().cells:
+                self._raise_repair_issue(ISSUE_CONFIG_CHANGED_BIAS_RESEED)
         self._load_learner_states()
         _channel_health.reconcile_eta_source(self, self._inverter_cal_source())
         # A user who re-enabled a drift-auto-disabled layer via the options flow
@@ -613,6 +567,10 @@ class BalconySolarCoordinator(DataUpdateCoordinator[dict[str, Any] | None]):
             and drift.day_ahead_option_seen
             != self._learner_config.day_ahead_enabled
         )
+        fast_basis_changed = (
+            drift.fast_option_seen is not None
+            and drift.fast_option_seen != self._learner_config.fast_enabled
+        )
         if day_ahead_reenabled and (
             drift.day_ahead_disabled or drift.fast_disabled
         ):
@@ -675,7 +633,7 @@ class BalconySolarCoordinator(DataUpdateCoordinator[dict[str, Any] | None]):
                 self._bias_state, n_cap=DAY_AHEAD_BIAS_RESEED_N
             )
             self._persist_bias_state()
-        if slow_basis_changed or day_ahead_basis_changed:
+        if slow_basis_changed or day_ahead_basis_changed or fast_basis_changed:
             # Quantile residuals are defined against the corrected issued
             # curve; never mix rings from two different correction stacks.
             self._quantile_state = QuantileState()
@@ -685,34 +643,35 @@ class BalconySolarCoordinator(DataUpdateCoordinator[dict[str, Any] | None]):
             self._persist_drift_state()
 
     @owned_operation(mutate=True)
-    async def async_import_bootstrap(self, data: dict) -> dict:
-        """Ingest an offline backfill bootstrap (SPEC §12.5).
-
-        Delegates schema validation, clamping, the site-signature check and the
-        n-credit cap to ForecastStore.import_bootstrap (which also pushes a
-        rollback snapshot), then re-syncs the in-memory learner state from the
-        store — the one-shot _load_learner_states guard would otherwise serve
-        the stale pre-import state until the next restart — and recomputes so the
-        imported shademap shapes the very next served curve. Raises ValueError on
-        a schema / site mismatch (the service layer maps it to
-        ServiceValidationError).
-        """
-        self._store.import_bootstrap(
-            data, expected_signature=self._site_signature()
-        )  # may raise ValueError
-        self._bias_state = self._store.get_bias_state()
-        self._shademap_state = self._store.get_shademap_state()
-        self._quantile_state = self._store.get_quantile_state()
-        summary = {
-            "bias_cells": len(self._bias_state.cells),
-            "shademap_channels": len(self._shademap_state.channels),
-            "shademap_bins": sum(
-                len(b) for b in self._shademap_state.channels.values()
-            ),
-            "quantile_bins": len(self._quantile_state.bins),
+    async def async_import_bootstrap(
+        self, data: dict, *, allow_unverified_training: bool = False, dry_run: bool = False,
+    ) -> dict:
+        """Plan or apply a bootstrap under the same learner lock (SPEC §12.5)."""
+        signature = self._site_signature()
+        plan = self._store.plan_bootstrap(
+            data,
+            expected_signature=signature,
+            allow_unverified_training=allow_unverified_training,
+        )
+        applied = not dry_run and bool(plan.updates)
+        if applied:
+            try:
+                await self._store.async_apply_bootstrap(plan)
+            finally:
+                # A cancelled caller may still have completed its atomic write.
+                self._bias_state = self._store.get_bias_state()
+                self._shademap_state = self._store.get_shademap_state()
+                self._quantile_state = self._store.get_quantile_state()
+            await self.async_request_refresh()
+        return {
+            **plan.summary(),
+            "dry_run": dry_run,
+            "applied": applied,
+            "site_signature_verified": data.get("site_signature") == signature,
         }
-        await self.async_request_refresh()
-        return summary
+
+    def bootstrap_provenance(self) -> dict:
+        return self._store.get_bootstrap_provenance()
 
     def get_shademap_state(self) -> ShademapState:
         """Current in-memory shademap for the dump_shademap polar diagnostic."""
@@ -825,15 +784,19 @@ class BalconySolarCoordinator(DataUpdateCoordinator[dict[str, Any] | None]):
             and bool(self._bias_state.cells)
         )
 
+    @property
+    def _last_result(self) -> ForecastResult | None:
+        generation = getattr(self, "_generation", None)
+        return generation.result if generation is not None else None
+
     def _profile_shademap(self) -> ShademapState | None:
         """Learned shade state actually bound to the issued forecast."""
         if not getattr(self, "last_update_success", True) or (getattr(self, "data", None) or {}).get("status") in (
             STATUS_PHYSICS_FALLBACK, STATUS_UNAVAILABLE,
         ):
             return None
-        context = getattr(self, "_result_correction_context", None)
-        if context is not None and context[0] is self._last_result:
-            return context[1]
+        if (generation := generation_for(self, self._last_result)) is not None:
+            return generation.shademap
         # A geometry preview can be requested before a forecast generation.
         return self._shademap_state if self._slow_active(frozen=self._slow_frozen()) else None
 
@@ -971,16 +934,9 @@ class BalconySolarCoordinator(DataUpdateCoordinator[dict[str, Any] | None]):
         # Drift diagnostics, loss verdicts and the collapse freeze all depend
         # on comparisons against the old forecast basis. Keep disable flags
         # because re-enabling a layer requires an explicit option transition.
-        self._drift_state = _replace_drift(
-            self._drift_state,
-            daily_mae={},
-            slow_loss_streak=0,
-            day_ahead_loss_streak=0,
-            fast_loss_streak=0,
-            loss_evidence={},
-            collapse_frozen_date=None,
-            version=2,
-        )
+        from .core.config_fingerprint import reset_drift_evidence
+
+        self._drift_state = reset_drift_evidence(self._drift_state)
         self._persist_drift_state()
         setter(current)
         _LOGGER.info(
@@ -1112,10 +1068,7 @@ class BalconySolarCoordinator(DataUpdateCoordinator[dict[str, Any] | None]):
         """Join entry work before the final write; no task may outlive its store."""
         self.async_shutdown_extra()
         await self._operations.close()
-        if failed_setup:
-            await self._store.async_flush_pending()
-        else:
-            await self._store.async_flush()
+        await self._store.async_close(failed_setup=failed_setup)
 
     # ------------------------------------------------------------------
     # Update cycle (recompute every tick; fetch on the slower timer)
@@ -1124,9 +1077,16 @@ class BalconySolarCoordinator(DataUpdateCoordinator[dict[str, Any] | None]):
     @owned_operation()
     async def _async_update_data(self) -> dict[str, Any] | None:
         now = dt_util.utcnow()
+        zone = time_zone_state(self, now)
+
+        def require_same_time_zone() -> None:
+            if time_zone_state(self, now) != zone:
+                raise UpdateFailed("Home Assistant timezone changed during forecast refresh; no forecast issued")
+
         self._load_learner_states()
         if self._due_for_fetch(now):
             await self._async_try_fetch(now)
+            require_same_time_zone()
 
         weather = self._cached_weather()
         if weather is None or self._last_fetched_at is None:
@@ -1140,7 +1100,7 @@ class BalconySolarCoordinator(DataUpdateCoordinator[dict[str, Any] | None]):
             raise UpdateFailed(
                 f"Weather image too old ({age}); no forecast issued"
             )
-        if not future_coverage(weather, now):
+        if not has_near_term_weather(weather, now):
             # A restored image may predate the component validity check, and
             # even a once-good truncated horizon can expire before its age limit.
             raise UpdateFailed(
@@ -1156,6 +1116,7 @@ class BalconySolarCoordinator(DataUpdateCoordinator[dict[str, Any] | None]):
         physics_only = status == STATUS_PHYSICS_FALLBACK
         if not physics_only and getattr(self, "_ensemble_enabled", False):
             await self._async_update_ensemble(now, weather)
+            require_same_time_zone()
         else:
             self._ensemble_factors = None
 
@@ -1168,23 +1129,27 @@ class BalconySolarCoordinator(DataUpdateCoordinator[dict[str, Any] | None]):
         # FRESH/CACHED), so a restart landing in a stale-weather window defers the
         # re-arm to the first fresh tick instead of wasting it. Best-effort: no
         # recorder stats => degrade to the previous neutral behaviour.
+        intraday = _IntradayTick(
+            self._intraday_scalar, deque(self._intraday_samples), getattr(self, "_intraday_rearmed", False),
+        )
         fast_on = self._learner_config.fast_enabled
-        if (not getattr(self, "_intraday_rearmed", False)
+        if (not intraday.rearmed
                 and self._last_result is not None
                 and fast_on
                 and status in (STATUS_FRESH, STATUS_CACHED)):
-            self._intraday_rearmed = True
+            intraday.rearmed = True
             try:
-                await self._async_rearm_intraday_ring(now, status)
+                await self._async_rearm_intraday_ring(now, status, samples=intraday.samples)
             except Exception:  # pragma: no cover - best-effort, never fatal
                 _LOGGER.debug("Intraday ring re-arm failed", exc_info=True)
+            require_same_time_zone()
 
         # FAST learner: refresh the intraday scalar from live actuals BEFORE the
         # engine pass; the engine applies it via hooks.slot_factor so the 15-min,
         # hourly and daily curves stay mutually consistent. Never fatal.
         if not physics_only:
             try:
-                self._update_intraday_scalar(now)
+                self._advance_intraday_tick(now, intraday)
             except Exception:  # pragma: no cover - learner never breaks the ladder
                 _LOGGER.warning("Intraday-scalar tick failed; serving previous", exc_info=True)
 
@@ -1192,39 +1157,27 @@ class BalconySolarCoordinator(DataUpdateCoordinator[dict[str, Any] | None]):
 
         diagnostic = {"status": "projection_unavailable"}
         prefix = await _day_projection.prefix(self, now, status, diagnostic=diagnostic)
-        previous_context = {
-            name: getattr(self, name, None)
-            for name in ("_result_provenance", "_result_inverter_eta",
-                         "_result_reference_context", "_result_capture_context",
-                         "_result_correction_context", "_result_trial_context")
-        }
+        require_same_time_zone()
         try:
-            result = await self._compute(weather, now, physics_only=physics_only)
+            candidate = await self._compute(weather, now, physics_only=physics_only, intraday=intraday)
         except Exception as err:  # pragma: no cover - engine owns correctness
             _LOGGER.exception("Forecast engine failed")
             raise UpdateFailed(f"Forecast engine error: {err}") from err
 
-        try:
-            data = self._build_data(result, dict(result.hourly_wh), now, status, age, track_revisions=False)
-            # Fetch, executor work and data assembly can straddle the end of
-            # the last usable interval. Check against the same clock we publish.
-            issued_at = dt_util.utcnow()
-            if not future_coverage(weather, issued_at):
-                raise UpdateFailed(
-                    "Cached weather has no usable future intervals at publication; no forecast issued"
-                )
-            self._track_headline_revisions(data, now)
-            data[DATA_KEY_CURVE_AUDIT] = self._curve_audit_summary(data, now, result)
-        except Exception:
-            # _compute binds the candidate context for data assembly. Restore
-            # the last publication's references if this candidate is discarded.
-            for name, context in previous_context.items():
-                setattr(self, name, context)
-            raise
-
-        self._last_result = result
-        self._correction_source = result.correction_source
-        data[DATA_KEY_CORRECTION_SOURCE] = result.correction_source
+        require_same_time_zone()
+        result = candidate.result
+        data = self._build_data(
+            result, dict(result.hourly_wh), now, status, age,
+            generation=candidate, track_revisions=False,
+        )
+        # Fetch, executor work and data assembly can straddle the end of the
+        # last usable interval. Check against the same clock we publish.
+        issued_at = dt_util.utcnow()
+        if not has_near_term_weather(candidate.weather, issued_at):
+            raise UpdateFailed(
+                "Cached weather has no usable future intervals at publication; no forecast issued"
+            )
+        audit = self._prepare_curve_audit(data, now, candidate.inverter_eta, candidate.fetched_at)
         data["issued_at"] = _iso(issued_at)
         try:
             projection = _day_projection.project(self, data, prefix, issued_at)
@@ -1235,6 +1188,18 @@ class BalconySolarCoordinator(DataUpdateCoordinator[dict[str, Any] | None]):
             diagnostic["status"] = "projection_error"
             _LOGGER.debug("AC day projection unavailable", exc_info=True)
         data["day_projection_status"] = diagnostic["status"]
+        if not has_near_term_weather(candidate.weather, dt_util.utcnow()):
+            raise UpdateFailed(
+                "Cached weather has no usable future intervals at publication; no forecast issued"
+            )
+        # No await between the audit commit, the generation swap, and HA's
+        # assignment of the returned data. All fallible assembly ran above.
+        require_same_time_zone()
+        self._commit_curve_audit(audit)
+        self._intraday_scalar = intraday.scalar
+        self._intraday_samples = intraday.samples
+        self._intraday_rearmed = intraday.rearmed
+        self._generation = candidate
         try:
             from . import _forecast_history
 
@@ -1244,54 +1209,57 @@ class BalconySolarCoordinator(DataUpdateCoordinator[dict[str, Any] | None]):
         return data
 
     async def _compute(
-        self, weather, now: datetime, *, physics_only: bool = False,
-    ) -> ForecastResult:
-        """Run the engine with the learner hooks bound over the persisted state.
+        self, weather: WeatherSeries, now: datetime, *, physics_only: bool = False,
+        intraday: _IntradayTick | None = None,
+    ) -> ForecastGeneration:
+        """Bind one set of inputs before yielding to the stateless engine."""
+        from .core.provenance import dc_bindings_digest
+        from .core.quantile_readiness import dated_evidence_days
 
-        The hook BINDING stays on the event loop (``_build_learner_hooks``
-        reads/writes coordinator state); only the pure engine pass runs in the
-        executor. That is race-free by construction: every hook closes over
-        freshly built per-pass dicts (``day_factor``, ``band_by_slot``), floats
-        captured by value, or the copy-on-write learner states —
-        ``shademap.update_bin`` returns a NEW ``ShademapState`` and every writer
-        rebinds ``self._shademap_state`` with one atomic attribute set, so the
-        ``beam_tau`` closure's bind-time reference is an immutable snapshot no
-        event-loop callback can mutate in place.
-        """
-        tz = dt_util.get_time_zone(self.hass.config.time_zone)
-        hooks = self._build_learner_hooks(weather, now, physics_only=physics_only)
-        shademap = self._shademap_state if hooks.beam_tau is not None else None
-        correction_diagnostics = self._correction_diagnostics(physics_only=physics_only)
+        time_zone, local_tz = time_zone_state(self, now)
+        tz = dt_util.get_time_zone(time_zone)
+        scalar = self._intraday_scalar if intraday is None else intraday.scalar
+        have_samples = bool(self._intraday_samples if intraday is None else intraday.samples)
+        bound = self._build_learner_hooks(weather, now, physics_only=physics_only, scalar=scalar)
+        hooks = bound.hooks
         site = self._site
-        provenance = self._calculation_provenance(weather, physics_only=physics_only)
+        shademap = self._shademap_state if hooks.beam_tau is not None else None
+        diagnostics = freeze_metadata({
+            **self._correction_diagnostics(
+                physics_only=physics_only, scalar=scalar, have_samples=have_samples,
+            ),
+            DATA_KEY_DRIFT_MAE: self._latest_drift_mae(),
+        })
+        provenance = self._calculation_provenance(weather, physics_only=physics_only, scalar=scalar)
+        provenance["correction_source"] = hooks.correction_source
         inverter_eta = (
             (hooks.inverter_efficiency, "learned")
             if hooks.inverter_efficiency is not None else self._configured_inverter_eta()
         )
-        day_factor = dict(self._day_factor)
-        from .core.provenance import dc_bindings_digest
-
         dc_bindings = dc_bindings_digest(self.entry.entry_id, site)
-        band_evidence = dict(getattr(self, "_band_evidence_by_slot", {}))
+        fetched_at = self._last_fetched_at
+        last_error = self._last_error
+        ac_meter_source = self._ac_comparison_source()
+        quantiles_enabled = self._quantiles_enabled
+        band_tz = tz or UTC
+        today = now.astimezone(band_tz).date()
+        dated_days = dated_evidence_days(self._quantile_state, today)
 
         def _run() -> ForecastResult:
             return compute_forecast(site, weather, now, tz=tz, hooks=hooks)
 
-        result = await self.hass.async_add_executor_job(_run)
-        # Bind identity before yielding to the executor. A later state/cache
-        # change must not relabel this result with a different training history.
-        self._result_provenance = (result, provenance)
-        self._result_inverter_eta = (result, inverter_eta)
-        # Keep the exact immutable input generation for the optional nightly
-        # comparison. Never rebuild learner hooks from later state.
-        self._result_trial_context = (result, site, weather, now, tz, hooks)
-        self._result_reference_context = (result, day_factor, weather)
-        self._result_capture_context = (result, dc_bindings, band_evidence)
-        self._result_correction_context = (result, shademap, correction_diagnostics)
-        return result
+        result = freeze_result(await self.hass.async_add_executor_job(_run))
+        bands = band_metadata(result, bound.learned_bands, today, band_tz, quantiles_enabled, dated_days)
+        return ForecastGeneration(
+            site=site, weather=weather, now=now, time_zone=time_zone, local_tz=local_tz,
+            tz=tz, hooks=hooks, result=result,
+            day_factor=bound.day_factor, shademap=shademap, provenance=MappingProxyType(provenance),
+            diagnostics=diagnostics, inverter_eta=inverter_eta, dc_bindings=dc_bindings,
+            bands=bands, fetched_at=fetched_at, last_error=last_error, ac_meter_source=ac_meter_source,
+        )
 
     def _calculation_provenance(
-        self, weather: WeatherSeries | None, *, physics_only: bool = False,
+        self, weather: WeatherSeries | None, *, physics_only: bool = False, scalar: float | None = None,
     ) -> dict[str, str]:
         from .const import INTEGRATION_VERSION
         from .core.provenance import MODEL_CONTRACT, digest
@@ -1299,14 +1267,28 @@ class BalconySolarCoordinator(DataUpdateCoordinator[dict[str, Any] | None]):
         provenance = {
             "model_contract": MODEL_CONTRACT, "integration_version": INTEGRATION_VERSION,
             "basis": "DC", "config_sha256": digest(self._config_fingerprint()),
+            "learning_basis_sha256": _nightly.learning_basis_digest(
+                self, frozen=self._slow_frozen(), physics_only=physics_only,
+            ),
             "learner_sha256": digest({} if physics_only else {
                 "bias": self._bias_state.to_dict(), "shade": self._shademap_state.to_dict(),
-                "quantiles": self._quantile_state.to_dict(), "intraday": self._intraday_scalar,
+                "quantiles": self._quantile_state.to_dict(),
+                "intraday": self._intraday_scalar if scalar is None else scalar,
                 "eta": self._effective_inverter_eta(), "gates": self._learner_config.to_dict(),
                 "drift": self._drift_state.to_dict(),
                 "ensemble": getattr(self, "_ensemble_factors", None),
             }),
         }
+        # A deployment comparison must distinguish even sub-rounding changes
+        # and operator switches. Reseeding deliberately has a coarser identity.
+        # Exclude changing samples/eta/nowcast from this series boundary.
+        provenance["series_config_sha256"] = digest({
+            "site": self._site.to_dict(), "time_zone": self.hass.config.time_zone,
+            "learner_options": self._learner_config.to_dict(),
+            "policy": provenance["learning_basis_sha256"],
+            "quantiles": self._quantiles_enabled,
+            "ensemble": getattr(self, "_ensemble_enabled", False),
+        })
         if weather is not None:
             provenance["weather_sha256"] = digest(weather)
         fetched = getattr(self, "_last_fetched_at", None)
@@ -1315,18 +1297,19 @@ class BalconySolarCoordinator(DataUpdateCoordinator[dict[str, Any] | None]):
         return provenance
 
     def _build_learner_hooks(
-        self, weather, now: datetime, *, physics_only: bool = False,
-    ) -> LearnerHooks:
+        self, weather, now: datetime, *, physics_only: bool = False, scalar: float | None = None,
+    ) -> BoundHooks:
         """Bind shademap.effective_tau into beam_tau and compose the intraday
         decay + day-ahead RLS bias into one per-slot factor (engine contract,
         engine.py LearnerHooks docstring)."""
+        scalar = self._intraday_scalar if scalar is None else scalar
         frozen = physics_only or self._slow_frozen()
         slow_active = self._slow_active(frozen=frozen)
         day_ahead_active = self._day_ahead_active(frozen=frozen)
         fast_active = (
             not physics_only
             and self._learner_config.fast_enabled
-            and self._intraday_scalar != INTRADAY_NEUTRAL
+            and scalar != INTRADAY_NEUTRAL
         )
 
         beam_tau = self._bind_beam_tau() if slow_active else None
@@ -1363,13 +1346,6 @@ class BalconySolarCoordinator(DataUpdateCoordinator[dict[str, Any] | None]):
                 if f != DAY_AHEAD_BIAS_NEUTRAL:
                     day_factor[slot.start] = f
 
-        # Cache θ for the intraday sampler (A2): it references the θ-corrected
-        # modeled curve so θ and the intraday scalar don't double-correct. Keyed
-        # by the identical slot.start datetimes the resulting ForecastResult is
-        # aligned to. _compute also binds a copy to that exact result before
-        # publishing it: a minute observer may run while the executor yields.
-        self._day_factor = day_factor
-
         # Per-slot quantile bands (SPEC §11.2): keyed by the identical
         # slot.start datetimes the engine iterates. Each slot's LEARNED band is
         # the empirical P10/P50/P90 of its (forecast cloud class x local day part)
@@ -1384,14 +1360,7 @@ class BalconySolarCoordinator(DataUpdateCoordinator[dict[str, Any] | None]):
         # ``getattr`` defaults keep a bare (__new__-built) coordinator — and any
         # pre-v0.16 cached state — working: the ensemble attrs only exist after
         # __init__ / an ensemble update.
-        self._band_source = BAND_SOURCE_LEARNED
-        # Per-LOCAL-day band provenance counts (SCT-4): compact summary of how each
-        # day's slots resolved (trained bin / envelope / ensemble / neutral), so a
-        # consumer can see WHICH days actually carry a trained band without a
-        # per-slot map hitting the Recorder.
-        band_source_by_day: dict[str, dict[str, int]] = {}
-        self._quantile_ready_slots: dict[datetime, bool] = {}
-        self._band_evidence_by_slot: dict[datetime, str] = {}
+        learned_by_slot: dict[datetime, QuantileBands] = {}
         band_by_slot: dict[datetime, QuantileBands] | None = None
         ens_factors = (
             getattr(self, "_ensemble_factors", None)
@@ -1402,8 +1371,6 @@ class BalconySolarCoordinator(DataUpdateCoordinator[dict[str, Any] | None]):
         if not physics_only and self._quantiles_enabled and (have_bins or ens_factors):
             bands: dict[datetime, QuantileBands] = {}
             today = dt_util.as_local(now).date()
-            ens_today = False           # ensemble covered >= 1 of today's slots
-            learned_spread_today = False  # learned band had spread on a today slot
             lon = self._site.longitude
             lat = self._site.latitude
             for slot in weather.slots:
@@ -1430,9 +1397,7 @@ class BalconySolarCoordinator(DataUpdateCoordinator[dict[str, Any] | None]):
                     )
                 else:
                     learned = QuantileBands.neutral()
-                # Cold gates return n=0; a trained constant ring can have a
-                # collapsed spread and still contributes genuine evidence.
-                self._quantile_ready_slots[slot.start] = learned.n > 0
+                learned_by_slot[slot.start] = learned
                 ens = None
                 if ens_factors:
                     hkey = (
@@ -1442,57 +1407,12 @@ class BalconySolarCoordinator(DataUpdateCoordinator[dict[str, Any] | None]):
                     )
                     ens = ens_factors.get(hkey)
                 b = ensembleband_mod.fuse_bands(learned, ens)
-                # Omit a neutral (identity) band so the engine's `if band:` path
-                # short-circuits an all-1.0 multiply.
-                neutral_band = b.p10 == 1.0 and b.p50 == 1.0 and b.p90 == 1.0
-                if learned.n > 0:
-                    evidence = "trained" if b == learned else "mixed"
-                else:
-                    evidence = "neutral" if neutral_band else "ensemble"
-                self._band_evidence_by_slot[slot.start] = evidence
-                if not neutral_band:
+                # Omit the identity band; the engine already uses that default.
+                if not b.p10 == b.p50 == b.p90 == 1.0:
                     bands[slot.start] = b
-                # Per-slot provenance -> per-day counts (same taxonomy as the
-                # today-level ``_band_source``): neutral (no band), envelope
-                # (ensemble widened a learned spread), ensemble (spread came from
-                # the ensemble alone) or bin (trained-bin spread, no ensemble).
-                if neutral_band:
-                    cat = BAND_SLOT_NEUTRAL
-                elif ens is not None:
-                    cat = (
-                        BAND_SLOT_ENVELOPE
-                        if not learned.collapsed
-                        else BAND_SLOT_ENSEMBLE
-                    )
-                else:
-                    cat = BAND_SLOT_BIN
-                day_counts = band_source_by_day.setdefault(
-                    local.date().isoformat(),
-                    {BAND_SLOT_BIN: 0, BAND_SLOT_ENVELOPE: 0,
-                     BAND_SLOT_ENSEMBLE: 0, BAND_SLOT_NEUTRAL: 0},
-                )
-                day_counts[cat] += 1
-                # Band-source accounting over TODAY's slots only.
-                if local.date() == today:
-                    if ens is not None:
-                        ens_today = True
-                    if not learned.collapsed:
-                        learned_spread_today = True
             band_by_slot = bands or None
-            # ensemble contributed anywhere today -> envelope, unless the learned
-            # band was collapsed on EVERY today slot (then the ensemble supplied
-            # the whole spread: the cold-start "ensemble" win). No ensemble today
-            # -> the default BAND_SOURCE_LEARNED set above stands.
-            if ens_today:
-                self._band_source = (
-                    BAND_SOURCE_ENVELOPE
-                    if learned_spread_today
-                    else BAND_SOURCE_ENSEMBLE
-                )
-        self._band_source_by_day = band_source_by_day
 
         slot_factor = None
-        scalar = self._intraday_scalar
         if fast_active or day_factor:
             def slot_factor(slot_start: datetime) -> float:
                 f = day_factor.get(slot_start, 1.0)
@@ -1523,10 +1443,13 @@ class BalconySolarCoordinator(DataUpdateCoordinator[dict[str, Any] | None]):
         # reshapes only the AC curve. ``getattr`` keeps a bare __new__-built
         # coordinator (tests) working with the neutral (untrusted) default.
         inverter_efficiency = None if physics_only else self._trusted_inverter_eta()
-        return LearnerHooks(beam_tau=beam_tau, slot_factor=slot_factor,
-                            correction_source=source, band_by_slot=band_by_slot,
-                            dayahead_factor=lambda start: day_factor.get(start, 1.0),
-                            inverter_efficiency=inverter_efficiency)
+        hooks = LearnerHooks(
+            beam_tau=beam_tau, slot_factor=slot_factor, correction_source=source,
+            band_by_slot=MappingProxyType(band_by_slot) if band_by_slot else None,
+            dayahead_factor=lambda start: day_factor.get(start, 1.0),
+            inverter_efficiency=inverter_efficiency,
+        )
+        return BoundHooks(hooks, MappingProxyType(day_factor), MappingProxyType(learned_by_slot))
 
     def _bind_beam_tau(self):
         """Bind ``shademap.effective_tau_pooled`` over the current ShademapState
@@ -1547,7 +1470,7 @@ class BalconySolarCoordinator(DataUpdateCoordinator[dict[str, Any] | None]):
         def beam_tau(channel, sun_az, sun_el, doy, static_prior):
             pool = pool_map.get(channel, (channel,))
             return shademap_mod.effective_tau_pooled(
-                shd, channels=pool, sun_az=sun_az, sun_el=sun_el,
+                shd, channels=pool, channel=channel, sun_az=sun_az, sun_el=sun_el,
                 doy=doy, static_prior=static_prior,
             )
 
@@ -1568,7 +1491,7 @@ class BalconySolarCoordinator(DataUpdateCoordinator[dict[str, Any] | None]):
         request_key = self._weather_request_key()
         await self._weather.async_refresh(
             now,
-            fetch=lambda: self._fetcher.async_fetch_raw(latitude, longitude, FORECAST_DAYS),
+            fetch=lambda: self._fetcher.async_fetch_raw(latitude, longitude, FORECAST_DAYS, now=now),
             persist=lambda payload, fetched_at: self._store.set_last_payload(
                 payload, fetched_at, request_key=request_key,
             ),
@@ -1694,7 +1617,7 @@ class BalconySolarCoordinator(DataUpdateCoordinator[dict[str, Any] | None]):
             "payload_age_seconds": age_s,
             "member_count": member_count,
             "hours_covered": len(getattr(self, "_ensemble_factors", None) or {}),
-            "band_source": getattr(self, "_band_source", BAND_SOURCE_LEARNED),
+            "band_source": (getattr(self, "data", None) or {}).get(DATA_KEY_BAND_SOURCE, BAND_SOURCE_LEARNED),
         }
 
     def _cached_weather(self) -> WeatherSeries | None:
@@ -1717,7 +1640,7 @@ class BalconySolarCoordinator(DataUpdateCoordinator[dict[str, Any] | None]):
         today = dt_util.as_local(dt_util.utcnow()).date().isoformat()
         return self._drift_state.collapse_frozen_date == today
 
-    def _update_intraday_scalar(self, now: datetime) -> None:
+    def _advance_intraday_tick(self, now: datetime, intraday: _IntradayTick) -> None:
         """Refresh the transient intraday scalar against Slow-only × θ from
         the previous tick, excluding its own intraday correction. The freshly computed scalar is
         rate-limited against the served one (SPEC §9.4:
@@ -1725,31 +1648,31 @@ class BalconySolarCoordinator(DataUpdateCoordinator[dict[str, Any] | None]):
         INTRADAY_NEUTRAL."""
         fast_on = self._learner_config.fast_enabled
         if not fast_on:
-            self._intraday_scalar = INTRADAY_NEUTRAL
+            intraday.scalar = INTRADAY_NEUTRAL
             return
         previous_result = self._last_result
         if previous_result is not None:
             sample = self._build_intraday_sample(previous_result, now)
             if sample is not None:
-                self._intraday_samples.append(sample)
-                self._trim_intraday_ring(now)
+                intraday.samples.append(sample)
+                self._trim_intraday_ring(now, intraday.samples)
         try:
             new_scalar = bias_mod.compute_intraday_scalar(
-                list(self._intraday_samples), now=now)
+                list(intraday.samples), now=now)
         except NotImplementedError:
-            self._intraday_scalar = INTRADAY_NEUTRAL
+            intraday.scalar = INTRADAY_NEUTRAL
         except Exception:  # pragma: no cover - defensive
             _LOGGER.debug("compute_intraday_scalar failed", exc_info=True)
-            self._intraday_scalar = INTRADAY_NEUTRAL
+            intraday.scalar = INTRADAY_NEUTRAL
         else:
             # Rate limit (SPEC §9.4): |new - prev| <= INTRADAY_MAX_STEP_PER_TICK
             # per 15-min recompute tick, so a full correction spreads over
             # ~1.5-2 h and one-tick jumps (live-observed 1.0 -> 0.38 in the
             # evening oscillation) become impossible. The reload start value
             # is INTRADAY_NEUTRAL, so the first tick moves at most one step.
-            prev = self._intraday_scalar
+            prev = intraday.scalar
             step = new_scalar - prev
-            self._intraday_scalar = prev + max(
+            intraday.scalar = prev + max(
                 -INTRADAY_MAX_STEP_PER_TICK, min(INTRADAY_MAX_STEP_PER_TICK, step))
 
     def _build_intraday_sample(
@@ -1824,16 +1747,19 @@ class BalconySolarCoordinator(DataUpdateCoordinator[dict[str, Any] | None]):
         reference = self._intraday_reference(result, now)
         if not reference:
             idx = _slot_index_at(result.slot_starts, now)
-            theta = self._day_factor.get(result.slot_starts[idx], 1.0) if idx is not None else 1.0
+            theta = self._reference_day_factors(result).get(result.slot_starts[idx], 1.0) if idx is not None else 1.0
             return _raw_power_now(result, now) * theta
         return sum(watts for name, watts in reference.items() if name in plane_names)
+
+    def _reference_day_factors(self, result: ForecastResult) -> Mapping[datetime, float]:
+        generation = generation_for(self, result)
+        return generation.day_factor if generation is not None else getattr(self, "_day_factor", {})
 
     def _intraday_reference(self, result: ForecastResult, now: datetime) -> dict[str, float]:
         idx = _slot_index_at(result.slot_starts, now)
         if idx is None:
             return {}
-        captured = getattr(self, "_result_reference_context", None)
-        factors = captured[1] if captured is not None and captured[0] is result else getattr(self, "_day_factor", {})
+        factors = self._reference_day_factors(result)
         theta = factors.get(result.slot_starts[idx], 1.0)
         return reference_power(result, idx, theta)
 
@@ -1884,181 +1810,121 @@ class BalconySolarCoordinator(DataUpdateCoordinator[dict[str, Any] | None]):
     def _read_live_actuals(self, now: datetime) -> dict[str, float]:
         """Keep channel identity until both dropout and saturation gates ran."""
         measured: dict[str, float] = {}
+        bindings = dc_bindings(self._site)
+        conflicts = conflicting_meters(self._site)
         for plane in self._site.planes:
-            if not plane.actual_entity:
+            entity = bindings.get(plane.name)
+            if entity is None or entity in conflicts:
                 continue
             value = _usable_power(
-                self.hass.states.get(plane.actual_entity), now,
+                self.hass.states.get(entity), now,
                 max_w=CHANNEL_INSTANT_PLAUSIBILITY_MAX_WP_FRAC * plane.wp,
             )
             if value is not None:
                 measured[plane.name] = value
         return measured
 
-    def _trim_intraday_ring(self, now: datetime) -> None:
+    @staticmethod
+    def _trim_intraday_ring(now: datetime, samples: deque[_IntradaySample]) -> None:
         """Drop samples older than the trailing window (bounded memory)."""
         cutoff = now - timedelta(minutes=INTRADAY_TRAILING_WINDOW_MINUTES)
-        while self._intraday_samples and self._intraday_samples[0].at < cutoff:
-            self._intraday_samples.popleft()
+        while samples and samples[0].at < cutoff:
+            samples.popleft()
 
     # ------------------------------------------------------------------
     # FAST learner: one-shot ring re-arm after a restart/reload (A7/SCT-2)
     # ------------------------------------------------------------------
 
     async def _async_rearm_intraday_ring(
-        self, now: datetime, status: str
+        self, now: datetime, status: str, *, samples: deque[_IntradaySample],
     ) -> None:
-        """Reconstruct the trailing intraday sample ring after a restart/reload.
-
-        The scalar itself is never persisted (SPEC §9.4), but the raw samples it is
-        derived from are re-derivable measurements: rebuild them from the
-        recorder's 5-min statistics of the site-total measured DC power sensor
-        (measured side) and the last forecast curve (θ-corrected modeled side —
-        the SAME basis the live sampler uses: bias-corrected, WITHOUT the intraday
-        scalar), so ``compute_intraday_scalar`` has >= INTRADAY_MIN_TRAILING_MINUTES
-        of history immediately instead of sitting neutral for hours (A7/SCT-2).
-
-        Guards (any miss => leave the ring empty, i.e. neutral, as before):
-          * fast learner enabled and not drift-disabled;
-          * the ring still empty (never double-fill a running ring);
-          * the served weather image FRESH/CACHED (a physics-fallback or
-            unavailable image would reconstruct against an untrustworthy curve);
-          * the site-total sensor + its recorder stats resolve.
-        The site-total sensor carries no per-plane breakdown, so the live path's
-        guard against TRANSIENT channel dropout cannot apply here; the modeled
-        side is instead restricted to the statically METERED planes (those with
-        an ``actual_entity`` — exactly what the site-total sensor sums), a
-        best-effort re-arm the organic live sampler then supersedes.
-        """
+        """Rebuild the recent ring from closed, individually measured DC ports."""
         result = self._last_result
-        if result is None:
+        if (result is None or not self._learner_config.fast_enabled
+                or samples or status not in (STATUS_FRESH, STATUS_CACHED)):
             return
-        if not self._learner_config.fast_enabled:
+        conflicts = conflicting_meters(self._site)
+        entities = set(dc_bindings(self._site).values()) - conflicts
+        if not entities:
             return
-        if self._intraday_samples:
-            return
-        if status not in (STATUS_FRESH, STATUS_CACHED):
-            return
-        entity_id = self._measured_total_stat_id()
-        if entity_id is None:
-            return
-        rows = await self._async_read_measured_total_stats(entity_id, now)
-        if not rows:
-            return
-        for sample in self._rearm_samples_from_rows(result, rows, now):
-            self._intraday_samples.append(sample)
-        self._trim_intraday_ring(now)
+        rows = await self._async_read_intraday_port_stats(entities, now)
+        if self._last_result is result and not samples:
+            samples.extend(self._rearm_samples_from_rows(result, rows, now))
 
-    def _measured_total_stat_id(self) -> str | None:
-        """Entity/statistic id of the site-total measured DC power sensor.
+    async def _async_read_intraday_port_stats(self, entities: set[str], now: datetime) -> dict:
+        """Read all relevant short-term power series in one Recorder job."""
+        from functools import partial
 
-        Resolved from the entity registry by the sensor's unique_id
-        (``{entry_id}_measured_dc_power_total``); a MEASUREMENT sensor's statistic
-        id equals its entity id. None when the sensor is not registered (e.g. no
-        plane has an ``actual_entity`` configured, so the sensor is never built).
-        """
-        try:
-            from homeassistant.helpers import entity_registry as er
-
-            registry = er.async_get(self.hass)
-            return registry.async_get_entity_id(
-                "sensor", DOMAIN,
-                f"{self.entry.entry_id}_{SENSOR_MEASURED_DC_TOTAL}",
-            )
-        except Exception:  # pragma: no cover - defensive
-            return None
-
-    async def _async_read_measured_total_stats(
-        self, entity_id: str, now: datetime
-    ) -> list[tuple[datetime, float]]:
-        """5-min mean site-total DC power over the trailing window (executor).
-
-        Returns ``[(utc_time, mean_watts)]`` from the recorder short-term
-        statistics; ``start`` is disambiguated via ``_stat_row_datetime`` (the
-        in-process API hands out epoch SECONDS — the historical epoch bug, mirrors
-        _actuals). Any failure yields ``[]`` so the caller degrades to neutral.
-        """
+        now = dt_util.as_utc(now)
+        end = now.replace(minute=now.minute - now.minute % SLOT_MINUTES, second=0, microsecond=0)
         start = now - timedelta(minutes=INTRADAY_TRAILING_WINDOW_MINUTES)
         try:
             from homeassistant.components.recorder import get_instance
 
-            def _read() -> list[tuple[datetime, float]]:
-                from homeassistant.components.recorder.statistics import (
-                    statistics_during_period,
-                )
-
-                stats = statistics_during_period(
-                    self.hass, start, now, {entity_id}, "5minute", {"power": "W"}, {"mean"},
-                )
-                return _measured_power_rows(stats.get(entity_id))
-
-            return await get_instance(self.hass).async_add_executor_job(_read)
-        except Exception:  # pragma: no cover - recorder may be unavailable
+            return await get_instance(self.hass).async_add_executor_job(partial(
+                _actuals.power_statistics, self.hass, start, end, entities, signed=False,
+            ))
+        except Exception:  # Recorder may be unavailable.
             _LOGGER.debug("Intraday re-arm stats read failed", exc_info=True)
-            return []
+            return {}
 
     def _rearm_samples_from_rows(
-        self,
-        result: ForecastResult,
-        rows: list[tuple[datetime, float]],
-        now: datetime,
+        self, result: ForecastResult, rows: dict[str, list[dict]], now: datetime,
     ) -> list[_IntradaySample]:
-        """Group 5-min site-total rows into engine 15-min slots and build one
-        ``_IntradaySample`` per PAST slot (k_c space), mirroring the live sampler.
-
-        The 5-min means of each slot are averaged into that slot's mean power; the
-        modeled side is the θ-scaled power of the METERED planes (those with an
-        ``actual_entity`` — the subset the site-total sensor sums; an unmetered
-        plane would otherwise inflate the modeled side and halve the scalar),
-        both normalised by the Haurwitz clear-sky reference so geometry/season
-        cancel. The slot
-        CONTAINING ``now`` is skipped so the reconstruction never collides with
-        the live sample the caller adds for the current tick (no double-samples).
-        Physically impossible 5-min total means are discarded before grouping.
-        Slots below INTRADAY_MIN_SUN_ELEVATION_DEG, below
-        INTRADAY_MIN_MODELED_WH or with no clear-sky reference (sun
-        down) are dropped, exactly as :meth:`_build_intraday_sample` gates them.
-        """
-        metered_planes = {p.name for p in self._site.planes if p.actual_entity}
-        measured_max_w = sum(
-            CHANNEL_INSTANT_PLAUSIBILITY_MAX_WP_FRAC * p.wp
-            for p in self._site.planes
-            if p.actual_entity
-        )
-        now_idx = _slot_index_at(result.slot_starts, now)
-        by_slot: dict[int, list[float]] = {}
-        for ts, mean_w in rows:
-            if not math.isfinite(mean_w) or mean_w < 0.0 or mean_w > measured_max_w:
-                continue
-            idx = _slot_index_at(result.slot_starts, ts)
-            if idx is None or idx == now_idx:
-                continue
-            by_slot.setdefault(idx, []).append(mean_w)
-
+        """Match three closed DC bins per module to that module's Slow-only × θ."""
+        if not rows:
+            return []
+        conflicts = conflicting_meters(self._site)
+        bindings = dc_bindings(self._site)
+        channels = {
+            plane.name: (
+                _actuals._five_minute_buckets(rows[entity]),
+                CHANNEL_INSTANT_PLAUSIBILITY_MAX_WP_FRAC * plane.wp,
+            )
+            for plane in self._site.planes
+            if (entity := bindings.get(plane.name)) in rows and entity not in conflicts
+        }
+        now = dt_util.as_utc(now)
+        cutoff = now - timedelta(minutes=INTRADAY_TRAILING_WINDOW_MINUTES)
         samples: list[_IntradaySample] = []
-        for idx in sorted(by_slot):
-            slot_start = dt_util.as_utc(result.slot_starts[idx])
-            # Same sun-elevation gate as the live sampler (SPEC §9.4): sub-5-deg
-            # slots are dawn/dusk noise and must not enter the ring here either.
-            if self._sun_elevation_deg(slot_start) < INTRADAY_MIN_SUN_ELEVATION_DEG:
+        factors = self._reference_day_factors(result)
+        for idx, stamp in enumerate(result.slot_starts):
+            slot = dt_util.as_utc(stamp)
+            if (slot < cutoff or slot + timedelta(minutes=SLOT_MINUTES) > now
+                    or self._sun_elevation_deg(slot) < INTRADAY_MIN_SUN_ELEVATION_DEG):
                 continue
-            means = by_slot[idx]
-            measured_w = sum(means) / len(means)
-            if self._intraday_sample_censored(result, slot_start, measured_w, metered_planes):
+            theta = factors.get(stamp, 1.0)
+            reference = {
+                plane.name: plane.slow_watts[idx] * theta for plane in result.plane_results
+                if idx < len(plane.slow_watts) and math.isfinite(plane.slow_watts[idx] * theta)
+                and plane.slow_watts[idx] * theta >= 0
+            }
+            hour = slot.replace(minute=0)
+            moments = range(slot.minute, slot.minute + SLOT_MINUTES, 5)
+            measured: dict[str, float] = {}
+            peaks: list[dict[str, float]] = [{}, {}, {}]
+            for name in reference.keys() & channels.keys():
+                buckets, max_w = channels[name]
+                bins = [buckets.get(hour, {}).get(minute) for minute in moments]
+                usable = [row for row in bins if row is not None and row[1] <= max_w]
+                if len(usable) != len(peaks):
+                    continue
+                measured[name] = math.fsum(mean / len(peaks) for mean, _ in usable)
+                for peak, (_, high) in zip(peaks, usable, strict=True):
+                    peak[name] = high
+            if not measured:
                 continue
-
-            modeled_w = self._modeled_power_for_planes(
-                result, slot_start, metered_planes)
-            modeled_wh = modeled_w * SLOT_HOURS
-            if modeled_wh < INTRADAY_MIN_MODELED_WH:
+            names = set(measured)
+            if any(censored_sample(reference, self._site.groups, sum(peak.values()), names, measured=peak)
+                   for peak in peaks):
                 continue
-            cs_ref_wh = self._clear_sky_ref_wh(slot_start)
-            if cs_ref_wh <= 0.0:
+            modeled_wh = math.fsum(reference[name] for name in names) * SLOT_HOURS
+            cs_ref_wh = self._clear_sky_ref_wh(slot)
+            if modeled_wh <= INTRADAY_MIN_MODELED_WH or cs_ref_wh <= 0.0:
                 continue
-            measured_wh = measured_w * SLOT_HOURS
             samples.append(_IntradaySample(
-                at=slot_start,
-                measured_kc=measured_wh / cs_ref_wh,
+                at=slot,
+                measured_kc=math.fsum(measured.values()) * SLOT_HOURS / cs_ref_wh,
                 modeled_kc=modeled_wh / cs_ref_wh,
                 modeled_wh=modeled_wh,
             ))
@@ -2231,6 +2097,7 @@ class BalconySolarCoordinator(DataUpdateCoordinator[dict[str, Any] | None]):
         status: str,
         age: timedelta,
         *,
+        generation: ForecastGeneration | None = None,
         track_revisions: bool = True,
     ) -> dict[str, Any]:
         """Shape the coordinator payload consumed by the platforms.
@@ -2263,7 +2130,7 @@ class BalconySolarCoordinator(DataUpdateCoordinator[dict[str, Any] | None]):
                 return None
             return round(values[now_idx], 1)
 
-        def complete_hourly(values: dict[str, float]) -> dict[str, float]:
+        def complete_hourly(values: Mapping[str, float]) -> dict[str, float]:
             # Engine rollups omit all-dark hours. Four valid zero slots still
             # establish a known zero in a public hourly curve.
             return {hour: values.get(hour, 0.0) for hour in hours}
@@ -2271,14 +2138,13 @@ class BalconySolarCoordinator(DataUpdateCoordinator[dict[str, Any] | None]):
         corrected_complete = complete_hourly(corrected_hourly)
         raw_hourly = result.raw_hourly_wh or result.hourly_wh
 
-        captured = getattr(self, "_result_provenance", None)
-        provenance = (dict(captured[1]) if captured is not None and captured[0] is result else
-                      self._calculation_provenance(self._cached_weather()))
+        provenance = (dict(generation.provenance) if generation is not None
+                      else self._calculation_provenance(self._cached_weather()))
         data: dict[str, Any] = {
             "status": status,
             "degraded": status != STATUS_FRESH,
             "weather_age_seconds": int(age.total_seconds()),
-            "last_error": self._last_error,
+            "last_error": generation.last_error if generation is not None else self._last_error,
             "power_now_w": current_power(result.total_watts),
             # Day-ahead (scalar-free) headline: stable across the day. The live
             # intraday nowcast stays in the watts/wh_period curve below, so on
@@ -2311,55 +2177,36 @@ class BalconySolarCoordinator(DataUpdateCoordinator[dict[str, Any] | None]):
         data[DATA_KEY_RAW_HOURLY_WH] = complete_hourly(raw_hourly)
         data["invalid_weather_slots"] = [_iso(slot) for slot in sorted(result.invalid_weather_slots)]
         data["night_zero_slots"] = [_iso(slot) for slot in sorted(result.night_zero_slots)]
-        capture_context = getattr(self, "_result_capture_context", None)
-        if capture_context is not None and capture_context[0] is result:
-            data["forecast_dc_bindings_sha256"] = capture_context[1]
-            if result.p10_watts:
-                data["band_evidence_by_slot"] = {
-                    _iso(slot): label for slot, label in capture_context[2].items()
-                }
         data[DATA_KEY_CORRECTED_HOURLY_WH] = corrected_complete
         physics_only = status == STATUS_PHYSICS_FALLBACK
-        data[DATA_KEY_CORRECTION_SOURCE] = result.correction_source if physics_only else self._correction_source
-        # v0.16 ensemble bands: which source shaped today's band slots (learned /
-        # ensemble / envelope). Always present; "learned" when the ensemble is off
-        # or contributed nothing today. ``getattr`` default keeps a bare
-        # coordinator (and _build_data called without a hooks pass) working.
-        data[DATA_KEY_BAND_SOURCE] = getattr(
-            self, "_band_source", BAND_SOURCE_LEARNED
-        )
-        # Per-local-day band-provenance counts (SCT-4). Compact by construction
-        # (<= horizon days x 4 ints); only emitted when non-empty so a
-        # quantiles-off cycle stays byte-identical to the pre-fix payload.
-        band_by_day = getattr(self, "_band_source_by_day", None)
-        if band_by_day:
-            data[DATA_KEY_BAND_SOURCE_BY_DAY] = {
-                d: dict(counts) for d, counts in band_by_day.items()
-            }
-        from .core.quantile_readiness import (
-            dated_evidence_days,
-            positive_slot_readiness,
-        )
+        data[DATA_KEY_CORRECTION_SOURCE] = result.correction_source or CORRECTION_SOURCE_NONE
+        data[DATA_KEY_BAND_SOURCE] = BAND_SOURCE_LEARNED
+        if generation is not None:
+            data["forecast_dc_bindings_sha256"] = generation.dc_bindings
+            data.update(payload_metadata(generation.bands))
+            data["quantile_readiness"]["weather_status"] = status
+        else:
+            from .core.quantile_readiness import (
+                dated_evidence_days,
+                positive_slot_readiness,
+            )
 
-        ready = getattr(self, "_quantile_ready_slots", {})
-        data["quantile_readiness"] = {
-            "enabled": self._quantiles_enabled,
-            "dated_days": dated_evidence_days(self._quantile_state, local_today),
-            "weather_status": status,
-            "by_day": positive_slot_readiness(
-                ((start, watts, ready.get(start, False)) for start, watts in
-                 zip(result.slot_starts, result.total_watts, strict=False)),
-                tz=dt_util.get_time_zone(self.hass.config.time_zone) or UTC),
-        }
-        correction_context = getattr(self, "_result_correction_context", None)
-        data.update(
-            correction_context[2] if correction_context is not None and correction_context[0] is result
-            else self._correction_diagnostics(physics_only=physics_only)
-        )
-        data[DATA_KEY_DRIFT_MAE] = self._latest_drift_mae()
-        # --- v0.4 additive scoreboard keys (SPEC §15) ---
-        # The rolling-window aggregate view, derived from the persisted
-        # DayScore ring. Cheap pure assembly; never raises.
+            data["quantile_readiness"] = {
+                "enabled": self._quantiles_enabled,
+                "dated_days": dated_evidence_days(self._quantile_state, local_today),
+                "weather_status": status,
+                "by_day": positive_slot_readiness(
+                    ((start, watts, False) for start, watts in
+                     zip(result.slot_starts, result.total_watts, strict=False)),
+                    tz=dt_util.get_time_zone(self.hass.config.time_zone) or UTC),
+            }
+        if generation is not None:
+            data.update(payload_metadata(generation.diagnostics))
+        else:
+            data.update(self._correction_diagnostics(physics_only=physics_only))
+            data[DATA_KEY_DRIFT_MAE] = self._latest_drift_mae()
+        # The independent nightly verdict may advance while the engine runs.
+        # It must survive the next publication, even if later fetches fail.
         data[DATA_KEY_SCOREBOARD] = self._scoreboard_summary()
         # --- v0.4 additive quantile band curves (SPEC §11.2) ---
         # {p10: {iso_slot: Wh}, p50: ..., p90: ...} 15-min band Wh curves, from
@@ -2397,7 +2244,9 @@ class BalconySolarCoordinator(DataUpdateCoordinator[dict[str, Any] | None]):
         data["daily_kwh_ac"] = dict(daily_ac)
         # Bind the diagnostic comparison to this publication, even if the
         # site meter changes before the nightly snapshot is written.
-        data["ac_meter_source"] = self._ac_comparison_source()
+        data["ac_meter_source"] = (
+            generation.ac_meter_source if generation is not None else self._ac_comparison_source()
+        )
         # AC band curves (Phase 2): {p10/p90: {iso_hour: Wh}} HOURLY, only present
         # when the engine issued AC bands this cycle (bands active); absent
         # otherwise so the AC band sensors degrade to unknown (no fake spread).
@@ -2415,8 +2264,9 @@ class BalconySolarCoordinator(DataUpdateCoordinator[dict[str, Any] | None]):
         # recorded day-scalar block. Runs off the FINISHED payload: the
         # revision comparison reads only the three headline values.
         if track_revisions:
-            self._track_headline_revisions(data, now)
-            data[DATA_KEY_CURVE_AUDIT] = self._curve_audit_summary(data, now, result)
+            eta = generation.inverter_eta if generation is not None else self._forecast_inverter_eta(result)
+            fetched_at = generation.fetched_at if generation is not None else self._last_fetched_at
+            self._commit_curve_audit(self._prepare_curve_audit(data, now, eta, fetched_at))
         return data
 
     def _quantile_curves(self, result: ForecastResult) -> dict[str, dict[str, float]]:
@@ -2488,144 +2338,49 @@ class BalconySolarCoordinator(DataUpdateCoordinator[dict[str, Any] | None]):
                 if isinstance(loaded, dict) and "revisions_today" in loaded
                 else _empty_curve_audit()
             )
-            self._curve_audit = audit
         return audit
 
-    def _track_headline_revisions(
-        self, data: dict[str, Any], now: datetime
-    ) -> None:
-        """Count significant (> 0.5 kWh) revisions of the published AC headlines.
-
-        Compares the three ``energy_{today,tomorrow,d2}_kwh_ac`` values of this
-        freshly built payload against the per-target-date baseline of the
-        previous tick. Keying on the TARGET CALENDAR DATE (not the day offset)
-        is what keeps the midnight rollover from masquerading as a revision:
-        tomorrow's value becoming today's value for the same date compares
-        equal and counts nothing.
-
-        The counter rolls over lazily on the first tick of a new local day
-        (today -> yesterday, restart-safe via the store); ``yesterday`` is
-        zeroed when the stored day is not the actual previous day (a multi-day
-        gap must not relabel a stale count as "yesterday"). Each revision
-        records its provenance: ``payload_refreshed`` is True exactly when this
-        tick's fetch REPLACED the weather payload (``_last_fetched_at is now``
-        — the keep-richer branch deliberately does not advance it), separating
-        real model revisions from learner/bucket noise.
-        """
-        local_today = dt_util.as_local(now).date()
-        today_iso = local_today.isoformat()
-        audit = self._curve_audit_state()
-        baseline = getattr(self, "_curve_audit_baseline", None)
-        if baseline is None:
+    def _prepare_curve_audit(
+        self, data: dict[str, Any], now: datetime, eta: tuple[float | None, str],
+        fetched_at: datetime | None,
+    ) -> tuple[dict[str, Any], dict[str, dict[int, float]], bool]:
+        # A local date in a different zone no longer covers the same UTC hours.
+        # Keep recorded events, but start the new comparisons from this tick.
+        previous = getattr(self, "_generation", None)
+        baseline = getattr(self, "_curve_audit_baseline", {})
+        if previous is not None and not has_current_time_zone(self, previous):
             baseline = {}
-            self._curve_audit_baseline = baseline
-        changed = False
-        if audit["day"] != today_iso:
-            yesterday_iso = (local_today - timedelta(days=1)).isoformat()
-            audit["revisions_yesterday"] = (
-                audit["revisions_today"]
-                if audit["day"] == yesterday_iso
-                else {"d0": 0, "d1": 0, "d2": 0}
-            )
-            audit["revisions_today"] = {"d0": 0, "d1": 0, "d2": 0}
-            audit["day"] = today_iso
-            changed = True
-        # Prune baselines that can never compare again (outside the window
-        # yesterday..day-after-tomorrow).
-        keep = {
-            (local_today + timedelta(days=d)).isoformat() for d in range(-1, 3)
-        }
-        for date_iso in list(baseline):
-            if date_iso not in keep:
-                del baseline[date_iso]
-        for offset, key in enumerate(_HEADLINE_KEYS_AC):
-            new = data.get(key)
-            if new is None:
-                continue
-            date_iso = (local_today + timedelta(days=offset)).isoformat()
-            old = baseline.get(date_iso, {}).get(offset)
-            if (
-                old is not None
-                and abs(float(new) - old) > HEADLINE_REVISION_THRESHOLD_KWH
-            ):
-                audit["revisions_today"][f"d{offset}"] += 1
-                audit["last_revision"] = {
-                    "at": _iso(now),
-                    "date": date_iso,
-                    "day_offset": offset,
-                    "old_kwh": round(old, 3),
-                    "new_kwh": round(float(new), 3),
-                    "payload_refreshed": (
-                        self._last_fetched_at is not None
-                        and self._last_fetched_at == now
-                    ),
-                }
-                changed = True
-            baseline.setdefault(date_iso, {})[offset] = float(new)
+        audit, baseline, changed = _curve_audit.stage_revisions(
+            data, now, fetched_at, self._curve_audit_state(), baseline,
+        )
+        data[DATA_KEY_CURVE_AUDIT] = _curve_audit.summary(data, now, eta, audit)
+        return audit, baseline, changed
+
+    def _commit_curve_audit(
+        self, staged: tuple[dict[str, Any], dict[str, dict[int, float]], bool],
+    ) -> None:
+        audit, baseline, changed = staged
         if changed:
             self._store.set_curve_audit(audit)
+        self._curve_audit = audit
+        self._curve_audit_baseline = baseline
 
-    def _curve_audit_summary(
-        self, data: dict[str, Any], now: datetime, result: ForecastResult
+    def _correction_diagnostics(
+        self, *, physics_only: bool, scalar: float | None = None, have_samples: bool | None = None,
     ) -> dict[str, Any]:
-        """The compact, recorder-friendly audit block for ``self.data``.
-
-        Per local day (d0..d2): the wh_period day sums on BOTH bases (the DC
-        ``daily_kwh`` and served-AC ``daily_kwh_ac`` roll-ups are exactly the
-        curve sums the bulky — and recorder-excluded — attributes carry) plus
-        the published AC state, so a consumer can cross-check
-        Σ(wh_period_ac) == state without history access. The eta fields carry
-        the shared configured or learned scalar actually applied, if any.
-        The implicit per-day eta stays directly visible as
-        ac_wh / dc_wh. Revision counters come from ``_track_headline_revisions``.
-        """
-        local_today = dt_util.as_local(now).date()
-        daily_dc = data.get("daily_kwh") or {}
-        daily_ac = data.get("daily_kwh_ac") or {}
-        days: list[dict[str, Any]] = []
-        for offset, key in enumerate(_HEADLINE_KEYS_AC):
-            date_iso = (local_today + timedelta(days=offset)).isoformat()
-            dc = daily_dc.get(date_iso)
-            ac = daily_ac.get(date_iso)
-            state = data.get(key)
-            if dc is None and ac is None and state is None:
-                continue
-            days.append(
-                {
-                    "date": date_iso,
-                    "day_offset": offset,
-                    "dc_wh": (
-                        None if dc is None else round(float(dc) * 1000.0, 1)
-                    ),
-                    "ac_wh": (
-                        None if ac is None else round(float(ac) * 1000.0, 1)
-                    ),
-                    "state_kwh": (
-                        None if state is None else round(float(state), 3)
-                    ),
-                }
-            )
-        effective, source = self._forecast_inverter_eta(result)
-        audit = self._curve_audit_state()
-        last = audit.get("last_revision")
-        return {
-            "eta_effective": round(effective, 4) if effective is not None else None,
-            "eta_source": source,
-            "days": days,
-            "revisions_today": dict(audit["revisions_today"]),
-            "revisions_yesterday": dict(audit["revisions_yesterday"]),
-            "last_revision": dict(last) if isinstance(last, dict) else None,
-        }
-
-    def _correction_diagnostics(self, *, physics_only: bool) -> dict[str, Any]:
         intraday_active = self._learner_config.fast_enabled and not physics_only
+        scalar = self._intraday_scalar if scalar is None else scalar
         return {
-            DATA_KEY_INTRADAY_SCALAR: round(self._intraday_scalar, 4) if intraday_active else INTRADAY_NEUTRAL,
-            DATA_KEY_LEARNER_STATUS: self._learner_status(physics_only=physics_only),
+            DATA_KEY_INTRADAY_SCALAR: round(scalar, 4) if intraday_active else INTRADAY_NEUTRAL,
+            DATA_KEY_LEARNER_STATUS: self._learner_status(
+                physics_only=physics_only, scalar=scalar, have_samples=have_samples,
+            ),
             DATA_KEY_BIAS_CELLS: self._bias_cells_summary(physics_only=physics_only),
         }
 
-    def _learner_status(self, *, physics_only: bool = False) -> dict[str, Any]:
+    def _learner_status(
+        self, *, physics_only: bool = False, scalar: float | None = None, have_samples: bool | None = None,
+    ) -> dict[str, Any]:
         """Per-layer learner status for the diagnostic entities (SPEC §14.7).
 
         Returns the three layer keys ``fast`` / ``slow`` / ``day_ahead`` mapped
@@ -2645,8 +2400,8 @@ class BalconySolarCoordinator(DataUpdateCoordinator[dict[str, Any] | None]):
             if physics_only:
                 return LEARNER_STATUS_FROZEN
             if (
-                not self._intraday_samples
-                and self._intraday_scalar == INTRADAY_NEUTRAL
+                not (self._intraday_samples if have_samples is None else have_samples)
+                and (self._intraday_scalar if scalar is None else scalar) == INTRADAY_NEUTRAL
             ):
                 return LEARNER_STATUS_COLD_START
             return LEARNER_STATUS_ACTIVE
@@ -2782,6 +2537,7 @@ class BalconySolarCoordinator(DataUpdateCoordinator[dict[str, Any] | None]):
         ``_nightly.async_nightly_job`` directly and so bypass the lock.
         """
         await _nightly.async_nightly_job(self, now)
+        await self._store.async_checkpoint()
         data = getattr(self, "data", None)
         if data is not None:
             summary = self._scoreboard_summary()
@@ -2922,7 +2678,7 @@ class BalconySolarCoordinator(DataUpdateCoordinator[dict[str, Any] | None]):
         from .core.provenance import digest
 
         meter = self._inverter_cal_source()
-        return digest((meter, self.hass.config.time_zone)) if meter else None
+        return digest((meter, self.hass.config.time_zone)) if meter and usable_ac_binding(self._site) else None
 
     def _bind_legacy_inverter_calibration(self) -> None:
         """Bind pre-source evidence only when the entry has never changed."""
@@ -2951,7 +2707,7 @@ class BalconySolarCoordinator(DataUpdateCoordinator[dict[str, Any] | None]):
     def _trusted_inverter_eta(self) -> float | None:
         source = self._inverter_cal_source()
         cal = getattr(self, "_inverter_cal_state", None)
-        if source is None or cal is None or cal.source != source:
+        if source is None or cal is None or cal.source != source or conflicting_meters(self._site):
             return None
         return inverter_cal_mod.effective_eta(cal)
 
@@ -2971,9 +2727,8 @@ class BalconySolarCoordinator(DataUpdateCoordinator[dict[str, Any] | None]):
         return next(iter(values), DEFAULT_INVERTER_EFFICIENCY), "config"
 
     def _forecast_inverter_eta(self, result: ForecastResult | None) -> tuple[float | None, str]:
-        captured = getattr(self, "_result_inverter_eta", None)
-        if captured is not None and captured[0] is result:
-            return captured[1]
+        if (generation := generation_for(self, result)) is not None:
+            return generation.inverter_eta
         return self._configured_inverter_eta()
 
     def _train_quantiles_day(self, day: date) -> None:
@@ -3062,6 +2817,9 @@ class BalconySolarCoordinator(DataUpdateCoordinator[dict[str, Any] | None]):
             "snapshot_ring": _count("get_snapshots"),
             "snapshot_ring_capacity": LEARNER_SNAPSHOT_RING,
             "schema_version": schema,
+            "classifier_version": CLASSIFIER_VERSION,
+            "classifier_backup_at": (store.classifier_backup_time()
+                                     if isinstance(store, ForecastStore) else None),
             # Why the nightly is (not) learning: last whole-day-discard reason,
             # the channels that caused it, the streak length and the last day
             # actually accepted — remote diagnosis without log access (0.23.1).
@@ -3215,9 +2973,11 @@ class BalconySolarCoordinator(DataUpdateCoordinator[dict[str, Any] | None]):
         self._persist_bias_state()
         self._persist_shademap_state()
         self._persist_quantile_state()
+        self._store.restore_bootstrap_provenance(snap)
         _LOGGER.info(
             "Learner states rolled back %d snapshot(s) to %s", back, snap.taken_at
         )
+        await self._store.async_flush()
         await self.async_request_refresh()
         return {
             "restored_taken_at": snap.taken_at,
@@ -3245,6 +3005,7 @@ class BalconySolarCoordinator(DataUpdateCoordinator[dict[str, Any] | None]):
             "Day-ahead bias state reset (%d cell(s) cleared); re-learns nightly",
             cleared,
         )
+        await self._store.async_flush()
         await self.async_request_refresh()
         return {"cleared_cells": cleared}
 
@@ -3330,7 +3091,7 @@ class BalconySolarCoordinator(DataUpdateCoordinator[dict[str, Any] | None]):
         tz = dt_util.get_time_zone(self.hass.config.time_zone) or UTC
         return await _actuals.async_read_ac_actuals(
             self.hass,
-            getattr(site, "ac_actual_entity", None),
+            usable_ac_binding(site),
             day,
             tz,
             invert=getattr(site, "ac_actual_invert", False),

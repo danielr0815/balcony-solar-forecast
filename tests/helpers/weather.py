@@ -79,7 +79,7 @@ class _FakeFetcher:
         self.script = list(script)
         self.calls = 0
 
-    async def async_fetch_raw(self, _lat, _lon, _days):
+    async def async_fetch_raw(self, _lat, _lon, _days, *, now):
         self.calls += 1
         item = self.script.pop(0)
         if isinstance(item, Exception):
@@ -91,3 +91,16 @@ def _coord(store: _PayloadStore | None = None):
     c = _make_coordinator(store or _PayloadStore())
     c._fetch_interval = FETCH_INTERVAL
     return c
+
+
+def _warm_coordinator(monkeypatch, payload, age):
+    """Prime the coordinator with a usable cache and a failed refresh."""
+    from custom_components.balcony_solar_forecast import coordinator as coord_mod
+    from custom_components.balcony_solar_forecast.fetcher import FetchError
+
+    store = _PayloadStore()
+    store.set_last_payload(payload, (NOW - age).isoformat())
+    coord = _coord(store)
+    monkeypatch.setattr(coord_mod.dt_util, "utcnow", lambda: NOW)
+    coord._fetcher = _FakeFetcher([FetchError("provider down", retryable=True)])
+    return coord

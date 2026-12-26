@@ -11,9 +11,10 @@ from custom_components.balcony_solar_forecast.core.types import (
     IssuedSnapshot,
     PlaneHourlyModeled,
 )
-from custom_components.balcony_solar_forecast.store import ForecastStore, _empty_state
+from custom_components.balcony_solar_forecast.store import ForecastStore
 from tests.helpers.coordinator import _make_coordinator
-from tests.test_review_nightly_evidence import _five_minute_rows, _patch_day_statistics
+from tests.helpers.recorder import _five_minute_rows, _patch_day_statistics
+from tests.helpers.store import FakeStore
 
 
 @pytest.mark.parametrize("midnight_sun", [True, False])
@@ -36,9 +37,7 @@ async def test_local_day_needs_only_production_relevant_edge_evidence(monkeypatc
     if not midnight_sun:
         leading = [{**row, "min": 0, "mean": 0, "max": 0} for row in leading]
     curve = {hour.isoformat(): 200 for hour in starts}
-    store = ForecastStore.__new__(ForecastStore)
-    store._data = _empty_state()
-    monkeypatch.setattr(store, "_schedule_save", lambda: None)
+    store = ForecastStore(None, "e1", store=FakeStore())
     c._store = store
     snap = IssuedSnapshot(
         issued_at=start.isoformat(), status="fresh", raw_hourly_wh=curve,

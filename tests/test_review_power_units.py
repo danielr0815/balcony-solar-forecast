@@ -42,7 +42,7 @@ def test_flow_rejects_energy_source_and_shared_dc_ac_role():
         SiteValidationError,
     )
     from custom_components.balcony_solar_forecast.config_flow import (
-        _validate_measurement_sources,
+        _structural_data,
     )
     from custom_components.balcony_solar_forecast.core.types import (
         PlaneConfig,
@@ -50,7 +50,9 @@ def test_flow_rejects_energy_source_and_shared_dc_ac_role():
     )
     site = SiteConfig(0, 0, (PlaneConfig('one', 180, 30, 400, actual_entity='sensor.port'),), ())
     hass = SimpleNamespace(states=SimpleNamespace(get=lambda _: SimpleNamespace(attributes={'unit_of_measurement': 'kWh'})))
-    with pytest.raises(SiteValidationError, match='invalid_power_source'):
-        _validate_measurement_sources(hass, site, {})
-    with pytest.raises(SiteValidationError, match='measurement_role_collision'):
-        _validate_measurement_sources(hass, site, {'ac_actual_entity': 'sensor.port'})
+    with pytest.raises(SiteValidationError, match='invalid_power_source') as exc:
+        _structural_data(hass, {'site': site.to_dict()})
+    assert exc.value.path == 'site.planes[0].actual_entity'
+    with pytest.raises(SiteValidationError, match='measurement_role_collision') as exc:
+        _structural_data(hass, {'site': site.to_dict(), 'ac_actual_entity': 'sensor.port'})
+    assert exc.value.path == 'site.ac_actual_entity'

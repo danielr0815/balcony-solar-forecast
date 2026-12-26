@@ -48,7 +48,9 @@ from ..const import (
     ATTR_SP_AZIMUTH,
     ATTR_SP_HORIZON_AZIMUTH,
     ATTR_SP_SAMPLE_N,
+    ATTR_SP_SAMPLE_N_INDIVIDUAL,
     ATTR_SP_SHADE_HORIZON,
+    ATTR_SP_SHADE_HORIZON_INDIVIDUAL,
     ATTR_SP_STATIC_HORIZON,
     ATTR_SP_SUN_ELEVATION,
     ATTR_SP_TIME,
@@ -132,6 +134,7 @@ def effective_tau_at(
         return shademap_mod.effective_tau_pooled(
             state,
             channels=tuple(pool),
+            channel=channel,
             sun_az=sun_az,
             sun_el=sun_el,
             doy=doy,
@@ -190,6 +193,7 @@ def shade_horizon_at(
             tau = shademap_mod.effective_tau_pooled(
                 state,
                 channels=channels,
+                channel=channel,
                 sun_az=sun_az,
                 sun_el=el,
                 doy=doy,
@@ -296,6 +300,8 @@ def _empty_profile(
         ATTR_SP_TRANSMITTANCE: [],
         ATTR_SP_TRANSMITTANCE_INDIVIDUAL: [],
         ATTR_SP_SAMPLE_N: [],
+        ATTR_SP_SAMPLE_N_INDIVIDUAL: [],
+        ATTR_SP_SHADE_HORIZON_INDIVIDUAL: [],
         ATTR_SP_HORIZON_AZIMUTH: [],
         ATTR_SP_STATIC_HORIZON: [],
         ATTR_SP_SHADE_HORIZON: [],
@@ -372,6 +378,7 @@ def compute_shade_profile(
     # The plane's OWN-channel curve, only when a wider pool is in play (else it
     # stays [] so the attribute is shape-stable — the group view IS the single).
     taus_individual: list[float] = []
+    own_samples: list[int] = []
 
     # Sample the whole local day (inclusive of the final midnight boundary so a
     # late sunset slot is not clipped); keep only sun-above-horizon samples.
@@ -405,6 +412,9 @@ def compute_shade_profile(
                 plane, shademap, channel=channel, sun_az=az, sun_el=el, doy=doy
             )
             taus_individual.append(round(tau_own, 3))
+            own_samples.append(shademap_mod.pooled_bin_n(
+                shademap, channels=(channel,), sun_az=az, sun_el=el, doy=doy,
+            ))
 
     if not azimuths:
         return _empty_profile(
@@ -423,26 +433,22 @@ def compute_shade_profile(
     horizon_az: list[float] = []
     static_horizon: list[float] = []
     shade_horizon: list[float] = []
+    own_horizon: list[float] = []
+
+    def boundary(azimuth: float, channels: tuple[str, ...]) -> float:
+        return round(shade_horizon_at(
+            plane, shademap, channel=channel, sun_az=azimuth, doy=doy,
+            tau_threshold=tau_threshold, el_scan_deg=el_scan_deg, pool=channels,
+        ), 2)
+
     az = math.floor(az_min)
     stop = math.ceil(az_max)
     while az <= stop + 1e-9:
         horizon_az.append(round(az, 2))
         static_horizon.append(round(horizon_mod.interp_elevation(plane, az), 2))
-        shade_horizon.append(
-            round(
-                shade_horizon_at(
-                    plane,
-                    shademap,
-                    channel=channel,
-                    sun_az=az,
-                    doy=doy,
-                    tau_threshold=tau_threshold,
-                    el_scan_deg=el_scan_deg,
-                    pool=read_pool,
-                ),
-                2,
-            )
-        )
+        shade_horizon.append(boundary(az, read_pool))
+        if pooled:
+            own_horizon.append(boundary(az, (channel,)))
         az += grid_step
 
     n = len(taus)
@@ -457,12 +463,22 @@ def compute_shade_profile(
     # summed over every read-pool channel — for an ungrouped plane that is just
     # its own channel, unchanged from before.
     half_suffix = f":{shademap_mod.half_year_index(doy)}"
-    date_bins = 0
-    for ch in read_pool:
-        bins = shademap.channels.get(ch) or {}
-        date_bins += sum(1 for k in bins if k.endswith(half_suffix))
+    def active_bins(ch: str) -> int:
+        return sum(key.endswith(half_suffix) for key in shademap.channels.get(ch, {}))
+
+    date_bins = sum(active_bins(ch) for ch in read_pool)
+    individual = {}
+    if pooled:
+        own_bins = active_bins(channel)
+        individual = {
+            "learned_bins_individual": own_bins,
+            "has_learned_data_individual": own_bins > 0,
+            "shaded_fraction_individual": round(sum(t < tau_threshold for t in taus_individual) / n, 4),
+            "mean_transmittance_individual": round(sum(taus_individual) / n, 4),
+        }
 
     return {
+        **individual,
         "module": channel,
         "date": day.isoformat(),
         "doy": doy,
@@ -481,6 +497,8 @@ def compute_shade_profile(
         ATTR_SP_TRANSMITTANCE: taus,
         ATTR_SP_TRANSMITTANCE_INDIVIDUAL: taus_individual,
         ATTR_SP_SAMPLE_N: sample_ns,
+        ATTR_SP_SAMPLE_N_INDIVIDUAL: own_samples,
+        ATTR_SP_SHADE_HORIZON_INDIVIDUAL: own_horizon,
         ATTR_SP_HORIZON_AZIMUTH: horizon_az,
         ATTR_SP_STATIC_HORIZON: static_horizon,
         ATTR_SP_SHADE_HORIZON: shade_horizon,

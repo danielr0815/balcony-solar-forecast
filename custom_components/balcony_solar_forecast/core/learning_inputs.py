@@ -10,7 +10,12 @@ import logging
 from collections.abc import Callable
 from datetime import UTC, datetime, timedelta, tzinfo
 
-from ..const import SLOT_HOURS, SLOT_MINUTES, SNOW_DEPTH_THRESHOLD_M
+from ..const import (
+    SHADEMAP_MAX_HOURLY_TAU_CHANGE,
+    SLOT_HOURS,
+    SLOT_MINUTES,
+    SNOW_DEPTH_THRESHOLD_M,
+)
 from . import bias, clearsky, horizon, plane_physics, solpos
 from . import shademap as shademap_mod
 from .bias import DayAheadSample as DayAheadSample
@@ -83,6 +88,7 @@ def hour_crosses_horizon(
     """A single solar bin cannot represent beam evidence across an edge."""
     if not plane.horizon:
         return False
+    min_tau, max_tau = 1.0, 0.0
     occluded, visible = False, False
     # Check the serving slot midpoints and the training hour's bin position.
     sample_minutes = (minute + SLOT_MINUTES / 2 for minute in range(0, 60, SLOT_MINUTES))
@@ -91,10 +97,12 @@ def hour_crosses_horizon(
         az, el = solpos.sun_position(middle, latitude, longitude)
         edge = horizon.interp_elevation(plane, az)
         visible |= el > edge
-        occluded |= plane_physics.static_beam_tau(
+        tau = plane_physics.static_beam_tau(
             plane, az, el, middle.timetuple().tm_yday, horizon_elevation=edge,
-        ) < 1.0
-        if occluded and visible:
+        )
+        occluded |= tau < 1.0
+        min_tau, max_tau = min(min_tau, tau), max(max_tau, tau)
+        if (occluded and visible) or max_tau - min_tau >= SHADEMAP_MAX_HOURLY_TAU_CHANGE:
             return True
     return False
 
@@ -439,29 +447,27 @@ def train_channel(
             ratio_by_hour.get(hkeys[idx - 1]) if idx > 0 else None
         )
         try:
-            if not shademap_mod.is_quasi_clear(
-                kc=modeled.kc.get(hkey, 0.0),
-                sun_el=sun_el,
-                beam_share=beam_share,
-                stability_ratio=this_ratio,
-                neighbour_ratio=neighbour_ratio,
-            ):
-                continue
-            measured_t = shademap_mod.beam_referenced_t(
-                float(measured_wh), diffuse_wh, beam_wh
+            doy = mid.timetuple().tm_yday
+            prior = plane_physics.static_beam_tau(plane, sun_az, sun_el, doy)
+            measured_t = shademap_mod.geometry_transmittance(
+                measured=float(measured_wh), diffuse=diffuse_wh, beam=beam_wh,
+                static_prior=prior, kc=modeled.kc.get(hkey, 0.0),
+                sun_el=sun_el, beam_share=beam_share,
+                stability_ratio=this_ratio, neighbour_ratio=neighbour_ratio,
             )
             if measured_t is None:
                 continue
-            doy = mid.timetuple().tm_yday
-            state = shademap_mod.update_bin(
+            updated = shademap_mod.update_bin(
                 state,
                 channel=store_channel,
                 sun_az=sun_az,
                 sun_el=sun_el,
                 doy=doy,
                 measured_t=measured_t,
+                opaque_day=mid.astimezone(UTC).date().isoformat() if prior == 0.0 else None,
             )
-            changed = True
+            changed |= state is not updated
+            state = updated
         except NotImplementedError:
             return state, False
         except Exception:  # pragma: no cover - defensive

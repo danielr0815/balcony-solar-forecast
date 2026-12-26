@@ -119,7 +119,7 @@ async def test_nightly_recorder_peaks_censor_short_clipping_and_survive_reload(m
 
     from custom_components.balcony_solar_forecast import _actuals
     from custom_components.balcony_solar_forecast.store import validate_state
-    from tests.test_review_nightly_evidence import _patch_day_statistics
+    from tests.helpers.recorder import _patch_day_statistics
     from tests.test_review_score_evidence import _recorded_coordinator, _row
 
     coord, day, midnight = _recorded_coordinator(
@@ -255,7 +255,7 @@ def test_partial_retry_retains_matching_clip_evidence_without_replacing_labels(m
 async def test_bootstrap_readers_request_hourly_maxima_from_recorder(monkeypatch):
     from custom_components.balcony_solar_forecast import _bootstrap
     from scripts import backfill
-    from tests.test_review_nightly_evidence import _patch_day_statistics
+    from tests.helpers.recorder import _patch_day_statistics
 
     coord = _make_coordinator()
     site = SiteConfig(51, 10, (_plane("Single"),), ())
@@ -290,7 +290,10 @@ async def test_bootstrap_readers_request_hourly_maxima_from_recorder(monkeypatch
         frames = iter((
             {"type": "auth_required"},
             {"type": "auth_ok"},
-            {"type": "result", "id": 1, "success": True, "result": stats},
+            {"type": "result", "id": 1, "success": True, "result": [
+                {"statistic_id": "sensor.single", "statistics_unit_of_measurement": "W", "mean_type": 1},
+            ]},
+            {"type": "result", "id": 2, "success": True, "result": stats},
         ))
 
     cli_peaks = {}

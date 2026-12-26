@@ -70,9 +70,15 @@ class _FakeCoordinator:
         self._bootstrap_lock = self._operations.lock
         self.imported = None
 
-    async def async_import_bootstrap(self, data):
-        self.imported = data
-        return {"bias_cells": len(data.get("bias_state", {}).get("cells", {}))}
+    async def async_import_bootstrap(self, data, *, dry_run=False):
+        if not dry_run:
+            self.imported = data
+        return {
+            "replaced_learners": ["shademap"],
+            "bootstrap_provenance": {},
+            "dry_run": dry_run,
+            "applied": not dry_run,
+        }
 
 
 class _Call:
@@ -160,6 +166,8 @@ async def test_dry_run_true_returns_summary_without_importing(monkeypatch):
 
     assert coord.imported is None  # store untouched
     assert resp["imported"] is False
+    assert resp["import_plan"]["dry_run"] is True
+    assert resp["target"] == {"entry_id": "e1"}
     assert resp["days_used"] == 5
     assert resp["days_skipped"] == 2
     assert resp["bias_cells"] == 1
@@ -362,12 +370,14 @@ async def test_openmeteo_fetch_error_maps_to_validation_error(monkeypatch):
     )
 
     async def _boom(session, **kwargs):
-        raise RuntimeError("provider 503")
+        raise RuntimeError("provider 503 latitude=47.1234")
 
     monkeypatch.setattr(bs, "fetch_weather_range", _boom)
     hass = _FakeHass({"e1": _FakeCoordinator()})
-    with pytest.raises(ServiceValidationError, match="Open-Meteo weather fetch failed"):
+    with pytest.raises(ServiceValidationError, match="Open-Meteo weather fetch failed") as caught:
         await bs.async_run_bootstrap(hass, _Call({}))
+    assert "47.1234" not in str(caught.value)
+    assert caught.value.__cause__ is caught.value.__context__ is None
 
 
 async def test_missing_recorder_maps_to_validation_error(monkeypatch):
@@ -413,6 +423,7 @@ async def test_nightly_job_waits_for_held_bootstrap_lock(monkeypatch):
     coord._bootstrap_lock = coord._operations.lock
 
     ran: list = []
+    coord._store = _checkpoint_store()
 
     async def _fake_nightly(self, now=None):
         ran.append(now)
@@ -441,6 +452,7 @@ async def test_run_bootstrap_rejected_while_nightly_holds_lock(monkeypatch):
     coord._operations = LearnerOperations()
     coord._bootstrap_lock = coord._operations.lock
     coord._site = SiteConfig.from_dict(DEFAULT_SITE)
+    coord._store = _checkpoint_store()
 
     gate = asyncio.Event()
 
@@ -459,3 +471,10 @@ async def test_run_bootstrap_rejected_while_nightly_holds_lock(monkeypatch):
     finally:
         gate.set()
         await nightly_task
+
+
+def _checkpoint_store():
+    from custom_components.balcony_solar_forecast.store import ForecastStore
+    from tests.helpers.store import FakeStore
+
+    return ForecastStore(None, "e1", store=FakeStore())

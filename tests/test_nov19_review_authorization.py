@@ -7,6 +7,7 @@ import pytest
 pytest.importorskip("homeassistant")
 
 from homeassistant.components import recorder
+from homeassistant.components.recorder import statistics
 from homeassistant.helpers import entity_registry
 from homeassistant.util import dt as dt_util
 
@@ -18,6 +19,7 @@ from custom_components.balcony_solar_forecast.core.types import (
     PlaneConfig,
 )
 from custom_components.balcony_solar_forecast.sensor import MeasuredDcTotalSensor
+from tests.helpers.recorder import power_metadata
 from tests.helpers.weather import NOW, _coord, _om_payload
 
 
@@ -34,12 +36,16 @@ def test_available_total_exposes_no_module_bindings():
     }
 
 
-@pytest.mark.parametrize("revoke", [None, "sensor.readable", "sensor.total"])
+@pytest.mark.parametrize("revoke", [None, "sensor.readable", "sensor.total", "outage", "no_meter", "complete", "bad_unit"])
 async def test_history_checks_each_source_and_rechecks_permissions(monkeypatch, revoke):
     coord = SimpleNamespace(_site=SimpleNamespace(planes=(
         PlaneConfig("Readable", 180.0, 0.0, 400.0, actual_entity="sensor.readable"),
         PlaneConfig("Hidden", 180.0, 0.0, 500.0, actual_entity="sensor.hidden"),
     )))
+    if revoke in ("complete", "bad_unit"):
+        coord._site.planes = coord._site.planes[:1]
+    if revoke == "no_meter":
+        coord._site.planes = (coord._site.planes[0], PlaneConfig("Unused", 180, 0, 400))
     hass = SimpleNamespace(
         data={DOMAIN: {"site": coord}},
         services=SimpleNamespace(has_service=lambda *_: False, async_register=lambda *a, **kw: None),
@@ -49,13 +55,21 @@ async def test_history_checks_each_source_and_rechecks_permissions(monkeypatch, 
     grants = {"sensor.total", "sensor.readable"}
     queries, replies, errors = [], [], []
 
-    async def executor(_read, _hass, start, end, statistic_ids, period, units, fields):
+    def read(_hass, start, end, statistic_ids, period, units, fields):
         queries.append((statistic_ids, period, units, fields))
-        if revoke:
-            grants.remove(revoke)
         row = {"start": NOW.timestamp(), "mean": 100.0}
         return {"sensor.readable": [row], "sensor.hidden": [row]}
 
+    async def executor(target):
+        if revoke == "outage":
+            raise RuntimeError("sensitive Recorder details")
+        result = target()
+        if revoke in grants:
+            grants.remove(revoke)
+        return result
+
+    monkeypatch.setattr(statistics, "get_metadata", (lambda *a, **k: {}) if revoke == "bad_unit" else power_metadata)
+    monkeypatch.setattr(statistics, "statistics_during_period", read)
     monkeypatch.setattr(recorder, "get_instance", lambda _hass: SimpleNamespace(async_add_executor_job=executor))
     connection = SimpleNamespace(
         user=SimpleNamespace(permissions=SimpleNamespace(check_entity=lambda entity, _policy: entity in grants)),
@@ -70,17 +84,26 @@ async def test_history_checks_each_source_and_rechecks_permissions(monkeypatch, 
         "start_time": NOW.isoformat(), "end_time": (NOW + timedelta(hours=1)).isoformat(),
     })
     await handle.__wrapped__(hass, connection, msg)
+    if revoke == "outage":
+        assert not replies and errors == [(1, "recorder_unavailable", "Recorder unavailable")]
+        return
+    if revoke == "bad_unit":
+        assert not queries and not errors
+        assert replies[0][1].get("site_comparable") is False
+        assert replies[0][1]["rejected_sources"] == {"sensor.readable": "missing_statistics_metadata"}
+        return
     assert queries == [({"sensor.readable"}, "hour", {"power": "W"}, {"mean"})]
     if revoke == "sensor.total":
         assert errors and errors[0][:2] == (1, "unauthorized")
         assert not replies
     elif revoke == "sensor.readable":
         assert not errors
-        assert replies == [(1, {"sources": [], "source_names": [], "source_limits_w": [], "statistics": {}})]
+        assert replies == [(1, {"sources": [], "source_names": [], "source_limits_w": [], "site_comparable": False, "statistics": {}})]
     else:
         assert not errors
         assert replies == [(1, {
             "sources": ["sensor.readable"], "source_names": ["Readable"], "source_limits_w": [500.0],
+            "site_comparable": revoke == "complete",
             "statistics": {"sensor.readable": [{"start": int(NOW.timestamp() * 1000), "mean": 100.0}]},
         })]
 

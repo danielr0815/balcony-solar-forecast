@@ -14,7 +14,7 @@ from custom_components.balcony_solar_forecast.core.types import (
     ScoreboardState,
 )
 from tests.helpers.coordinator import _make_coordinator
-from tests.test_review_nightly_evidence import _patch_day_statistics
+from tests.helpers.recorder import _patch_day_statistics
 
 
 def _setup(monkeypatch, day, hours, zone="Europe/Berlin"):
@@ -147,9 +147,10 @@ async def test_archive_uses_meter_at_publication_and_reuses_one_read_for_calibra
     source = coord._ac_comparison_source()
     weather = WeatherSeries(tuple(WeatherSlot(start + timedelta(minutes=15*i), 0, 0, 0, 15) for i in range(96)))
     coord._cached_weather = lambda: weather
-    result = await coord._compute(weather, start)
-    coord._last_result = result
-    coord.data = coord._build_data(result, result.hourly_wh, start, "fresh", timedelta())
+    generation = await coord._compute(weather, start)
+    result = generation.result
+    coord._generation = generation
+    coord.data = coord._build_data(result, result.hourly_wh, start, "fresh", timedelta(), generation=generation)
     coord.data["issued_at"] = start.isoformat()
     coord._site = replace(coord._site, ac_actual_invert=False)
     await coord._snapshot_issued(day)
@@ -245,7 +246,9 @@ async def test_ac_noise_exception_keeps_publication_and_forecast_checks(monkeypa
     if reason == "forecast":
         snap = replace(snap, corrected_ac_hourly_wh={**snap.corrected_ac_hourly_wh, start.isoformat(): 0.1})
     elif reason == "dc":
-        coord._store.hourly_actuals[day.isoformat()] = {"M1": {start.isoformat(): 0.1}}
+        coord._store.record_verified_actuals(
+            day.isoformat(), {"M1": 0.1}, {"M1": {start.isoformat(): 0.1}},
+        )
     coord._store.record_issued(day.isoformat(), replace(snap, issued_at=stamp.isoformat()).to_dict())
 
     async def forbidden(_):

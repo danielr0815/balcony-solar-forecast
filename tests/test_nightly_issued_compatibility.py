@@ -12,11 +12,15 @@ from custom_components.balcony_solar_forecast.core.provenance import (
     digest,
 )
 from custom_components.balcony_solar_forecast.core.types import (
+    BiasCell,
+    BiasState,
     DayScore,
     DriftState,
     IssuedSnapshot,
     QuantileState,
     ScoreboardState,
+    WeatherSeries,
+    WeatherSlot,
 )
 from custom_components.balcony_solar_forecast.store import ForecastStore
 from tests.helpers.coordinator import _make_coordinator
@@ -318,3 +322,67 @@ async def test_upgrade_with_same_site_withdraws_stale_drift_verdicts_before_new_
     assert set(state.daily_mae) == {compatible, ISO}
     assert state.daily_mae[compatible] == compatible_mae
     assert state.collapse_frozen_date is None
+
+
+@pytest.mark.parametrize("change", ["slow_option", "day_ahead_option", "slow_drift", "day_ahead_drift"])
+async def test_archive_survives_reload_but_cannot_train_after_correction_change(monkeypatch, change):
+    from custom_components.balcony_solar_forecast.const import (
+        CONF_DAY_AHEAD_BIAS_ENABLED,
+        CONF_SLOW_LEARNER_ENABLED,
+    )
+
+    backend = FakeStore()
+    store = ForecastStore(None, "entry", store=backend)
+    await store.async_load()
+    original = _make_coordinator(store)
+    original.rebuild_learner_config()
+    original._bias_state = BiasState(cells={"clear|midday": BiasCell(theta=0.8, n=99)})
+    midnight = datetime.combine(DAY, datetime.min.time(), UTC)
+    starts = [midnight + timedelta(minutes=15 * i) for i in range(96)]
+    weather = WeatherSeries(tuple(
+        WeatherSlot(start, 800, 700, 150, 20) if start.hour == 12 else WeatherSlot(start, 0, 0, 0, 20)
+        for start in starts
+    ))
+    generation = await original._compute(weather, midnight)
+    result = generation.result
+    original._generation = generation
+    original.data = original._build_data(result, result.hourly_wh, midnight, "fresh", timedelta(), generation=generation)
+    original.data["issued_at"] = midnight.isoformat()
+    await original._snapshot_issued(DAY)
+    archived = store.get_issued(ISO)
+    assert archived["corrected_hourly_wh"][MIDDAY] < archived["raw_hourly_wh"][MIDDAY]
+    observed = {module: values["corrected_wh"][MIDDAY] * 0.8
+                for module, values in archived["per_plane"].items()}
+    curves = {module: dict.fromkeys(HOURS, 0.0) | {MIDDAY: wh} for module, wh in observed.items()}
+    store.record_verified_actuals(ISO, observed, curves, bindings=BINDINGS)
+    store.set_quantile_state(QuantileState(bins={"clear|midday": [["2026-06-30", 0.9]]}))
+    if change.endswith("_drift"):
+        # Auto-disable has already reopened the quantile ring.
+        flags = {"slow_disabled": True} if change == "slow_drift" else {"day_ahead_disabled": True}
+        store.set_drift_state(replace(store.get_drift_state(), **flags))
+        store.set_quantile_state(QuantileState())
+    await store.async_flush()
+
+    restored = ForecastStore(None, "entry", store=FakeStore(backend.saved))
+    await restored.async_load()
+    coord = _make_coordinator(restored)
+    coord.data = None
+    if change.endswith("_option"):
+        flag = CONF_SLOW_LEARNER_ENABLED if change == "slow_option" else CONF_DAY_AHEAD_BIAS_ENABLED
+        coord.entry.options = {flag: False}
+    coord._learner_states_loaded = False
+    monkeypatch.setattr(coord, "_raise_repair_issue", Mock())
+    await coord.async_prime_from_store()
+    assert coord._quantile_state == QuantileState()
+    monkeypatch.setattr(coord, "_catchup_days", lambda _: [DAY])
+    monkeypatch.setattr(coord, "_raise_repair_issue", Mock())
+
+    await coord._async_nightly_job(NOW)
+    coord._train_quantiles_day(DAY)
+    coord._update_drift(ISO, archived, observed)
+
+    assert coord._quantile_state == QuantileState()
+    assert not restored.is_day_trained(ISO)
+    assert ISO not in coord._drift_state.daily_mae
+    assert coord._scoreboard_state.days[ISO].engine_kwh > 0
+    assert restored.get_issued(ISO) == archived

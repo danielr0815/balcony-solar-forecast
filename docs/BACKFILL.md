@@ -47,7 +47,7 @@ The backfill is **"mandatory to attempt, not a blocker"** (SPEC §12.1): the
 integration runs fully without it. If the Previous-Runs radiation is
 unavailable, the script degrades to the plain **Historical Forecast API** and
 prints a loud warning that the data is *analysis, not as-issued forecast*
-(still useful for the geometric shademap, weaker for the weather-error bias).
+(eligible only for geometric shading when its input checks pass).
 
 ---
 
@@ -85,7 +85,7 @@ data:
 | `dry_run` | no | **Default `true`.** `false` imports the rebuilt bootstrap. |
 
 The response is always a summary: `days_used`, `days_skipped`, `date_range`,
-`weather_source` (`as_issued` or `analysis_fallback`), `bias_cells`,
+`weather_source` (including partial and mixed sources), `training_provenance` by learner and date, `bias_cells`,
 `shademap_channels`/`shademap_bins`/`shademap_samples`, `quantile_bins`/
 `quantile_samples`, `imported` and `duration_s`; on a dry run it also carries a
 `hint` to re-run with `dry_run: false`.
@@ -196,7 +196,14 @@ then call the service (Developer Tools → Actions):
 action: balcony_solar_forecast.import_bootstrap
 data:
   path: /config/bootstrap.json
+  dry_run: true
 ```
+
+Check the target entry, evidence dates and before/after counts in the preview.
+A missing date range means the file has no evidence for that range. To apply
+the validated file, repeat the call with `dry_run: false`. Omitting the flag
+also applies the file. The target must remain loaded throughout the request.
+If the integration reloads while reading, start again with a preview.
 
 The service **validates and clamps** every factor, rejects any
 `schema_version` it does not recognise, and checks the embedded
@@ -205,12 +212,19 @@ bootstrap built for a different install is refused. Backfilled shademap bins
 carry a small `n` (capped at `BOOTSTRAP_MAX_BIN_N`), so the first weeks of live
 15-min data quickly outweigh them.
 
-The import is **additive** for the quantile ring: a bootstrap that carries a
-`quantile_state` section **replaces** the live ring (like the bias and shademap),
-while an older backfill file **without** that section leaves the live quantile
-ring untouched — an import never wipes learned bands. The rollback snapshot taken
-before the swap includes all three learner states, so `rollback_learners` undoes
-the import consistently.
+An administrator must run the import, in-process reconstruction (including
+its dry run), rollback or bias reset. Each accepted section **replaces** the
+corresponding state. Both `bias_state.cells` and `shademap_state.channels`
+must be present and structurally valid. Omitting `quantile_state` keeps the
+live bands. Incomplete files fail before a rollback point is created.
+
+Only days with verified day-1 forecasts throughout daylight train bias and
+quantiles. Geometry-only reconstructions preserve both. For a trusted old
+file without evidence of weather origin, review the target site and explicitly
+set `allow_unverified_training: true` to include unverified forecast learners.
+The default is false. This option cannot override known analysis data or a
+different site signature. After the import, check its provenance in diagnostics.
+Use `rollback_learners` to restore the previous learner states together.
 
 ---
 
@@ -338,7 +352,7 @@ code 2 and a message pointing at all three routes.
 | `No site configuration given` (exit 2) | `--site` is required since 0.23.1. Export your site object (see [Your site](#your-site---site-required)), use the `run_bootstrap` action instead, or pass `--use-default-site` for a demo/CI run against the reference site. |
 | `HA WebSocket auth failed` | Bad/expired token — regenerate the long-lived token. |
 | `No weather returned for the requested range` | Range predates the archive (Previous-Runs since 01/2024). Narrow `--start`. |
-| `ANALYSIS fallback (NOT as-issued)` warning | Previous-Runs radiation was empty for the range; the script used the Historical Forecast API. The bootstrap is still written but the day-ahead bias is weaker. |
+| `ANALYSIS fallback (NOT as-issued)` warning | Previous-Runs radiation was empty for the range; the script used the Historical Forecast API. Only suitable geometry evidence is retained for these days. |
 | `No usable days — bootstrap would be empty` | LTS returned nothing for your `actual_entity` statistics in the range — check the entity ids and that recorder statistics exist for them. |
 | Many `Day … no measured actuals, skipped` (with `-v`) | Gaps in your LTS for those days; expected and safe. |
 

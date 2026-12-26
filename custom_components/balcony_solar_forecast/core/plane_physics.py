@@ -223,3 +223,14 @@ def dc_split(
     beam_dc = total_dc * beam_frac
     diffuse_dc = total_dc - beam_dc
     return beam_dc, diffuse_dc
+
+def dc_shade_reference(
+    split: PlanePoaSplit, plane: PlaneConfig, temp_c: float, total_dc: float,
+) -> tuple[float, float]:
+    """Ungated beam and diffuse DC references at the static operating point."""
+    total_poa = split.beam_poa + split.diffuse_poa
+    conversion = (
+        total_dc / total_poa if total_poa > 0.0
+        else electrical.dark_dc_conversion(plane.wp, temp_c, plane.efficiency)
+    )
+    return split.beam_poa_ungated * conversion, split.diffuse_poa * conversion
