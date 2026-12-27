@@ -75,8 +75,7 @@ an empty dump, never an unhandled traceback.
 from __future__ import annotations
 
 import json
-import math
-from datetime import date, datetime, timedelta
+from datetime import date, timedelta
 from typing import Any
 
 import voluptuous as vol
@@ -102,7 +101,9 @@ from ._dashboard import (
     is_managed,
     missing_entity_keys,
 )
-from ._meter_bindings import conflicting_meters, meter_id
+from ._glue_util import issue_time_zone_matches
+from ._issued_response import issued_forecast_response
+from ._meter_bindings import conflicting_meters, meter_id, usable_ac_binding
 from .const import (
     DOMAIN,
     INTEGRATION_VERSION,
@@ -790,8 +791,11 @@ async def _handle_install_dashboard(
 
     registry = er.async_get(hass)
     entries = er.async_entries_for_config_entry(registry, entry_id)
-    entity_map = collect_entity_map(entries, entry_id)
     measured_entities = _measured_entities(coordinator)
+    entity_map = collect_entity_map(
+        entries, entry_id, ac_configured=bool(usable_ac_binding(coordinator._site)),
+        dc_configured=bool(measured_entities),
+    )
 
     config = build_dashboard_config(
         language=getattr(getattr(hass, "config", None), "language", "en"),
@@ -1001,31 +1005,6 @@ def _handle_get_shade_profile(
 # ---------------------------------------------------------------------------
 
 
-def _legacy_covered_day_wh(day: date, corrected: dict[str, float]) -> float | None:
-    """Sum already coverage-filtered UTC hours that tile the exact local day."""
-    start = dt_util.as_utc(dt_util.start_of_local_day(datetime.combine(day, datetime.min.time())))
-    stop = dt_util.as_utc(dt_util.start_of_local_day(
-        datetime.combine(day + timedelta(days=1), datetime.min.time()),
-    ))
-    one_hour = timedelta(hours=1)
-    window = stop - start
-    # Even a positively covered UTC hour cannot prove the energy of the part
-    # on one side of a fractional local midnight.
-    if (window <= timedelta(0) or window % one_hour
-            or start.minute or start.second or start.microsecond):
-        return None
-    covered: dict[datetime, float] = {}
-    for stamp, value in corrected.items():
-        parsed = dt_util.parse_datetime(stamp)
-        if parsed is not None and value >= 0:
-            covered[dt_util.as_utc(parsed)] = value
-    expected = [start + i * one_hour for i in range(window // one_hour)]
-    if not all(hour in covered for hour in expected):
-        return None
-    total = sum(covered[hour] for hour in expected)
-    return total if math.isfinite(total) else None
-
-
 def _handle_get_issued_forecast(
     hass: HomeAssistant, call: ServiceCall
 ) -> ServiceResponse:
@@ -1056,14 +1035,6 @@ def _handle_get_issued_forecast(
     reconstruct it using the archived efficiency or the labelled current estimate.
     Cloud classes and hourly served/raw ratios describe the issued correction.
     """
-    # Lazy imports: ``_glue_util`` pulls in ``.core.types`` (DriftState /
-    # ForecastResult), which would create an import cycle if done at module load —
-    # ``_services`` is imported from the package ``__init__`` before the coordinator
-    # concern-modules finish initialising. ``IssuedSnapshot`` is read straight from
-    # the ``.core.types`` submodule (not the ``.core`` package facade).
-    from ._glue_util import _is_on_local_day, _round3
-    from .core.types import IssuedSnapshot
-
     coordinator = _resolve_single_coordinator(hass, call.data.get(ATTR_ENTRY_ID))
     store = getattr(coordinator, "_store", None)
     getter = getattr(store, "get_issued", None)
@@ -1088,124 +1059,13 @@ def _handle_get_issued_forecast(
     oldest = issued[0] if issued else None
 
     stored = getter(iso)
-    if stored is None:
-        # Missing day: not an error — the card draws no forecast line.
-        return {
-            "result": {
-                "date": iso,
-                "available": False,
-                "oldest_available": oldest,
-            }
-        }
-
-    snap = IssuedSnapshot.from_dict(stored)
-    legacy = snap.version == 1
-    def usable(hour: str) -> bool:
-        return _is_on_local_day(hour, iso) and snap.weather_hour_usable(hour)
-
-    def covered_curve(curve: dict[str, float]) -> dict[str, float]:
-        return {hour: wh for hour, wh in curve.items() if usable(hour)}
-
-    corrected = covered_curve(
-        snap.legacy_hourly_wh if legacy else snap.corrected_hourly_wh or snap.raw_hourly_wh,
+    zone_matches = stored is None or issue_time_zone_matches(coordinator, stored.get("issue_time_zone"))
+    return issued_forecast_response(
+        day, stored, oldest, zone_matches=zone_matches,
+        current_eta=lambda: coordinator._effective_inverter_eta(),
+        include_history=call.data.get(ATTR_INCLUDE_HISTORY, False),
+        include_planes=call.data.get(ATTR_INCLUDE_PLANES, False),
     )
-    raw = covered_curve(snap.raw_hourly_wh) if not legacy else {}
-    daily_kwh = snap.corrected_daily_kwh.get(iso)
-    if snap.weather_day_complete is True and daily_kwh is not None and daily_kwh >= 0:
-        daily_wh = _round3(daily_kwh * 1000.0)
-        daily_coverage = "complete"
-    else:
-        daily_wh = None
-        daily_coverage = (
-            "incomplete" if snap.weather_day_complete is False or (
-                snap.weather_day_complete is None
-                and any(_is_on_local_day(hour, iso) for hour in snap.invalid_weather_hours)
-            ) else "unknown"
-        )
-        if (daily_coverage == "unknown" and snap.weather_day_complete is None
-                and snap.complete_weather_hours is not None):
-            legacy_total = _legacy_covered_day_wh(day, corrected)
-            if legacy_total is not None:
-                daily_wh = _round3(legacy_total)
-                daily_coverage = "complete"
-    # DC->AC efficiency: the eta frozen INTO the snapshot at issue time (no
-    # hindsight). A legacy snapshot lacks it — fall back to the CURRENT learned
-    # eta and flag the substitution so a reader never mistakes it for the issued
-    # value (IRC-5/SCT-4).
-    stored_ac = snap.corrected_ac_hourly_wh
-    if snap.eta is not None:
-        eta = snap.eta
-        eta_source = "snapshot"
-    elif stored_ac is not None:
-        # A multi-inverter snapshot can have exact AC without a common eta.
-        eta = None
-        eta_source = "unavailable"
-    else:
-        eta = coordinator._effective_inverter_eta()
-        eta_source = "current"
-    if stored_ac is not None:
-        ac = covered_curve(stored_ac)
-    else:
-        ac = {key: value * eta for key, value in corrected.items()} if eta is not None else {}
-    # Applied day-ahead factor per hour (corrected / raw), i.e. the shademap ∘
-    # day-ahead correction the served curve carried over the pure physics
-    # (SCT-4). Omitted for an hour whose raw is ~0 (undefined ratio).
-    applied_factor = {
-        k: round(corrected[k] / raw[k], 4)
-        for k in corrected
-        if k in raw and raw[k] > 0.0
-    }
-    history = []
-    if call.data.get(ATTR_INCLUDE_HISTORY, False) and not legacy:
-        from . import _forecast_history
-
-        history = _forecast_history.public(stored, day)
-    include_planes = call.data.get(ATTR_INCLUDE_PLANES, False)
-    planes = {}
-    trial = None
-    if include_planes and not legacy:
-        if "shadow_trial" in stored:
-            from ._shadow_trial import public_day
-
-            trial = public_day(stored, day)
-        for name, plane in snap.per_plane.items():
-            curves = {}
-            for key in ("raw_wh", "slow_wh", "corrected_wh"):
-                curve = covered_curve(getattr(plane, key))
-                if curve:
-                    curves[key] = {hour: _round3(value) for hour, value in curve.items()}
-            if curves:
-                planes[name] = curves
-
-    return {
-        "result": {
-            "date": iso,
-            "available": True,
-            "curve_source": "legacy" if legacy else "snapshot",
-            "issued_at": snap.issued_at,
-            "oldest_available": oldest,
-            "hourly_wh": {k: _round3(v) for k, v in corrected.items()},
-            "raw_hourly_wh": {k: _round3(v) for k, v in raw.items()},
-            "hourly_wh_ac": {key: _round3(value) for key, value in ac.items()},
-            "daily_wh": daily_wh,
-            "daily_coverage": daily_coverage,
-            "ac_source": "snapshot" if stored_ac is not None else "reconstructed",
-            "computed_at": snap.computed_at,
-            "archived_at": snap.archived_at,
-            "provenance": snap.provenance,
-            "bands": snap.bands,
-            "band_aggregation": "marginal_slot_curves" if snap.bands is not None else None,
-            "eta": round(eta, 4) if eta is not None else None,
-            "eta_source": eta_source,
-            "cloud_class_by_hour": {
-                hour: cloud for hour, cloud in snap.cloud_class_by_hour.items() if usable(hour)
-            },
-            "applied_factor_by_hour": applied_factor,
-            **({"intraday_history": history} if history else {}),
-            **({"per_plane": planes} if include_planes else {}),
-            **({"shadow_trial": trial} if trial is not None else {}),
-        }
-    }
 
 
 # ---------------------------------------------------------------------------

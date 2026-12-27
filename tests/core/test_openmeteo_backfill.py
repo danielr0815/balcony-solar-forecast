@@ -129,7 +129,8 @@ def _payload(times, *, suffix: str, ghi) -> dict:
     }}
 
 
-async def test_get_json_returns_payload_with_timeout(aiohttp_mod):
+async def test_get_json_returns_payload_with_timeout(aiohttp_mod, monkeypatch):
+    monkeypatch.setattr(omb, "_HTTP_TIMEOUT_SECONDS", 17.5)
     resp = _FakeResponse({"hourly": {"time": []}})
     session = _FakeSession([resp])
     out = await omb._get_json(session, "https://example.test", {"a": "b"})
@@ -139,7 +140,7 @@ async def test_get_json_returns_payload_with_timeout(aiohttp_mod):
     assert params == {"a": "b"}
     # The bounded total timeout travels with every request (no hang forever).
     assert isinstance(timeout, aiohttp_mod.ClientTimeout)
-    assert timeout.total == omb._HTTP_TIMEOUT_SECONDS
+    assert timeout.total == 17.5
 
 
 async def test_get_json_http_error_omits_body_and_url(aiohttp_mod):

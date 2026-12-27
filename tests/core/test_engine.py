@@ -673,9 +673,8 @@ class TestSiteAlbedo:
         eq_res = engine.compute_forecast(
             self._albedo_site(ALBEDO_DEFAULT), weather, now=_TEST_DATE
         )
-        assert sum(none_res.total_watts) == pytest.approx(
-            sum(eq_res.total_watts)
-        )
+        assert max(eq_res.total_watts) > 0
+        assert none_res.total_watts == eq_res.total_watts
 
     def test_energy_rises_with_albedo(self):
         weather = _clear_sky_series()

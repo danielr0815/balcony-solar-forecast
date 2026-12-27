@@ -127,7 +127,7 @@ def _iter_entity_ids(node):
 
 def test_dashboard_parses_and_has_one_view(dashboard):
     views = dashboard.get("views")
-    assert isinstance(views, list) and views, "expected at least one view"
+    assert isinstance(views, list) and len(views) == 1, "expected one reference view"
     cards = views[0].get("cards")
     assert isinstance(cards, list) and cards, "the view must define cards"
 

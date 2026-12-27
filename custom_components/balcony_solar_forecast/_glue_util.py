@@ -23,16 +23,41 @@ from __future__ import annotations
 
 from collections.abc import Iterable
 from datetime import UTC, date, datetime, time, timedelta, tzinfo
+from typing import Any
 
 from homeassistant.core import State
 from homeassistant.util import dt as dt_util
 
 from .const import LABEL_FROZEN_STALE_SECONDS, SLOT_HOURS, SLOT_MINUTES
 from .core.measurement_quality import dc_power, power_source_problem
-from .core.types import DriftState, ForecastResult
+from .core.types import DriftState, ForecastResult, IssuedSnapshot, _finite_json_float
 
 # Live-actual state guards: states we never treat as a measurement.
 _UNUSABLE_STATES = ("unknown", "unavailable", "none", "")
+
+
+def time_zone_state(coord: Any, at: datetime) -> tuple[str, tzinfo | None]:
+    """Bind the configured name and the timezone used by HA's local helpers."""
+    return coord.hass.config.time_zone, dt_util.as_local(at).tzinfo
+
+
+def issue_time_zone_matches(coord, issue_time_zone: object) -> bool:
+    """An explicitly zoned issue belongs to its original local-day boundaries."""
+    if issue_time_zone is None:
+        return True
+    configured, local_tz = time_zone_state(coord, dt_util.utcnow())
+    return issue_time_zone == configured == str(local_tz)
+
+
+def daily_dc_wh(actuals: dict) -> float | None:
+    """A partial sum cannot represent the measured energy of the site."""
+    total = 0.0
+    for value in actuals.values():
+        wh = _finite_json_float(value)
+        if wh is None or wh < 0:
+            return None
+        total += wh
+    return _finite_json_float(total)
 
 
 def _replace_drift(state: DriftState, **changes) -> DriftState:
@@ -85,6 +110,16 @@ def _parse_aware_issue_stamp(value: str | None) -> datetime | None:
         return dt_util.as_utc(stamp) if stamp is not None and stamp.tzinfo is not None else None
     except (OverflowError, ValueError):
         return None
+
+
+def _effective_issue_time(snap: IssuedSnapshot) -> datetime | None:
+    # Only the publication timestamp establishes that a forecast was issued.
+    # A recorded computation time is a lower bound on when this could happen.
+    issued = _parse_aware_issue_stamp(snap.issued_at)
+    if issued is None:
+        return None
+    computed = _parse_aware_issue_stamp(snap.computed_at)
+    return max(issued, computed) if computed is not None else issued
 
 
 def _iso(dt: datetime) -> str:

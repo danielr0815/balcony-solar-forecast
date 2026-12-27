@@ -249,3 +249,22 @@ def test_vector_counts() -> None:
     n_slots = len(_META["dates"]) * len(_META["hours_utc"])
     assert len(_VECTORS["solpos"]) == n_slots
     assert len(_VECTORS["poa"]) == n_slots * len(_META["planes"]) * len(_META["cases"])
+
+
+def test_pvlib_components_cannot_compensate_each_other():
+    """Isolate transposition using pvlib angles, including rear illumination."""
+    for v in _VECTORS["poa"]:
+        if v["apparent_elevation"] <= _EQUALITY_MIN_EL:
+            continue
+        poa = hay_davies_poa(
+            ghi=v["ghi"], dni=v["dni"], dhi=v["dhi"],
+            sun_az=v["solar_azimuth"], sun_el=v["apparent_elevation"],
+            plane_az=v["plane_az"], plane_tilt=v["plane_tilt"], albedo=v["albedo"],
+            doy=datetime.fromisoformat(v["timestamp"]).timetuple().tm_yday,
+        )
+        for field, measured in (
+            ("poa_direct", poa["beam"]),
+            ("poa_sky_diffuse", poa["circumsolar"] + poa["isotropic"]),
+            ("poa_ground_diffuse", poa["ground"]),
+        ):
+            assert measured == pytest.approx(v[field], abs=_POA_ABS_TOL, rel=_POA_REL_TOL), (field, v)

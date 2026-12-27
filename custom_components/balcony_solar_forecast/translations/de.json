@@ -389,7 +389,7 @@
       },
       "reconfigure": {
         "title": "Balkon-Solar-Prognose neu konfigurieren",
-        "description": "Die strukturelle Einrichtung bearbeiten: Standort, Aktualisierungsintervalle und die vollständige Standort-Konfiguration (Ebenen, Horizonttabellen, WR-Gruppen). Die Laufzeit-Stellgrößen – Lerner-Schalter, Quantilbänder und Vergleichssensoren – liegen im Optionen-Dialog („Konfigurieren“). Der Name bleibt nach der Einrichtung unveränderlich. Azimut: 0° = Nord, im Uhrzeigersinn (90° = Ost, 180° = Süd). Neigung: Grad gegen die Horizontale (90° = senkrecht). Optional je Ebene: eine „shade_group“ – Ebenen mit gleicher Verschattung (Gebäudekante, Baumreihe) teilen sich eine gemeinsam gelernte Verschattungskarte, wenn ihnen dieselbe Gruppe gegeben wird. Optional je Ebene: „ross_coeff“ überschreibt den montageabhängigen Ross-Zelltemperaturkoeffizienten (~0,02 freistehend bis ~0,056 fassadenparallel).\n\n{validation_path}",
+        "description": "Die strukturelle Einrichtung bearbeiten: Standort, Aktualisierungsintervalle und die vollständige Standort-Konfiguration (Ebenen, Horizonttabellen, WR-Gruppen). Die Laufzeit-Stellgrößen – Lernschichten, Quantile und Ensemble-Bänder – liegen im Optionen-Dialog („Konfigurieren“). Der Name bleibt nach der Einrichtung unveränderlich. Azimut: 0° = Nord, im Uhrzeigersinn (90° = Ost, 180° = Süd). Neigung: Grad gegen die Horizontale (90° = senkrecht). Optional je Ebene: eine „shade_group“ – Ebenen mit gleicher Verschattung (Gebäudekante, Baumreihe) teilen sich eine gemeinsam gelernte Verschattungskarte, wenn ihnen dieselbe Gruppe gegeben wird. Optional je Ebene: „ross_coeff“ überschreibt den montageabhängigen Ross-Zelltemperaturkoeffizienten (~0,02 freistehend bis ~0,056 fassadenparallel).\n\n{validation_path}",
         "data": {
           "latitude": "Breitengrad",
           "longitude": "Längengrad",
@@ -463,6 +463,8 @@
       }
     },
     "error": {
+      "already_configured": "Eine Anlage mit diesem Namen ist bereits eingerichtet.",
+      "name_in_progress": "Dieser Name wird gerade in einer anderen Einrichtung verwendet.",
       "name_required": "Bitte einen Namen angeben.",
       "site_not_object": "Die Standort-Konfiguration muss ein Objekt sein.",
       "site_malformed": "Die Standort-Konfiguration ist ungültig oder unvollständig.",
@@ -514,7 +516,7 @@
     "step": {
       "init": {
         "title": "Balkon-Solar-Prognose – Optionen",
-        "description": "Nur Laufzeit-Stellgrößen — Standort, Ebenen, Horizont und WR-Gruppen bearbeitest du über 'Neu konfigurieren' im Drei-Punkte-Menü des Eintrags. Nur Laufzeit-Stellgrößen: die Lernschichten, Quantilbänder und Vergleichssensoren. Die strukturelle Einrichtung (Standort, Intervalle, die vollständige Standort-Konfiguration) ist nach „Neu konfigurieren“ im Drei-Punkte-Menü der Integration umgezogen.",
+        "description": "Hier schaltest du Lernschichten, Quantile und Ensemble-Bänder ein oder aus. Standort, Intervalle, Module und Wechselrichtergruppen änderst du über „Neu konfigurieren“ im Drei-Punkte-Menü des Eintrags.",
         "data": {
           "fast_learner_enabled": "Schneller Lerner (Intraday-Korrektur)",
           "slow_learner_enabled": "Shademap-Lerner (kanalweise Verschattungskarte)",

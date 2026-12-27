@@ -400,3 +400,10 @@ def test_hours_from_solar_noon_in_range():
     for m in range(0, 24 * 60, 7):
         v = hours_from_solar_noon(base + timedelta(minutes=m), LON)
         assert -12.0 < v <= 12.0
+
+
+def test_southern_equinox_and_polar_night_are_finite():
+    _, noon = sun_position(datetime(2025, 3, 20, 12, tzinfo=UTC), -45, 0)
+    assert noon == pytest.approx(45, abs=1)
+    _, winter = sun_position(datetime(2025, 12, 21, 12, tzinfo=UTC), 80, 0)
+    assert -90 < winter < 0

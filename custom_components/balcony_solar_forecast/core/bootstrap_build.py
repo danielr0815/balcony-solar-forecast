@@ -41,7 +41,7 @@ from . import clearsky, electrical, horizon, plane_physics, solpos
 from . import quantiles as quantiles_mod
 from . import shademap as shademap_mod
 from .daylight import daylight_hour_keys
-from .learning_inputs import hour_crosses_horizon, snow_blocks_geometry
+from .learning_inputs import hour_crosses_horizon, snow_blocks_geometry, solar_hour_part
 from .measurement_quality import (
     dc_power,
     frozen_hourly,
@@ -116,7 +116,7 @@ def add_recorder_mean(bucket: dict[str, float], hour: str | None, mean: object) 
     value = dc_power(mean)
     # An internal NaN survives subsequent rows for this hour and is rejected
     # before any learner mutates. None above is an absent recorder statistic.
-    bucket[hour] = math.nan if value is None else bucket.get(hour, 0.0) + value
+    bucket[hour] = math.nan if value is None or hour in bucket else value
 
 
 def add_recorder_hour(
@@ -132,7 +132,7 @@ def add_recorder_hour(
     if max_w is None:
         return
     if duplicate:
-        # A sum of duplicate hourly mean rows has no corresponding maximum.
+        # An ambiguous hourly label cannot supply a reliable peak either.
         max_w.pop(hour, None)
         return
     peak = dc_power(row.get("max"))
@@ -249,7 +249,8 @@ def reconstruct_plane_hour(
     components SEPARATE so the shademap's beam-referenced transmittance can be
     trained. Returns the modeled DC energy split for the hour (Wh == mean W *
     1 h), plus the sun position, kc and beam_share needed for the gate + bin
-    key. Non-daylight / behind-plane hours yield an all-zero record.
+    key. Below the horizon or behind the plane, direct beam vanishes. Diffuse
+    light and ground reflection can still contribute at twilight.
     """
     midpoint = _hour_midpoint(wx.start)
     sun_az, sun_el = solpos.sun_position(midpoint, latitude, longitude)
@@ -390,26 +391,13 @@ def process_day(
 ) -> bool:
     """Fold one day's weather + measured per-module Wh into the accumulator.
 
-    Trains BOTH bootstraps from this day:
-      * SHADEMAP: for each plane/hour, reconstruct the modeled beam/diffuse
-        split, gate quasi-clear, and — where the operator's measured HOURLY
-        energy for that module is available — EMA-update the bin with the
-        beam-referenced T = (P_measured - P_diffuse_modeled) / P_beam_modeled.
-        (Hourly LTS gives one measured value per module per DAY here; see the
-        note below on how per-hour attribution is done.)
-      * DAY-AHEAD BIAS: aggregate modeled vs. measured SITE Wh per (cloud class
-        x day part) and run one RLS step per populated cell.
+    Daily totals are distributed in proportion to each module's modeled DC
+    energy. These coarse labels can inform bias and quantiles. They cannot
+    locate a shadow within the day, so only process_day_hourly may update
+    the shademap from actual hourly measurements (SPEC §12.4).
 
     Returns True if the day contributed at least one sample, False if it was
     effectively empty (caller counts skips). Never raises on a partial day.
-
-    Measured-energy model: the operator's LTS is hourly per module. For the
-    shademap we need a PER-HOUR measured module energy; ``day_actuals`` here is
-    the module's total-day Wh, so we distribute it across the day's daylight
-    hours in proportion to each hour's MODELED total DC energy for that module
-    (a shape-preserving disaggregation). This is deliberately coarse — exactly
-    why backfilled bins get their n capped (SPEC §12.4). When the caller supplies
-    true hourly actuals (see ``process_day_hourly``) that path is used instead.
     """
     return _process_day_impl(
         acc, site, day_weather,
@@ -610,10 +598,7 @@ def _process_day_impl(
     )
     pre_day_bias = BiasState(cells=dict(acc.bias))
 
-    members_by_channel: dict[str, list[str]] = {}
-    for plane in planes:
-        members_by_channel.setdefault(plane.shade_channel, []).append(plane.name)
-
+    pools = shademap_mod.build_shade_pool_map(planes, pre_day_shademap)
     issued_slow_by_plane: dict[str, dict[str, float]] = {
         plane.name: {} for plane in planes
     }
@@ -624,15 +609,9 @@ def _process_day_impl(
             if r is None:
                 continue
             static_prior = r.poa.static_tau
-            pool = list(members_by_channel.get(plane.shade_channel, [plane.name]))
-            if (
-                plane.shade_channel in pre_day_shademap.channels
-                and plane.shade_channel not in pool
-            ):
-                pool.append(plane.shade_channel)
             tau = shademap_mod.effective_tau_pooled(
                 pre_day_shademap,
-                channels=tuple(pool),
+                channels=pools[plane.name],
                 channel=plane.name,
                 sun_az=r.sun_az,
                 sun_el=r.sun_el,
@@ -772,6 +751,9 @@ def _process_day_impl(
 
     # --- 3) DAY-AHEAD BIAS: aggregate site Wh per (cloud class x day part). ---
     # cell_key -> [modeled_wh, measured_wh]
+    # Hourly weather cannot expose intra-hour cloud changes, but the four
+    # solar slot labels are known. Share the decision across both learners.
+    hour_parts = {wx.start: solar_hour_part(wx.start, lon) for wx in day_weather}
     cell_agg: dict[str, list[float]] = {}
     # Site measured per hour = sum of modules' measured that hour (best-effort).
     site_measured_hourly = _site_measured_hourly(
@@ -790,7 +772,9 @@ def _process_day_impl(
         if measured_site is None:
             continue
         cloud_class = _classify_cloud(wx, tz, elevation_deg=el_by_hour.get(hkey))
-        day_part = _day_part_for_slot(wx.start, lon)
+        day_part = hour_parts[wx.start]
+        if day_part is None:
+            continue
         key = BiasState.cell_key(cloud_class, day_part)
         agg = cell_agg.setdefault(key, [0.0, 0.0])
         agg[0] += modeled_site
@@ -833,7 +817,9 @@ def _process_day_impl(
         if measured_site is None:
             continue
         cloud_class = _classify_cloud(wx, tz, elevation_deg=el_by_hour.get(hkey))
-        day_part = _day_part_for_slot(wx.start, lon)
+        day_part = hour_parts[wx.start]
+        if day_part is None:
+            continue
         # Use the exact serving function, including RLS_MIN_SAMPLES and the
         # solar-boundary blend. A raw cell theta with n<3 is learned state but
         # was NOT part of the issued curve and must not enter its residual.

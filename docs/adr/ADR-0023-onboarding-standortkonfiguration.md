@@ -1,5 +1,7 @@
 # ADR-0023: Onboarding & Standortkonfiguration für die allgemeine Veröffentlichung
 
+**Anforderungen** REQ-CFG-0008 REQ-CFG-0009 REQ-CFG-0016 REQ-CFG-0021 REQ-CFG-0033 REQ-CFG-0041 REQ-BST-0005 REQ-BST-0007
+
 | | |
 |---|---|
 | **Status** | Neutraler Einstieg und geführte Panels/Gruppen umgesetzt im Arbeitsbranch; additive Anzeigenamen umgesetzt; weitere Stufen Proposed |
@@ -8,6 +10,16 @@
 | **Autoren** | Design-Agent (Fable) |
 | **Evidenz** | Code-Analyse `main` @ v0.23.0 (`config_flow.py`, `_site_validation.py`, `const.py::DEFAULT_SITE`, `core/types.py`, `core/shademap.py`, `_services.py`, `manifest.json`); 7-Tage-Forensik Juli 2026 (`docs/project-knowledge/06-…`); ADR-0022; Wissensbasis `docs/project-knowledge/` (02 Physik, 03 Lernschichten, 05 Runbook); Kampagnen-Site-YAML des Betreibers (Session-Artefakt, 333 Zeilen) |
 | **Scope** | NUR Analyse + Design. Kein Code, keine bestehende Doku geändert. Frage: Wie entsteht und ändert sich die STANDORT-KONFIGURATION, wenn die Integration von der Einzel-Betreiber-HACS-Installation zur allgemein veröffentlichten Integration wird? |
+
+## Implementierungsstand am 27.12.2026
+
+Der neutrale Einstieg und der geführte Assistent für Ebenen, Gruppen und
+Prüfung sind umgesetzt (SPEC §7.1, §7.3 und §7.5). In `config_flow.py`
+führen `async_step_guided_panel`, `async_step_guided_group` und
+`async_step_guided_review` durch den Entwurf. Den neutralen Start prüft
+`tests/test_review_onboarding.py` mit `test_new_install_uses_neutral_unmetered_single_panel`.
+Für Anzeigenamen gilt ADR-0025. Weiterführende Ausbauideen des ursprünglichen
+Entwurfs bleiben Vorschläge, soweit sie die SPEC nicht übernimmt.
 
 ## Umgesetzter erster Schritt (2026-10-03)
 
@@ -30,7 +42,7 @@ Geometrievorschläge bleiben eigene Ausbaustufen.
 
 ---
 
-## 0. Executive Summary
+## 0. Executive Summary (Entwurf vom 25.07.2026)
 
 **Der eine Blocker:** `const.DEFAULT_SITE` — der Startpunkt jeder Neuinstallation —
 ist die komplette Referenzanlage DIESES Betreibers: 8 Module in Landshut,

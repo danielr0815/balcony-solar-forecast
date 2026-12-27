@@ -13,6 +13,9 @@ from custom_components.balcony_solar_forecast import (
 from custom_components.balcony_solar_forecast._generation import (
     BoundHooks,  # noqa: E402
 )
+from custom_components.balcony_solar_forecast._issued_response import (
+    issued_forecast_response,  # noqa: E402
+)
 from custom_components.balcony_solar_forecast.const import (  # noqa: E402
     CORRECTION_SOURCE_SHADEMAP_DAY_AHEAD,
     DATA_KEY_CORRECTED_HOURLY_WH,
@@ -329,15 +332,26 @@ async def test_configured_eta_metadata_matches_frozen_ac_calculation(mixed):
     coord.data = coord._build_data(result, result.hourly_wh, now, "fresh", timedelta(), generation=generation)
     await coord._snapshot_issued(at.date())
 
-    issued = IssuedSnapshot.from_dict(coord._store.get_issued(at.date().isoformat()))
+    stored = coord._store.get_issued(at.date().isoformat())
+    issued = IssuedSnapshot.from_dict(stored)
     assert issued.corrected_ac_hourly_wh == result.ac_hourly_wh
+    response = issued_forecast_response(
+        at.date(), stored, None, zone_matches=True, current_eta=lambda: .98,
+        include_history=False, include_planes=False,
+    )["result"]
+    assert response["ac_source"] == "snapshot"
+    assert response["hourly_wh_ac"] == pytest.approx(result.ac_hourly_wh, abs=.0005)
     audit = coord.data["curve_audit"]
     if mixed:
         assert issued.eta is None
+        assert response["eta"] is None
+        assert response["eta_source"] == "unavailable"
         assert audit["eta_effective"] is None
         assert audit["eta_source"] == "mixed_config"
     else:
         assert issued.eta == pytest.approx(.9)
+        assert response["eta"] == pytest.approx(.9)
+        assert response["eta_source"] == "snapshot"
         assert audit["eta_effective"] == pytest.approx(.9)
         assert audit["eta_source"] == "config"
 
@@ -397,8 +411,19 @@ async def test_unverified_legacy_eta_and_training_dates_survive_replacement_and_
     fresh = restored.get_inverter_cal_state()
     assert fresh.n == 1
     assert fresh.eta == pytest.approx(.96)
-    coord._store = restored
-    coord._inverter_cal_state = fresh
+    # A fresh coordinator must honour the persisted calibration marker
+    # even if the corresponding DC training day is still missing.
+    site = coord._site
+    coord = _make_coordinator(restored)
+    coord._site = site
+    coord._learner_states_loaded = False
+    coord._load_learner_states()
+    assert not restored.is_day_trained(day.isoformat())
+    assert fresh.source == coord._inverter_cal_source()
+    assert restored.get_hourly_actuals(day.isoformat()) == {"M1": {hour: 200}, "M2": {hour: 200}}
+    coord._async_read_ac_actuals = read_ac
+    await coord._train_inverter_cal(day)
+    assert restored.get_inverter_cal_state() == coord._inverter_cal_state == fresh
     assert coord.inverter_efficiency_learned()["effective"] is None
     assert coord.inverter_efficiency_learned()["unverified_legacy_saved"] == {
         "eta": .94, "n": 37, "trained_days": 1,

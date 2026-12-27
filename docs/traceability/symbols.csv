@@ -1,0 +1,586 @@
+symbol,requirements
+.github/pull_request_template.md,REQ-QUA-0004
+.github/workflows/validate.yml,REQ-QUA-0017 REQ-QUA-0019
+custom_components/balcony_solar_forecast/__init__.py::async_remove_entry,REQ-STO-0009
+custom_components/balcony_solar_forecast/__init__.py::async_setup,REQ-SYS-0001 REQ-REL-0006 REQ-API-0006
+custom_components/balcony_solar_forecast/__init__.py::async_setup_entry,REQ-SYS-0008
+custom_components/balcony_solar_forecast/_ac_score.py::assess_ac_day,REQ-EVA-0004 REQ-EVA-0014 REQ-EVA-0015
+custom_components/balcony_solar_forecast/_actuals.py::DCRead,REQ-LRN-0054 REQ-MSR-0013
+custom_components/balcony_solar_forecast/_actuals.py::_EdgeBucket,REQ-MSR-0005 REQ-MSR-0013 REQ-LRN-0064
+custom_components/balcony_solar_forecast/_actuals.py::_actuals_from_stats,REQ-MSR-0004 REQ-MSR-0009 REQ-LRN-0055 REQ-MSR-0016 REQ-DIA-0037
+custom_components/balcony_solar_forecast/_actuals.py::_complete_hourly_rows,REQ-MSR-0004
+custom_components/balcony_solar_forecast/_actuals.py::_daylight_hour_keys_in_local_day,REQ-MSR-0013
+custom_components/balcony_solar_forecast/_actuals.py::_daylight_hours_in_local_day,REQ-LRN-0056 REQ-MSR-0013
+custom_components/balcony_solar_forecast/_actuals.py::_stat_row_hour_key,REQ-MSR-0007 REQ-MSR-0006
+custom_components/balcony_solar_forecast/_actuals.py::power_statistics,REQ-MSR-0013
+custom_components/balcony_solar_forecast/_bootstrap.py::_build_accumulator,REQ-BST-0005
+custom_components/balcony_solar_forecast/_bootstrap.py::_check_zone,REQ-REL-0003
+custom_components/balcony_solar_forecast/_bootstrap.py::_fetch_weather,REQ-BST-0005
+custom_components/balcony_solar_forecast/_bootstrap.py::_read_hourly_actuals,REQ-BST-0005
+custom_components/balcony_solar_forecast/_bootstrap.py::_resolve_range,REQ-BST-0006 REQ-BST-0052
+custom_components/balcony_solar_forecast/_bootstrap.py::_run_locked,REQ-BST-0002 REQ-BST-0005 REQ-BST-0041
+custom_components/balcony_solar_forecast/_bootstrap.py::async_run_bootstrap,REQ-BST-0002 REQ-BST-0005
+custom_components/balcony_solar_forecast/_channel_health.py::_day_was_ours,REQ-LRN-0072
+custom_components/balcony_solar_forecast/_channel_health.py::_reconcile_eta_source,REQ-DIA-0008
+custom_components/balcony_solar_forecast/_channel_health.py::_record_actuals_outcome,REQ-DIA-0007 REQ-DIA-0039
+custom_components/balcony_solar_forecast/_channel_health.py::_record_eta_calibration_outcome,REQ-DIA-0008
+custom_components/balcony_solar_forecast/_channel_health.py::check_actual_channels,REQ-DIA-0006 REQ-UX-0007 REQ-DIA-0036
+custom_components/balcony_solar_forecast/_channel_health.py::learning_health_summary,REQ-DIA-0009
+custom_components/balcony_solar_forecast/_channel_health.py::missing_actual_entities,REQ-DIA-0006
+custom_components/balcony_solar_forecast/_curve_audit.py::stage_revisions,REQ-DIA-0013
+custom_components/balcony_solar_forecast/_dashboard.py::_add_forecast_history,REQ-UI-0010
+custom_components/balcony_solar_forecast/_dashboard.py::_add_measured_power,REQ-UI-0010
+custom_components/balcony_solar_forecast/_dashboard.py::build_dashboard_config,REQ-UI-0005 REQ-UI-0007
+custom_components/balcony_solar_forecast/_dashboard.py::collect_entity_map,REQ-UI-0011
+custom_components/balcony_solar_forecast/_dashboard.py::config_is_empty,REQ-STO-0017
+custom_components/balcony_solar_forecast/_dashboard.py::is_managed,REQ-STO-0017
+custom_components/balcony_solar_forecast/_day_projection.py::prefix,REQ-FCT-0006
+custom_components/balcony_solar_forecast/_day_projection.py::project,REQ-FCT-0006
+custom_components/balcony_solar_forecast/_dayahead.py::DayAhead._slot_strips,REQ-UNC-0010 REQ-FCT-0005
+custom_components/balcony_solar_forecast/_dayahead.py::DayAhead.ac_kwh,REQ-FCT-0005
+custom_components/balcony_solar_forecast/_dayahead.py::DayAhead.ac_p10_kwh,REQ-UNC-0010
+custom_components/balcony_solar_forecast/_dayahead.py::DayAhead.dc_kwh,REQ-DIA-0011
+custom_components/balcony_solar_forecast/_dc_counters.py::measure,REQ-EVA-0024
+custom_components/balcony_solar_forecast/_dc_edges.py::_Port,REQ-MSR-0014
+custom_components/balcony_solar_forecast/_dc_edges.py::_PowerSpan,REQ-MSR-0014
+custom_components/balcony_solar_forecast/_dc_edges.py::async_edge_evidence,REQ-MSR-0014
+custom_components/balcony_solar_forecast/_dc_review.py::_build,REQ-EVA-0018
+custom_components/balcony_solar_forecast/_dc_review.py::_capacity_basis,REQ-EVA-0017
+custom_components/balcony_solar_forecast/_dc_review.py::_interval_masks,REQ-EVA-0018 REQ-STO-0007
+custom_components/balcony_solar_forecast/_dc_review.py::_issued_capacity,REQ-EVA-0017
+custom_components/balcony_solar_forecast/_dc_review.py::_lost_history,REQ-LRN-0054 REQ-EVA-0009 REQ-STO-0007
+custom_components/balcony_solar_forecast/_dc_review.py::_normalized_summary,REQ-EVA-0017 REQ-DIA-0020
+custom_components/balcony_solar_forecast/_dc_review.py::historical,REQ-API-0007 REQ-EVA-0038
+custom_components/balcony_solar_forecast/_dc_review.py::nightly,REQ-EVA-0004 REQ-EVA-0016
+custom_components/balcony_solar_forecast/_dc_review.py::summary,REQ-DIA-0020
+custom_components/balcony_solar_forecast/_forecast_access.py::current_forecast,REQ-API-0005
+custom_components/balcony_solar_forecast/_forecast_history.py::record,REQ-STO-0007 REQ-API-0011 REQ-API-0021 REQ-PER-0008
+custom_components/balcony_solar_forecast/_forecast_payload.py::ForecastWindow,REQ-SYS-0001
+custom_components/balcony_solar_forecast/_forecast_payload.py::ForecastWindow.from_result,REQ-FCT-0004
+custom_components/balcony_solar_forecast/_forecast_payload.py::_quantile_curves_ac,REQ-UNC-0009
+custom_components/balcony_solar_forecast/_forecast_payload.py::ac_payload,REQ-SYS-0001 REQ-FCT-0004
+custom_components/balcony_solar_forecast/_forecast_payload.py::dc_payload,REQ-SYS-0001 REQ-FCT-0004
+custom_components/balcony_solar_forecast/_forecast_payload.py::quantile_curves,REQ-UNC-0009
+custom_components/balcony_solar_forecast/_forecast_presenter.py::_band_blocks,REQ-API-0002 REQ-API-0004 REQ-API-0028
+custom_components/balcony_solar_forecast/_forecast_presenter.py::_build_forecast_response,REQ-API-0003 REQ-API-0004 REQ-API-0013 REQ-API-0022 REQ-API-0024
+custom_components/balcony_solar_forecast/_forecast_presenter.py::_hourly_from_slots,REQ-API-0002
+custom_components/balcony_solar_forecast/_frontend.py::_async_register_resources_impl,REQ-REL-0009
+custom_components/balcony_solar_forecast/_frontend.py::_async_register_static_paths,REQ-REL-0006
+custom_components/balcony_solar_forecast/_frontend.py::_sync_one_resource,REQ-REL-0006
+custom_components/balcony_solar_forecast/_frontend.py::_versioned_url,REQ-REL-0006
+custom_components/balcony_solar_forecast/_frontend.py::async_register_frontend,REQ-UI-0005 REQ-REL-0006
+custom_components/balcony_solar_forecast/_generation.py::BoundHooks,REQ-SYS-0005 REQ-REL-0005
+custom_components/balcony_solar_forecast/_generation.py::ForecastGeneration,REQ-SYS-0005
+custom_components/balcony_solar_forecast/_generation.py::freeze_result,REQ-SYS-0005
+custom_components/balcony_solar_forecast/_glue_util.py::_complete_local_days,REQ-FCT-0004
+custom_components/balcony_solar_forecast/_glue_util.py::_daily_kwh_from_hourly,REQ-FCT-0004
+custom_components/balcony_solar_forecast/_glue_util.py::_effective_issue_time,REQ-EVA-0009 REQ-STO-0011
+custom_components/balcony_solar_forecast/_glue_util.py::_power_at,REQ-FCT-0004 REQ-DIA-0011
+custom_components/balcony_solar_forecast/_glue_util.py::_power_now,REQ-DIA-0011
+custom_components/balcony_solar_forecast/_glue_util.py::_power_now_ac,REQ-FCT-0004
+custom_components/balcony_solar_forecast/_glue_util.py::_raw_power_now,REQ-DIA-0011
+custom_components/balcony_solar_forecast/_glue_util.py::_usable_power,REQ-MSR-0008
+custom_components/balcony_solar_forecast/_glue_util.py::issue_time_zone_matches,REQ-LRN-0062 REQ-STO-0007 REQ-API-0006
+custom_components/balcony_solar_forecast/_glue_util.py::time_zone_state,REQ-SYS-0006 REQ-LRN-0054 REQ-EVA-0011 REQ-STO-0007
+custom_components/balcony_solar_forecast/_intraday.py::IntradayTick,REQ-LRN-0038
+custom_components/balcony_solar_forecast/_intraday.py::SamplingBasis.live_sample,REQ-LRN-0027
+custom_components/balcony_solar_forecast/_intraday.py::SamplingBasis.recorder_samples,REQ-MSR-0001 REQ-LRN-0028 REQ-LRN-0029
+custom_components/balcony_solar_forecast/_intraday.py::SamplingBasis.reference,REQ-LRN-0031
+custom_components/balcony_solar_forecast/_intraday.py::advance,REQ-LRN-0038 REQ-LRN-0114
+custom_components/balcony_solar_forecast/_intraday.py::read_live_actuals,REQ-MSR-0011
+custom_components/balcony_solar_forecast/_intraday.py::read_port_stats,REQ-MSR-0002
+custom_components/balcony_solar_forecast/_issued_response.py::issued_forecast_response,REQ-API-0009 REQ-API-0016 REQ-API-0010 REQ-API-0023 REQ-API-0026
+custom_components/balcony_solar_forecast/_meter_bindings.py::conflicting_meters,REQ-CFG-0023 REQ-LRN-0001
+custom_components/balcony_solar_forecast/_nightly.py::_apply_drift_decision,REQ-LRN-0068 REQ-DIA-0005
+custom_components/balcony_solar_forecast/_nightly.py::_train_and_score_day,REQ-LRN-0054 REQ-EVA-0001 REQ-LRN-0061
+custom_components/balcony_solar_forecast/_nightly.py::_withdraw_if_confirmed_late,REQ-LRN-0063
+custom_components/balcony_solar_forecast/_nightly.py::async_nightly_job,REQ-LRN-0054
+custom_components/balcony_solar_forecast/_nightly.py::catchup_days,REQ-LRN-0060
+custom_components/balcony_solar_forecast/_nightly.py::maybe_push_rollback_snapshot,REQ-LRN-0071
+custom_components/balcony_solar_forecast/_nightly.py::restore_layer_snapshot,REQ-LRN-0069
+custom_components/balcony_solar_forecast/_nightly.py::snapshot_issued,REQ-LRN-0062 REQ-STO-0007 REQ-LRN-0108
+custom_components/balcony_solar_forecast/_nightly.py::train_and_guard,REQ-LRN-0005 REQ-LRN-0054
+custom_components/balcony_solar_forecast/_nightly.py::train_day_ahead,REQ-LRN-0041
+custom_components/balcony_solar_forecast/_nightly.py::train_inverter_cal,REQ-LRN-0007 REQ-LRN-0047 REQ-LRN-0054 REQ-LRN-0048 REQ-LRN-0050 REQ-LRN-0111
+custom_components/balcony_solar_forecast/_nightly.py::train_quantiles_day,REQ-UNC-0004 REQ-UNC-0030
+custom_components/balcony_solar_forecast/_nightly.py::train_shademap,REQ-LRN-0008 REQ-LRN-0010 REQ-LRN-0016
+custom_components/balcony_solar_forecast/_nightly.py::update_drift,REQ-LRN-0067
+custom_components/balcony_solar_forecast/_nightly_inputs.py::cloud_class_by_hour,REQ-WTH-0016
+custom_components/balcony_solar_forecast/_nightly_inputs.py::day_ahead_training_samples,REQ-LRN-0054
+custom_components/balcony_solar_forecast/_nightly_inputs.py::day_part_for_hourkey,REQ-LRN-0004
+custom_components/balcony_solar_forecast/_nightly_inputs.py::per_plane_modeled,REQ-STO-0011
+custom_components/balcony_solar_forecast/_nightly_inputs.py::quantile_samples,REQ-UNC-0008
+custom_components/balcony_solar_forecast/_nightly_inputs.py::shademap_inputs,REQ-LRN-0054
+custom_components/balcony_solar_forecast/_nightly_measurements.py::archived_day_matches_time_zone,REQ-LRN-0054
+custom_components/balcony_solar_forecast/_nightly_measurements.py::site_measured_hourly,REQ-MSR-0013
+custom_components/balcony_solar_forecast/_nightly_measurements.py::store_hourly_actuals,REQ-LRN-0054
+custom_components/balcony_solar_forecast/_nightly_quality.py::_evaluate_drift_day,REQ-LRN-0067
+custom_components/balcony_solar_forecast/_nightly_quality.py::day_is_measured_clear,REQ-LRN-0014
+custom_components/balcony_solar_forecast/_nightly_quality.py::is_collapse_day,REQ-LRN-0070
+custom_components/balcony_solar_forecast/_nightly_quality.py::learning_basis_digest,REQ-LRN-0059 REQ-LRN-0058
+custom_components/balcony_solar_forecast/_operations.py::LearnerOperations.close,REQ-REL-0003 REQ-REL-0007
+custom_components/balcony_solar_forecast/_operations.py::LearnerOperations.work,REQ-REL-0003
+custom_components/balcony_solar_forecast/_panel_weather.py::PanelWeatherObserver.sample,REQ-DIA-0016
+custom_components/balcony_solar_forecast/_scoreboard_glue.py::IssueTiming,REQ-EVA-0009
+custom_components/balcony_solar_forecast/_scoreboard_glue.py::issue_timing,REQ-EVA-0004 REQ-EVA-0009
+custom_components/balcony_solar_forecast/_scoreboard_glue.py::publication_timing,REQ-EVA-0009
+custom_components/balcony_solar_forecast/_scoreboard_glue.py::record_scoreboard_check,REQ-DIA-0022 REQ-PER-0007
+custom_components/balcony_solar_forecast/_scoreboard_glue.py::remember_confirmed_late_issue,REQ-EVA-0010
+custom_components/balcony_solar_forecast/_scoreboard_glue.py::score_scoreboard_day,REQ-EVA-0004 REQ-EVA-0012 REQ-EVA-0013 REQ-EVA-0037
+custom_components/balcony_solar_forecast/_scoreboard_glue.py::scoreboard_summary,REQ-DIA-0020
+custom_components/balcony_solar_forecast/_sensor_base.py::BalconyForecastEntity,REQ-API-0003
+custom_components/balcony_solar_forecast/_sensor_base.py::_DiagnosticSensor.available,REQ-API-0003
+custom_components/balcony_solar_forecast/_sensor_diagnostics.py::EngineDailyKwhMaeSensor.extra_state_attributes,REQ-DIA-0020
+custom_components/balcony_solar_forecast/_sensor_diagnostics.py::EngineDailyKwhMaeSensor.native_value,REQ-DIA-0020
+custom_components/balcony_solar_forecast/_sensor_diagnostics.py::EngineHourlyMaeSensor.extra_state_attributes,REQ-DIA-0021
+custom_components/balcony_solar_forecast/_sensor_diagnostics.py::EngineHourlyMaeSensor.native_value,REQ-DIA-0020
+custom_components/balcony_solar_forecast/_sensor_diagnostics.py::IntradayScalarSensor.native_value,REQ-DIA-0017 REQ-DIA-0030
+custom_components/balcony_solar_forecast/_sensor_diagnostics.py::LearnerStatusSensor.extra_state_attributes,REQ-DIA-0017
+custom_components/balcony_solar_forecast/_sensor_diagnostics.py::LearnerStatusSensor.native_value,REQ-DIA-0017
+custom_components/balcony_solar_forecast/_sensor_diagnostics.py::SourceStatusSensor.extra_state_attributes,REQ-DIA-0017
+custom_components/balcony_solar_forecast/_sensor_forecast.py::DayProjectionSensor.native_value,REQ-FCT-0006
+custom_components/balcony_solar_forecast/_sensor_forecast.py::EnergyBandSensor.extra_state_attributes,REQ-DIA-0019 REQ-DIA-0033
+custom_components/balcony_solar_forecast/_sensor_forecast.py::EnergyBandSensor.native_value,REQ-UNC-0009 REQ-UNC-0029
+custom_components/balcony_solar_forecast/_sensor_forecast.py::EnergyProductionDcSensor.native_value,REQ-DIA-0001 REQ-DIA-0011
+custom_components/balcony_solar_forecast/_sensor_forecast.py::EnergyProductionSensor.extra_state_attributes,REQ-UNC-0009 REQ-API-0004
+custom_components/balcony_solar_forecast/_sensor_forecast.py::EnergyProductionSensor.native_value,REQ-UI-0001 REQ-FCT-0004
+custom_components/balcony_solar_forecast/_sensor_forecast.py::PowerNowDcSensor.native_value,REQ-DIA-0001 REQ-DIA-0011
+custom_components/balcony_solar_forecast/_sensor_forecast.py::PowerNowSensor.extra_state_attributes,REQ-DIA-0012
+custom_components/balcony_solar_forecast/_sensor_forecast.py::PowerNowSensor.native_value,REQ-UI-0001 REQ-FCT-0004
+custom_components/balcony_solar_forecast/_sensor_measurements.py::MeasuredAcPowerSensor._recompute,REQ-MSR-0012
+custom_components/balcony_solar_forecast/_sensor_measurements.py::MeasuredDcTotalSensor._recompute,REQ-MSR-0010
+custom_components/balcony_solar_forecast/_sensor_measurements.py::MeasuredDcTotalSensor.async_added_to_hass,REQ-MSR-0010
+custom_components/balcony_solar_forecast/_sensor_measurements.py::MeasuredDcTotalSensor.extra_state_attributes,REQ-MSR-0010 REQ-SEC-0013
+custom_components/balcony_solar_forecast/_sensor_measurements.py::_measured_sources,REQ-MSR-0010
+custom_components/balcony_solar_forecast/_sensor_measurements.py::_numeric_state,REQ-MSR-0011
+custom_components/balcony_solar_forecast/_sensor_shade.py::ShadeProfileSensor.extra_state_attributes,REQ-UI-0003 REQ-DIA-0023
+custom_components/balcony_solar_forecast/_sensor_shade.py::ShadeProfileSensor.native_value,REQ-DIA-0023
+custom_components/balcony_solar_forecast/_services.py::_bootstrap_target,REQ-SEC-0002
+custom_components/balcony_solar_forecast/_services.py::_handle_dump_shademap,REQ-API-0013 REQ-API-0014
+custom_components/balcony_solar_forecast/_services.py::_handle_get_issued_forecast,REQ-API-0009 REQ-API-0016
+custom_components/balcony_solar_forecast/_services.py::_handle_get_shade_profile,REQ-UI-0012 REQ-API-0027
+custom_components/balcony_solar_forecast/_services.py::_handle_import_bootstrap,REQ-BST-0013 REQ-STO-0018
+custom_components/balcony_solar_forecast/_services.py::_handle_install_dashboard,REQ-UI-0005 REQ-UI-0007 REQ-API-0006 REQ-UX-0012
+custom_components/balcony_solar_forecast/_services.py::_handle_review_dc_day,REQ-API-0016 REQ-SEC-0016
+custom_components/balcony_solar_forecast/_services.py::_handle_suggest_shade_groups,REQ-API-0001
+custom_components/balcony_solar_forecast/_services.py::_resolve_single_coordinator,REQ-API-0012
+custom_components/balcony_solar_forecast/_services.py::_resolve_storage_dashboard,REQ-STO-0017
+custom_components/balcony_solar_forecast/_services.py::_websocket_measurement_history,REQ-SEC-0007
+custom_components/balcony_solar_forecast/_services.py::_websocket_measurement_sources,REQ-SEC-0007 REQ-SEC-0009 REQ-SEC-0011
+custom_components/balcony_solar_forecast/_services.py::async_register_services,REQ-API-0006 REQ-SEC-0005 REQ-API-0015 REQ-SEC-0010
+custom_components/balcony_solar_forecast/_shadow_trial.py::assess,REQ-EVA-0020
+custom_components/balcony_solar_forecast/_shadow_trial.py::assess_daily,REQ-EVA-0020
+custom_components/balcony_solar_forecast/_shadow_trial.py::check_counters,REQ-EVA-0024 REQ-EVA-0025
+custom_components/balcony_solar_forecast/_shadow_trial.py::phase_review,REQ-EVA-0009 REQ-EVA-0023
+custom_components/balcony_solar_forecast/_site_validation.py::_validate_groups,REQ-CFG-0033 REQ-CFG-0034 REQ-CFG-0035
+custom_components/balcony_solar_forecast/_site_validation.py::_validate_horizon,REQ-GEO-0002 REQ-CFG-0028 REQ-CFG-0002 REQ-CFG-0004 REQ-CFG-0005 REQ-CFG-0029 REQ-CFG-0031 REQ-CFG-0032
+custom_components/balcony_solar_forecast/_site_validation.py::_validate_tau_point,REQ-CFG-0003
+custom_components/balcony_solar_forecast/_site_validation.py::_validate_tau_points,REQ-CFG-0003 REQ-CFG-0030
+custom_components/balcony_solar_forecast/_site_validation.py::validate_site,REQ-PHY-0012 REQ-CFG-0008 REQ-CFG-0016 REQ-CFG-0024 REQ-CFG-0045 REQ-GEO-0011 REQ-GEO-0012 REQ-CFG-0025 REQ-CFG-0057
+custom_components/balcony_solar_forecast/_store_bootstrap.py::_validate_bootstrap_training,REQ-BST-0014
+custom_components/balcony_solar_forecast/_store_bootstrap.py::ingest_bootstrap,REQ-BST-0013 REQ-BST-0024 REQ-BST-0043 REQ-BST-0053
+custom_components/balcony_solar_forecast/_store_migration.py::_migrate_v1_to_v2,REQ-STO-0006
+custom_components/balcony_solar_forecast/_store_migration.py::_migrate_v2_to_v3,REQ-STO-0005 REQ-STO-0006
+custom_components/balcony_solar_forecast/_store_migration.py::validate_state,REQ-STO-0005 REQ-STO-0006 REQ-STO-0008 REQ-STO-0010 REQ-STO-0037 REQ-STO-0038 REQ-STO-0039 REQ-STO-0041
+custom_components/balcony_solar_forecast/_store_provenance.py::_coerce_bootstrap_provenance,REQ-BST-0014
+custom_components/balcony_solar_forecast/_store_state.py::_coerce_actuals_ring,REQ-STO-0015
+custom_components/balcony_solar_forecast/_store_state.py::_coerce_comparison_ring,REQ-STO-0006
+custom_components/balcony_solar_forecast/_store_state.py::_coerce_curve_audit,REQ-STO-0008
+custom_components/balcony_solar_forecast/_store_state.py::_coerce_hourly_actuals,REQ-STO-0015
+custom_components/balcony_solar_forecast/_store_state.py::_coerce_issued_ring,REQ-STO-0008
+custom_components/balcony_solar_forecast/_store_state.py::_coerce_last_payload,REQ-STO-0016
+custom_components/balcony_solar_forecast/_store_state.py::_empty_state,REQ-STO-0006
+custom_components/balcony_solar_forecast/_store_state.py::_trim_ring,REQ-STO-0012
+custom_components/balcony_solar_forecast/_store_state.py::_validate_learner_sections,REQ-STO-0008 REQ-STO-0027
+custom_components/balcony_solar_forecast/_store_state.py::_validate_v3,REQ-STO-0006 REQ-STO-0008
+custom_components/balcony_solar_forecast/_weather_cache.py::WeatherCache.age,REQ-REL-0004
+custom_components/balcony_solar_forecast/_weather_cache.py::WeatherCache.async_refresh,REQ-WTH-0014 REQ-REL-0004 REQ-WTH-0010 REQ-WTH-0011 REQ-WTH-0042
+custom_components/balcony_solar_forecast/_weather_cache.py::WeatherCache.restore,REQ-WTH-0008 REQ-WTH-0034
+custom_components/balcony_solar_forecast/_weather_cache.py::WeatherCache.status_for_age,REQ-REL-0004
+custom_components/balcony_solar_forecast/_weather_cache.py::WeatherCandidate,REQ-WTH-0009
+custom_components/balcony_solar_forecast/binary_sensor.py::DegradedSensor.is_on,REQ-REL-0004
+custom_components/balcony_solar_forecast/binary_sensor.py::LearnerActiveSensor.is_on,REQ-DIA-0017
+custom_components/balcony_solar_forecast/config_flow.py::BalconySolarForecastConfigFlow.async_step_advanced,REQ-CFG-0008 REQ-CFG-0009 REQ-CFG-0010
+custom_components/balcony_solar_forecast/config_flow.py::BalconySolarForecastConfigFlow.async_step_confirm_changes,REQ-CFG-0009 REQ-CFG-0040 REQ-UX-0005
+custom_components/balcony_solar_forecast/config_flow.py::BalconySolarForecastConfigFlow.async_step_guided,REQ-CFG-0009 REQ-UX-0004
+custom_components/balcony_solar_forecast/config_flow.py::BalconySolarForecastConfigFlow.async_step_guided_group,REQ-UX-0003
+custom_components/balcony_solar_forecast/config_flow.py::BalconySolarForecastConfigFlow.async_step_guided_panel,REQ-UX-0002
+custom_components/balcony_solar_forecast/config_flow.py::BalconySolarForecastConfigFlow.async_step_guided_review,REQ-CFG-0008 REQ-UX-0001
+custom_components/balcony_solar_forecast/config_flow.py::BalconySolarForecastConfigFlow.async_step_reconfigure,REQ-CFG-0008 REQ-CFG-0014
+custom_components/balcony_solar_forecast/config_flow.py::BalconySolarForecastConfigFlow.async_step_user,REQ-CFG-0011 REQ-CFG-0012
+custom_components/balcony_solar_forecast/config_flow.py::BalconySolarForecastOptionsFlow.async_step_init,REQ-CFG-0015
+custom_components/balcony_solar_forecast/config_flow.py::_current_values,REQ-CFG-0013 REQ-CFG-0043
+custom_components/balcony_solar_forecast/config_flow.py::_options_schema,REQ-CFG-0015 REQ-LRN-0006
+custom_components/balcony_solar_forecast/config_flow.py::_user_schema,REQ-CFG-0013
+custom_components/balcony_solar_forecast/config_flow.py::_validate_measurement_source,REQ-CFG-0018
+custom_components/balcony_solar_forecast/config_flow.py::_validate_measurement_sources,REQ-CFG-0018 REQ-CFG-0017
+custom_components/balcony_solar_forecast/const.py::DEFAULT_SITE,REQ-CFG-0041 REQ-CFG-0042
+custom_components/balcony_solar_forecast/const.py::INTEGRATION_VERSION,REQ-QUA-0001 REQ-REL-0001
+custom_components/balcony_solar_forecast/const.py::ROSS_COEFF,REQ-ELE-0002
+custom_components/balcony_solar_forecast/const.py::SENSOR_DAY_PROJECTION,REQ-UI-0007
+custom_components/balcony_solar_forecast/const.py::SENSOR_LAST_FETCH_AGE,REQ-UI-0007
+custom_components/balcony_solar_forecast/const.py::SENSOR_LEARNER_STATUS_DAY_AHEAD,REQ-UI-0007
+custom_components/balcony_solar_forecast/const.py::SENSOR_LEARNER_STATUS_FAST,REQ-UI-0007
+custom_components/balcony_solar_forecast/const.py::SENSOR_LEARNER_STATUS_SLOW,REQ-UI-0007
+custom_components/balcony_solar_forecast/const.py::SENSOR_SOURCE_STATUS,REQ-UI-0007
+custom_components/balcony_solar_forecast/coordinator.py::BalconySolarCoordinator._advance_intraday_tick,REQ-LRN-0038
+custom_components/balcony_solar_forecast/coordinator.py::BalconySolarCoordinator._async_read_ac_actuals,REQ-MSR-0012
+custom_components/balcony_solar_forecast/coordinator.py::BalconySolarCoordinator._async_read_actuals,REQ-LRN-0054 REQ-MSR-0003
+custom_components/balcony_solar_forecast/coordinator.py::BalconySolarCoordinator._async_read_daily_actuals,REQ-LRN-0054
+custom_components/balcony_solar_forecast/coordinator.py::BalconySolarCoordinator._async_rearm_intraday_ring,REQ-LRN-0030 REQ-WTH-0022 REQ-LRN-0112
+custom_components/balcony_solar_forecast/coordinator.py::BalconySolarCoordinator._async_update_data,REQ-SYS-0001 REQ-REL-0004 REQ-DIA-0010 REQ-SYS-0003
+custom_components/balcony_solar_forecast/coordinator.py::BalconySolarCoordinator._async_update_ensemble,REQ-REL-0002 REQ-WTH-0038
+custom_components/balcony_solar_forecast/coordinator.py::BalconySolarCoordinator._bias_cells_summary,REQ-DIA-0018
+custom_components/balcony_solar_forecast/coordinator.py::BalconySolarCoordinator._bind_beam_tau,REQ-LRN-0008 REQ-LRN-0020 REQ-LRN-0022
+custom_components/balcony_solar_forecast/coordinator.py::BalconySolarCoordinator._build_intraday_sample,REQ-LRN-0026
+custom_components/balcony_solar_forecast/coordinator.py::BalconySolarCoordinator._build_learner_hooks,REQ-LRN-0006 REQ-LRN-0039 REQ-UNC-0002 REQ-REL-0005 REQ-LRN-0046
+custom_components/balcony_solar_forecast/coordinator.py::BalconySolarCoordinator._build_shade_pool_map,REQ-CFG-0044
+custom_components/balcony_solar_forecast/coordinator.py::BalconySolarCoordinator._cloud_class_by_hour,REQ-WTH-0016
+custom_components/balcony_solar_forecast/coordinator.py::BalconySolarCoordinator._commit_curve_audit,REQ-DIA-0013
+custom_components/balcony_solar_forecast/coordinator.py::BalconySolarCoordinator._compute,REQ-SYS-0004
+custom_components/balcony_solar_forecast/coordinator.py::BalconySolarCoordinator._compute_shade_profile,REQ-PHY-0016
+custom_components/balcony_solar_forecast/coordinator.py::BalconySolarCoordinator._correction_diagnostics,REQ-DIA-0017
+custom_components/balcony_solar_forecast/coordinator.py::BalconySolarCoordinator._day_ahead_active,REQ-LRN-0045
+custom_components/balcony_solar_forecast/coordinator.py::BalconySolarCoordinator._day_is_measured_clear,REQ-LRN-0014
+custom_components/balcony_solar_forecast/coordinator.py::BalconySolarCoordinator._day_part_for_hourkey,REQ-LRN-0004
+custom_components/balcony_solar_forecast/coordinator.py::BalconySolarCoordinator._det_ghi_by_hour,REQ-UNC-0011 REQ-WTH-0037
+custom_components/balcony_solar_forecast/coordinator.py::BalconySolarCoordinator._dominant_weather_class,REQ-EVA-0009
+custom_components/balcony_solar_forecast/coordinator.py::BalconySolarCoordinator._intraday_reference,REQ-LRN-0031
+custom_components/balcony_solar_forecast/coordinator.py::BalconySolarCoordinator._inverter_cal_source,REQ-LRN-0053
+custom_components/balcony_solar_forecast/coordinator.py::BalconySolarCoordinator._issue_id_for,REQ-STO-0009
+custom_components/balcony_solar_forecast/coordinator.py::BalconySolarCoordinator._latest_drift_mae,REQ-EVA-0002
+custom_components/balcony_solar_forecast/coordinator.py::BalconySolarCoordinator._learner_status,REQ-DIA-0017
+custom_components/balcony_solar_forecast/coordinator.py::BalconySolarCoordinator._load_learner_states,REQ-STO-0002 REQ-STO-0044
+custom_components/balcony_solar_forecast/coordinator.py::BalconySolarCoordinator._per_plane_modeled,REQ-STO-0011
+custom_components/balcony_solar_forecast/coordinator.py::BalconySolarCoordinator._persist_bias_state,REQ-PER-0002 REQ-PER-0006
+custom_components/balcony_solar_forecast/coordinator.py::BalconySolarCoordinator._prepare_curve_audit,REQ-DIA-0013
+custom_components/balcony_solar_forecast/coordinator.py::BalconySolarCoordinator._profile_shademap,REQ-PHY-0016
+custom_components/balcony_solar_forecast/coordinator.py::BalconySolarCoordinator._read_live_actuals,REQ-MSR-0011
+custom_components/balcony_solar_forecast/coordinator.py::BalconySolarCoordinator._reconcile_config_fingerprint,REQ-LRN-0003 REQ-STO-0001 REQ-DIA-0002 REQ-LRN-0109 REQ-LRN-0116
+custom_components/balcony_solar_forecast/coordinator.py::BalconySolarCoordinator._set_collapse_frozen_date,REQ-LRN-0070
+custom_components/balcony_solar_forecast/coordinator.py::BalconySolarCoordinator._site_measured_hourly,REQ-MSR-0013
+custom_components/balcony_solar_forecast/coordinator.py::BalconySolarCoordinator._slow_active,REQ-LRN-0008
+custom_components/balcony_solar_forecast/coordinator.py::BalconySolarCoordinator._status_for_age,REQ-REL-0004
+custom_components/balcony_solar_forecast/coordinator.py::BalconySolarCoordinator._train_day_ahead,REQ-LRN-0054
+custom_components/balcony_solar_forecast/coordinator.py::BalconySolarCoordinator._train_shademap,REQ-LRN-0054
+custom_components/balcony_solar_forecast/coordinator.py::BalconySolarCoordinator._trusted_inverter_eta,REQ-LRN-0052
+custom_components/balcony_solar_forecast/coordinator.py::BalconySolarCoordinator.async_import_bootstrap,REQ-BST-0005 REQ-BST-0013
+custom_components/balcony_solar_forecast/coordinator.py::BalconySolarCoordinator.async_reset_day_ahead_bias,REQ-LRN-0039 REQ-LRN-0073
+custom_components/balcony_solar_forecast/coordinator.py::BalconySolarCoordinator.async_rollback_learners,REQ-LRN-0071
+custom_components/balcony_solar_forecast/coordinator.py::BalconySolarCoordinator.async_start_nightly_job,REQ-SYS-0007
+custom_components/balcony_solar_forecast/coordinator.py::BalconySolarCoordinator.async_startup_catchup,REQ-LRN-0054
+custom_components/balcony_solar_forecast/coordinator.py::BalconySolarCoordinator.async_stop,REQ-REL-0007
+custom_components/balcony_solar_forecast/coordinator.py::BalconySolarCoordinator.build_shade_profile,REQ-UI-0003 REQ-PHY-0016 REQ-PHY-0017
+custom_components/balcony_solar_forecast/coordinator.py::BalconySolarCoordinator.build_shade_profile_for,REQ-UI-0003 REQ-API-0008 REQ-PHY-0017
+custom_components/balcony_solar_forecast/coordinator.py::BalconySolarCoordinator.inverter_efficiency_learned,REQ-DIA-0012
+custom_components/balcony_solar_forecast/coordinator.py::BalconySolarCoordinator.rebuild_learner_config,REQ-LRN-0065
+custom_components/balcony_solar_forecast/coordinator.py::BalconySolarCoordinator.set_shade_profile_date,REQ-UI-0004
+custom_components/balcony_solar_forecast/coordinator.py::BalconySolarCoordinator.set_shade_profile_module,REQ-UI-0004
+custom_components/balcony_solar_forecast/coordinator.py::BalconySolarCoordinator.store_stats,REQ-DIA-0015
+custom_components/balcony_solar_forecast/core/archive_types.py::IssuedSnapshot.from_dict,REQ-STO-0007 REQ-STO-0025 REQ-STO-0034
+custom_components/balcony_solar_forecast/core/archive_types.py::IssuedSnapshot.to_dict,REQ-STO-0007
+custom_components/balcony_solar_forecast/core/bias.py::_rls_step,REQ-LRN-0044
+custom_components/balcony_solar_forecast/core/bias.py::classify_cloud,REQ-WTH-0017 REQ-WTH-0018 REQ-WTH-0019 REQ-WTH-0020 REQ-WTH-0026 REQ-WTH-0027
+custom_components/balcony_solar_forecast/core/bias.py::classify_forecast_slot,REQ-PHY-0006 REQ-WTH-0021
+custom_components/balcony_solar_forecast/core/bias.py::compute_intraday_scalar,REQ-LRN-0037 REQ-LRN-0033 REQ-LRN-0034 REQ-LRN-0035 REQ-LRN-0036 REQ-LRN-0088 REQ-LRN-0089 REQ-LRN-0090
+custom_components/balcony_solar_forecast/core/bias.py::day_ahead_factor_solar,REQ-FCT-0002 REQ-LRN-0039
+custom_components/balcony_solar_forecast/core/bias.py::day_part_for_solar,REQ-FCT-0001
+custom_components/balcony_solar_forecast/core/bias.py::reseed_day_ahead_bias,REQ-LRN-0002
+custom_components/balcony_solar_forecast/core/bias.py::train_day_ahead_bias,REQ-LRN-0041 REQ-LRN-0091 REQ-LRN-0092 REQ-LRN-0093
+custom_components/balcony_solar_forecast/core/bootstrap_build.py::HourlyWeather,REQ-BST-0008
+custom_components/balcony_solar_forecast/core/bootstrap_build.py::PlaneHourReconstruction,REQ-BST-0008
+custom_components/balcony_solar_forecast/core/bootstrap_build.py::_process_day_impl,REQ-BST-0004 REQ-BST-0011 REQ-BST-0016 REQ-BST-0034 REQ-BST-0035 REQ-BST-0036 REQ-BST-0049 REQ-LRN-0118
+custom_components/balcony_solar_forecast/core/bootstrap_build.py::accumulate_days,REQ-LRN-0065 REQ-BST-0002 REQ-BST-0008 REQ-BST-0016 REQ-BST-0012 REQ-BST-0028 REQ-BST-0037
+custom_components/balcony_solar_forecast/core/bootstrap_build.py::build_bootstrap_json,REQ-BST-0002 REQ-BST-0008 REQ-BST-0016 REQ-BST-0025 REQ-BST-0029 REQ-BST-0030
+custom_components/balcony_solar_forecast/core/bootstrap_build.py::reconstruct_plane_hour,REQ-BST-0009 REQ-PHY-0039 REQ-BST-0042
+custom_components/balcony_solar_forecast/core/bootstrap_build.py::site_signature,REQ-BST-0014 REQ-BST-0051
+custom_components/balcony_solar_forecast/core/bootstrap_build.py::weather_provenance,REQ-BST-0004 REQ-BST-0039
+custom_components/balcony_solar_forecast/core/clearsky.py::clear_sky_index,REQ-PHY-0005 REQ-PHY-0030
+custom_components/balcony_solar_forecast/core/clearsky.py::haurwitz_ghi,REQ-PHY-0005 REQ-PHY-0029
+custom_components/balcony_solar_forecast/core/clearsky.py::hourly_kc,REQ-PHY-0006
+custom_components/balcony_solar_forecast/core/config_changes.py::site_changes,REQ-CFG-0008 REQ-UX-0006
+custom_components/balcony_solar_forecast/core/config_fingerprint.py::reset_drift_evidence,REQ-LRN-0003
+custom_components/balcony_solar_forecast/core/config_fingerprint.py::site_fingerprint,REQ-CFG-0038 REQ-CFG-0039
+custom_components/balcony_solar_forecast/core/curves.py::EnergyTotals.add,REQ-PHY-0015
+custom_components/balcony_solar_forecast/core/daylight.py::daylight_hour_keys,REQ-EVA-0002 REQ-BST-0010 REQ-BST-0026
+custom_components/balcony_solar_forecast/core/drift.py::daylight_errors,REQ-EVA-0002 REQ-EVA-0003
+custom_components/balcony_solar_forecast/core/drift.py::evaluate_day,REQ-LRN-0067 REQ-LRN-0110
+custom_components/balcony_solar_forecast/core/electrical.py::clamp_groups,REQ-ELE-0001 REQ-ELE-0004 REQ-ELE-0006 REQ-CFG-0033 REQ-ELE-0005 REQ-ELE-0008 REQ-ELE-0018 REQ-ELE-0019 REQ-ELE-0020
+custom_components/balcony_solar_forecast/core/electrical.py::clamp_groups_ac,REQ-ELE-0001 REQ-ELE-0004 REQ-ELE-0016 REQ-ELE-0017
+custom_components/balcony_solar_forecast/core/electrical.py::correct_groups,REQ-ELE-0001 REQ-ELE-0004 REQ-ELE-0007 REQ-BST-0016 REQ-ELE-0024
+custom_components/balcony_solar_forecast/core/electrical.py::dc_power,REQ-ELE-0001 REQ-ELE-0002 REQ-ELE-0003 REQ-CFG-0007 REQ-ELE-0021
+custom_components/balcony_solar_forecast/core/engine.py::LearnerHooks,REQ-LRN-0006
+custom_components/balcony_solar_forecast/core/engine.py::_slot_albedo,REQ-PHY-0014 REQ-PHY-0031
+custom_components/balcony_solar_forecast/core/engine.py::compute_forecast,REQ-PHY-0001 REQ-PHY-0015 REQ-ELE-0001 REQ-ELE-0004 REQ-ELE-0006 REQ-ELE-0009 REQ-LRN-0005 REQ-LRN-0026 REQ-UNC-0009 REQ-FCT-0003 REQ-ELE-0022 REQ-ELE-0023 REQ-LRN-0095 REQ-LRN-0096 REQ-LRN-0097 REQ-LRN-0098 REQ-UNC-0019 REQ-UNC-0022 REQ-UNC-0023
+custom_components/balcony_solar_forecast/core/ensembleband.py::ensemble_band_factors,REQ-UNC-0002 REQ-WTH-0023 REQ-WTH-0036
+custom_components/balcony_solar_forecast/core/ensembleband.py::fuse_bands,REQ-UNC-0002 REQ-UNC-0011
+custom_components/balcony_solar_forecast/core/horizon.py::_azimuth_bracket,REQ-GEO-0003 REQ-GEO-0011
+custom_components/balcony_solar_forecast/core/horizon.py::_diffuse_view_integral,REQ-GEO-0007 REQ-PER-0005
+custom_components/balcony_solar_forecast/core/horizon.py::_inner_elevation_integral,REQ-GEO-0007
+custom_components/balcony_solar_forecast/core/horizon.py::_resolved_diffuse_profile,REQ-GEO-0008
+custom_components/balcony_solar_forecast/core/horizon.py::_row_tau_at,REQ-GEO-0004 REQ-GEO-0022
+custom_components/balcony_solar_forecast/core/horizon.py::_sky_view_factor_cached,REQ-PER-0001
+custom_components/balcony_solar_forecast/core/horizon.py::foliage_fraction,REQ-GEO-0005
+custom_components/balcony_solar_forecast/core/horizon.py::interp_elevation,REQ-GEO-0003 REQ-GEO-0011 REQ-GEO-0021
+custom_components/balcony_solar_forecast/core/horizon.py::sky_view_factor,REQ-GEO-0001 REQ-GEO-0006 REQ-GEO-0010 REQ-GEO-0024 REQ-GEO-0025
+custom_components/balcony_solar_forecast/core/horizon.py::transmittance_at,REQ-GEO-0001 REQ-GEO-0004 REQ-GEO-0023
+custom_components/balcony_solar_forecast/core/intraday.py::censored_sample,REQ-LRN-0032
+custom_components/balcony_solar_forecast/core/intraday.py::reference_power,REQ-LRN-0031
+custom_components/balcony_solar_forecast/core/inverter_cal.py::effective_eta,REQ-LRN-0052 REQ-LRN-0103
+custom_components/balcony_solar_forecast/core/inverter_cal.py::eligible_ratio,REQ-LRN-0047 REQ-LRN-0049 REQ-LRN-0051 REQ-LRN-0099 REQ-LRN-0100
+custom_components/balcony_solar_forecast/core/inverter_cal.py::update,REQ-LRN-0047 REQ-LRN-0101 REQ-LRN-0102
+custom_components/balcony_solar_forecast/core/learner_config.py::plan_transition,REQ-LRN-0065
+custom_components/balcony_solar_forecast/core/learning_inputs.py::day_ahead_samples,REQ-LRN-0041 REQ-LRN-0054 REQ-LRN-0042 REQ-LRN-0057
+custom_components/balcony_solar_forecast/core/learning_inputs.py::hour_crosses_horizon,REQ-GEO-0003 REQ-LRN-0009
+custom_components/balcony_solar_forecast/core/learning_inputs.py::hourly_learning_weather,REQ-LRN-0040 REQ-DIA-0004
+custom_components/balcony_solar_forecast/core/learning_inputs.py::solar_hour_part,REQ-LRN-0054 REQ-BST-0008
+custom_components/balcony_solar_forecast/core/learning_inputs.py::train_channel,REQ-LRN-0008 REQ-LRN-0054 REQ-LRN-0015 REQ-LRN-0115
+custom_components/balcony_solar_forecast/core/measurement_quality.py::dc_power,REQ-MSR-0011
+custom_components/balcony_solar_forecast/core/measurement_quality.py::frozen_hourly,REQ-LRN-0066 REQ-LRN-0117
+custom_components/balcony_solar_forecast/core/measurement_quality.py::power_watts,REQ-MSR-0011
+custom_components/balcony_solar_forecast/core/measurement_quality.py::production_collapsed,REQ-LRN-0070
+custom_components/balcony_solar_forecast/core/openmeteo_backfill.py::_UnsupportedRequest,REQ-SEC-0001
+custom_components/balcony_solar_forecast/core/openmeteo_backfill.py::_get_json,REQ-SEC-0001 REQ-BST-0008 REQ-BST-0038
+custom_components/balcony_solar_forecast/core/openmeteo_backfill.py::fetch_weather_range,REQ-BST-0003
+custom_components/balcony_solar_forecast/core/openmeteo_backfill.py::parse_hourly_payload,REQ-BST-0003 REQ-BST-0010 REQ-BST-0033 REQ-BST-0045 REQ-BST-0046 REQ-BST-0047
+custom_components/balcony_solar_forecast/core/panel_weather.py::PanelWeatherMonitor.observe,REQ-DIA-0016
+custom_components/balcony_solar_forecast/core/plane_physics.py::dc_shade_reference,REQ-LRN-0017
+custom_components/balcony_solar_forecast/core/plane_physics.py::dc_split,REQ-ELE-0002 REQ-BST-0009
+custom_components/balcony_solar_forecast/core/plane_physics.py::gate_split,REQ-GEO-0001 REQ-GEO-0009
+custom_components/balcony_solar_forecast/core/plane_physics.py::poa_components,REQ-PHY-0001 REQ-PHY-0007 REQ-PHY-0011 REQ-PHY-0012 REQ-GEO-0001 REQ-GEO-0009 REQ-BST-0009
+custom_components/balcony_solar_forecast/core/plane_physics.py::static_beam_tau,REQ-GEO-0001 REQ-GEO-0009
+custom_components/balcony_solar_forecast/core/provenance.py::bounded_provenance,REQ-STO-0011
+custom_components/balcony_solar_forecast/core/quantile_readiness.py::positive_slot_readiness,REQ-DIA-0014
+custom_components/balcony_solar_forecast/core/quantiles.py::band_curve_from_corrected,REQ-UNC-0009 REQ-UNC-0003 REQ-UNC-0001 REQ-UNC-0021
+custom_components/balcony_solar_forecast/core/quantiles.py::bands_for_bin,REQ-UNC-0002 REQ-UNC-0004 REQ-UNC-0006
+custom_components/balcony_solar_forecast/core/quantiles.py::empirical_percentile,REQ-UNC-0004 REQ-UNC-0025
+custom_components/balcony_solar_forecast/core/quantiles.py::train_quantiles,REQ-UNC-0002 REQ-UNC-0004 REQ-UNC-0013 REQ-UNC-0020 REQ-UNC-0026 REQ-UNC-0027 REQ-UNC-0028
+custom_components/balcony_solar_forecast/core/quantiles.py::windowed_samples,REQ-UNC-0005 REQ-UNC-0007
+custom_components/balcony_solar_forecast/core/scoreboard.py::ac_daily_summary,REQ-EVA-0004 REQ-EVA-0026
+custom_components/balcony_solar_forecast/core/scoreboard.py::engine_daily_kwh_mae,REQ-EVA-0005
+custom_components/balcony_solar_forecast/core/scoreboard.py::engine_hourly_mae,REQ-EVA-0006
+custom_components/balcony_solar_forecast/core/scoreboard.py::hourly_mae,REQ-EVA-0004 REQ-EVA-0006
+custom_components/balcony_solar_forecast/core/scoreboard.py::normalized_hourly_error,REQ-EVA-0007
+custom_components/balcony_solar_forecast/core/scoreboard.py::score_day,REQ-EVA-0004 REQ-EVA-0005
+custom_components/balcony_solar_forecast/core/scoreboard.py::scoreboard_summary,REQ-EVA-0004 REQ-DIA-0020
+custom_components/balcony_solar_forecast/core/scoreboard.py::stratified_breakdown,REQ-EVA-0008 REQ-DIA-0020
+custom_components/balcony_solar_forecast/core/shademap.py::_pool_contributions,REQ-LRN-0021
+custom_components/balcony_solar_forecast/core/shademap.py::channel_similarity,REQ-LRN-0024 REQ-LRN-0023
+custom_components/balcony_solar_forecast/core/shademap.py::dump_polar_table,REQ-DIA-0003
+custom_components/balcony_solar_forecast/core/shademap.py::effective_tau,REQ-LRN-0019
+custom_components/balcony_solar_forecast/core/shademap.py::effective_tau_pooled,REQ-LRN-0021 REQ-PHY-0016
+custom_components/balcony_solar_forecast/core/shademap.py::geometry_transmittance,REQ-LRN-0018
+custom_components/balcony_solar_forecast/core/shademap.py::is_quasi_clear,REQ-LRN-0013
+custom_components/balcony_solar_forecast/core/shademap.py::pooled_bin_n,REQ-LRN-0021
+custom_components/balcony_solar_forecast/core/shademap.py::suggest_shade_groups,REQ-LRN-0025 REQ-LRN-0105
+custom_components/balcony_solar_forecast/core/shademap.py::update_bin,REQ-LRN-0012 REQ-LRN-0011 REQ-LRN-0107
+custom_components/balcony_solar_forecast/core/shadeprofile.py::_local_midnight,REQ-PHY-0017
+custom_components/balcony_solar_forecast/core/shadeprofile.py::axis_azimuth_domain,REQ-PHY-0018
+custom_components/balcony_solar_forecast/core/shadeprofile.py::compute_shade_profile,REQ-UI-0003 REQ-UI-0004 REQ-PHY-0017
+custom_components/balcony_solar_forecast/core/shadeprofile.py::default_module,REQ-UI-0004 REQ-UI-0025
+custom_components/balcony_solar_forecast/core/shadeprofile.py::effective_tau_at,REQ-UI-0003 REQ-PHY-0016
+custom_components/balcony_solar_forecast/core/shadeprofile.py::shade_horizon_at,REQ-UI-0003 REQ-PHY-0017 REQ-GEO-0026
+custom_components/balcony_solar_forecast/core/shadow_trial.py::calculate,REQ-EVA-0019 REQ-EVA-0055
+custom_components/balcony_solar_forecast/core/shadow_trial.py::calculate_curves,REQ-EVA-0019
+custom_components/balcony_solar_forecast/core/shadow_trial_phases.py::archive,REQ-EVA-0021
+custom_components/balcony_solar_forecast/core/shadow_trial_phases.py::capture,REQ-EVA-0021
+custom_components/balcony_solar_forecast/core/shadow_trial_phases.py::evidence,REQ-EVA-0022
+custom_components/balcony_solar_forecast/core/shadow_trial_phases.py::summary,REQ-EVA-0022
+custom_components/balcony_solar_forecast/core/shadow_trial_phases.py::timing,REQ-EVA-0022
+custom_components/balcony_solar_forecast/core/solpos.py::_refraction_correction,REQ-PHY-0002
+custom_components/balcony_solar_forecast/core/solpos.py::hours_from_solar_noon,REQ-PHY-0004 REQ-FCT-0001
+custom_components/balcony_solar_forecast/core/solpos.py::sun_position,REQ-PHY-0001 REQ-PHY-0002 REQ-PHY-0017 REQ-CFG-0045 REQ-GEO-0011 REQ-GEO-0013 REQ-PHY-0003 REQ-PHY-0032 REQ-PHY-0033 REQ-PHY-0034
+custom_components/balcony_solar_forecast/core/time_axis.py::complete_utc_hours,REQ-API-0005
+custom_components/balcony_solar_forecast/core/training_plan.py::plan_training,REQ-LRN-0005 REQ-LRN-0065
+custom_components/balcony_solar_forecast/core/transpose.py::_cos_incidence,REQ-PHY-0007 REQ-CFG-0045 REQ-GEO-0011 REQ-GEO-0012
+custom_components/balcony_solar_forecast/core/transpose.py::ashrae_iam,REQ-PHY-0011
+custom_components/balcony_solar_forecast/core/transpose.py::hay_davies_poa,REQ-PHY-0001 REQ-PHY-0007 REQ-PHY-0013 REQ-GEO-0012 REQ-PHY-0008 REQ-PHY-0009 REQ-PHY-0010 REQ-PHY-0035 REQ-PHY-0036 REQ-PHY-0037 REQ-PHY-0038
+custom_components/balcony_solar_forecast/core/types.py::BiasState.get_bias,REQ-LRN-0043
+custom_components/balcony_solar_forecast/core/types.py::HorizonRow.from_dict,REQ-GEO-0002 REQ-CFG-0028
+custom_components/balcony_solar_forecast/core/types.py::HorizonRow.to_dict,REQ-CFG-0006 REQ-CFG-0028 REQ-CFG-0037
+custom_components/balcony_solar_forecast/core/types.py::InverterGroup.from_dict,REQ-CFG-0036
+custom_components/balcony_solar_forecast/core/types.py::InverterGroup.to_dict,REQ-CFG-0036 REQ-CFG-0037
+custom_components/balcony_solar_forecast/core/types.py::LearnerSnapshot.from_dict,REQ-LRN-0071
+custom_components/balcony_solar_forecast/core/types.py::LearnerSnapshot.to_dict,REQ-LRN-0071 REQ-STO-0028
+custom_components/balcony_solar_forecast/core/types.py::PlaneConfig.from_dict,REQ-ELE-0003 REQ-CFG-0026 REQ-CFG-0027
+custom_components/balcony_solar_forecast/core/types.py::PlaneConfig.label,REQ-CFG-0022
+custom_components/balcony_solar_forecast/core/types.py::PlaneConfig.shade_channel,REQ-LRN-0020 REQ-LRN-0104
+custom_components/balcony_solar_forecast/core/types.py::PlaneConfig.to_dict,REQ-CFG-0021 REQ-CFG-0037
+custom_components/balcony_solar_forecast/core/types.py::ScoreboardState.from_dict,REQ-STO-0008 REQ-STO-0035 REQ-STO-0036
+custom_components/balcony_solar_forecast/core/types.py::SiteConfig.from_dict,REQ-CFG-0001 REQ-CFG-0020 REQ-CFG-0019
+custom_components/balcony_solar_forecast/core/types.py::SiteConfig.to_dict,REQ-CFG-0016 REQ-CFG-0037
+custom_components/balcony_solar_forecast/core/types.py::WeatherSlot.midpoint,REQ-PHY-0015
+custom_components/balcony_solar_forecast/core/types.py::default_albedo,REQ-PHY-0013
+custom_components/balcony_solar_forecast/date.py::ShadeProfileDate.async_set_value,REQ-UI-0004
+custom_components/balcony_solar_forecast/date.py::ShadeProfileDate.native_value,REQ-UI-0004
+custom_components/balcony_solar_forecast/diagnostics.py::_forecast_summary,REQ-DIA-0024
+custom_components/balcony_solar_forecast/diagnostics.py::_learner_summary,REQ-DIA-0015
+custom_components/balcony_solar_forecast/diagnostics.py::_quantile_summary,REQ-DIA-0014
+custom_components/balcony_solar_forecast/diagnostics.py::_scoreboard_summary,REQ-DIA-0020
+custom_components/balcony_solar_forecast/diagnostics.py::_store_stats,REQ-DIA-0015
+custom_components/balcony_solar_forecast/diagnostics.py::async_get_config_entry_diagnostics,REQ-API-0003 REQ-SEC-0003 REQ-DIA-0034
+custom_components/balcony_solar_forecast/energy.py::async_get_solar_forecast,REQ-API-0003 REQ-API-0005
+custom_components/balcony_solar_forecast/fetcher.py::OpenMeteoFetcher._fetch_validated,REQ-WTH-0007 REQ-WTH-0043
+custom_components/balcony_solar_forecast/fetcher.py::OpenMeteoFetcher.async_fetch,REQ-WTH-0012
+custom_components/balcony_solar_forecast/fetcher.py::_parse_retry_after,REQ-WTH-0013
+custom_components/balcony_solar_forecast/fetcher.py::build_ensemble_params,REQ-WTH-0023
+custom_components/balcony_solar_forecast/fetcher.py::build_params,REQ-WTH-0002 REQ-WTH-0001
+custom_components/balcony_solar_forecast/fetcher.py::forecast_coverage,REQ-WTH-0006
+custom_components/balcony_solar_forecast/fetcher.py::parse_ensemble,REQ-WTH-0023 REQ-WTH-0041
+custom_components/balcony_solar_forecast/fetcher.py::parse_weather,REQ-WTH-0005 REQ-PHY-0015 REQ-WTH-0015 REQ-WTH-0031 REQ-WTH-0032 REQ-WTH-0035
+custom_components/balcony_solar_forecast/fetcher.py::validate_ensemble,REQ-WTH-0023 REQ-WTH-0040
+custom_components/balcony_solar_forecast/fetcher.py::validate_payload,REQ-WTH-0003 REQ-WTH-0004 REQ-WTH-0030
+custom_components/balcony_solar_forecast/frontend/card_data.js::callEntryService,REQ-SEC-0006
+custom_components/balcony_solar_forecast/frontend/card_data.js::ensureRegistry,REQ-PER-0003
+custom_components/balcony_solar_forecast/frontend/card_ui.js::dataTable,REQ-UX-0008 REQ-UI-0009
+custom_components/balcony_solar_forecast/frontend/card_ui.js::inspectChart,REQ-UX-0008 REQ-UI-0009
+custom_components/balcony_solar_forecast/frontend/card_ui.js::preserveUiState,REQ-UX-0008 REQ-UI-0009
+custom_components/balcony_solar_forecast/frontend/forecast_summary.js::ForecastSummary.setConfig,REQ-SEC-0004
+custom_components/balcony_solar_forecast/frontend/forecast_summary.js::describe,REQ-EVA-0009 REQ-DIA-0020 REQ-SEC-0004 REQ-UI-0023
+custom_components/balcony_solar_forecast/frontend/power_history_card.js::BalconyPowerHistoryCard._fetchDay,REQ-UI-0009
+custom_components/balcony_solar_forecast/frontend/power_history_card.js::BalconyPowerHistoryCard._fetchIssued,REQ-UI-0009
+custom_components/balcony_solar_forecast/frontend/power_history_card.js::BalconyPowerHistoryCard._fetchWeek,REQ-UI-0015 REQ-UI-0024
+custom_components/balcony_solar_forecast/frontend/power_history_card.js::BalconyPowerHistoryCard._needsRollover,REQ-UX-0011
+custom_components/balcony_solar_forecast/frontend/power_history_card.js::BalconyPowerHistoryCard._readHistory,REQ-UX-0010
+custom_components/balcony_solar_forecast/frontend/power_history_card.js::BalconyPowerHistoryCard._resetWindow,REQ-SEC-0008
+custom_components/balcony_solar_forecast/frontend/shade_profile_card.js::BalconyShadeProfileCard._confirmSelections,REQ-UX-0009
+custom_components/balcony_solar_forecast/frontend/shade_profile_card.js::BalconyShadeProfileCard._loadCompare,REQ-UI-0012
+custom_components/balcony_solar_forecast/frontend/shade_profile_card.js::BalconyShadeProfileCard._plot,REQ-UI-0008
+custom_components/balcony_solar_forecast/frontend/shade_profile_card.js::BalconyShadeProfileCard._profileView,REQ-UI-0013
+custom_components/balcony_solar_forecast/frontend/shade_profile_card.js::BalconyShadeProfileCard._table,REQ-UI-0008
+custom_components/balcony_solar_forecast/frontend/site_calendar.js::SiteCalendar.hours,REQ-UI-0014
+custom_components/balcony_solar_forecast/recorder.py::exclude_attributes,REQ-STO-0004
+custom_components/balcony_solar_forecast/select.py::ShadeProfileModuleSelect,REQ-UI-0002
+custom_components/balcony_solar_forecast/select.py::ShadeProfileModuleSelect.async_added_to_hass,REQ-UI-0004
+custom_components/balcony_solar_forecast/select.py::ShadeProfileModuleSelect.async_select_option,REQ-UI-0004
+custom_components/balcony_solar_forecast/select.py::ShadeProfileModuleSelect.extra_state_attributes,REQ-UI-0004
+custom_components/balcony_solar_forecast/sensor.py::async_setup_entry,REQ-API-0003 REQ-MSR-0010 REQ-DIA-0020 REQ-MSR-0018
+custom_components/balcony_solar_forecast/store.py::ForecastStore._async_save_confirmed,REQ-STO-0005 REQ-REL-0008
+custom_components/balcony_solar_forecast/store.py::ForecastStore._routine_snapshot,REQ-PER-0002
+custom_components/balcony_solar_forecast/store.py::ForecastStore._schedule_save,REQ-PER-0002
+custom_components/balcony_solar_forecast/store.py::ForecastStore.async_apply_bootstrap,REQ-BST-0002 REQ-STO-0003
+custom_components/balcony_solar_forecast/store.py::ForecastStore.async_checkpoint,REQ-STO-0005 REQ-REL-0008
+custom_components/balcony_solar_forecast/store.py::ForecastStore.async_close,REQ-REL-0007
+custom_components/balcony_solar_forecast/store.py::ForecastStore.async_flush,REQ-REL-0007
+custom_components/balcony_solar_forecast/store.py::ForecastStore.async_load,REQ-STO-0005 REQ-STO-0006 REQ-STO-0040
+custom_components/balcony_solar_forecast/store.py::ForecastStore.async_remove,REQ-STO-0009
+custom_components/balcony_solar_forecast/store.py::ForecastStore.latest_snapshot,REQ-STO-0013
+custom_components/balcony_solar_forecast/store.py::ForecastStore.mark_day_trained,REQ-STO-0007 REQ-STO-0008
+custom_components/balcony_solar_forecast/store.py::ForecastStore.plan_bootstrap,REQ-BST-0002 REQ-BST-0015 REQ-BST-0054
+custom_components/balcony_solar_forecast/store.py::ForecastStore.push_snapshot,REQ-STO-0005 REQ-STO-0013 REQ-STO-0026
+custom_components/balcony_solar_forecast/store.py::ForecastStore.record_actuals,REQ-STO-0012
+custom_components/balcony_solar_forecast/store.py::ForecastStore.record_inverter_training,REQ-STO-0014
+custom_components/balcony_solar_forecast/store.py::ForecastStore.record_issued,REQ-STO-0005 REQ-STO-0007
+custom_components/balcony_solar_forecast/store.py::ForecastStore.record_verified_actuals,REQ-STO-0012
+custom_components/balcony_solar_forecast/store.py::_CheckpointAttempt,REQ-REL-0008
+custom_components/balcony_solar_forecast/store.py::_CheckpointWriteError,REQ-REL-0008
+dashboards/balcony_solar_forecast.yaml,REQ-UI-0005 REQ-UI-0006
+docs/HISTORIE.md,REQ-QUA-0002
+docs/SPEC.md,REQ-QUA-0001 REQ-QUA-0002 REQ-QUA-0003 REQ-QUA-0004 REQ-UNC-0012 REQ-CFG-0045 REQ-QUA-0012
+scripts/backfill.py::_lts_windows,REQ-BST-0007
+scripts/backfill.py::fetch_lts_hourly,REQ-BST-0007
+scripts/backfill.py::main,REQ-BST-0007
+scripts/backfill.py::resolve_site_arg,REQ-BST-0001 REQ-BST-0007
+scripts/check_core_imports.py::forbidden_imports,REQ-SYS-0002 REQ-QUA-0016
+scripts/check_mypy_baseline.py::compare,REQ-QUA-0020
+scripts/check_mypy_baseline.py::diagnostics,REQ-QUA-0020
+scripts/check_mypy_baseline.py::symbol_at,REQ-QUA-0020
+scripts/check_traceability.py::check,REQ-QUA-0006 REQ-QUA-0021
+scripts/check_traceability.py::inventory,REQ-QUA-0021
+scripts/generate_reference_vectors.py::generate,REQ-QUA-0014
+scripts/mutation_smoke.py::semantic_failure,REQ-QUA-0018
+scripts/playwright-mcp.sh,REQ-QUA-0023
+scripts/release_guard.py::release_notes,REQ-REL-0010
+scripts/release_guard.py::validate_runs,REQ-REL-0010
+scripts/release_guard.py::validate_versions,REQ-QUA-0001 REQ-REL-0001 REQ-QUA-0006 REQ-REL-0010
+scripts/setup-env.ps1,REQ-QUA-0022
+scripts/setup_env.py::main,REQ-QUA-0022
+scripts/trace_ids.py::build,REQ-QUA-0004 REQ-QUA-0006 REQ-QUA-0025
+scripts/trace_ids.py::check_ledger,REQ-QUA-0004 REQ-QUA-0006 REQ-QUA-0025
+scripts/trace_ids.py::export_graph,REQ-QUA-0004 REQ-QUA-0006 REQ-QUA-0025
+scripts/trace_ids.py::read_catalog,REQ-QUA-0004 REQ-QUA-0006 REQ-QUA-0025 REQ-QUA-0005
+scripts/trace_ids.py::read_links,REQ-QUA-0004 REQ-QUA-0006 REQ-QUA-0025
+scripts/validation/bsf_checks.py::check_c5,REQ-QUA-0024
+scripts/validation/bsf_checks.py::check_c6,REQ-QUA-0024
+scripts/validation/bsf_checks.py::run_all,REQ-QUA-0024
+scripts/validation/capture_lead_time.py::actual_capture,REQ-EVA-0027
+scripts/validation/capture_lead_time.py::export_bundle,REQ-EVA-0027
+scripts/validation/capture_lead_time.py::forecast_capture,REQ-EVA-0027
+scripts/validation/comparison_decision.py::paired_day_decision,REQ-EVA-0029
+scripts/validation/experiment_candidates.py::evaluate_daily_bands,REQ-EVA-0028
+scripts/validation/experiment_candidates.py::evaluate_persistence,REQ-QUA-0013
+scripts/validation/learning_replay.py::replay,REQ-QUA-0013 REQ-EVA-0046
+scripts/validation/physical_learning_replay.py::replay_physical_days,REQ-QUA-0013 REQ-EVA-0047
+scripts/validation/replay_benchmark.py::_restrict_to_declared_plan,REQ-QUA-0013
+scripts/validation/replay_benchmark.py::compare,REQ-QUA-0013 REQ-EVA-0048 REQ-EVA-0049 REQ-EVA-0050
+scripts/validation/replay_benchmark.py::metrics,REQ-EVA-0028
+scripts/validation/shade_phases.py::compare_shade_phases,REQ-QUA-0013 REQ-EVA-0053
+scripts/validation/shadow_gate.py::evaluate_shadow_gate,REQ-EVA-0030
+scripts/validation/shadow_sampling.py::sampled_forecast,REQ-QUA-0013 REQ-EVA-0035 REQ-EVA-0036 REQ-EVA-0040 REQ-EVA-0054
+scripts/validation/validate.py::main,REQ-QUA-0024
+tests/core/reference_vectors.json,REQ-QUA-0014 REQ-QUA-0015
+tests/test_spec_integrity.py,REQ-QUA-0006 REQ-QUA-0007 REQ-QUA-0008 REQ-QUA-0009 REQ-QUA-0010 REQ-QUA-0011
+custom_components/balcony_solar_forecast/fetcher.py::OpenMeteoFetcher._async_fetch_payload,REQ-WTH-0007 REQ-WTH-0029
+custom_components/balcony_solar_forecast/core/shademap.py::ingest_bootstrap_shademap,REQ-BST-0027 REQ-BST-0044
+custom_components/balcony_solar_forecast/config_flow.py::BalconySolarForecastOptionsFlow,REQ-CFG-0056
+custom_components/balcony_solar_forecast/_scoreboard_glue.py::dominant_weather_class,REQ-EVA-0034
+custom_components/balcony_solar_forecast/core/bias.py::apply_day_ahead_bias,REQ-LRN-0083
+custom_components/balcony_solar_forecast/core/bias.py::apply_intraday_scalar,REQ-LRN-0084 REQ-LRN-0085 REQ-LRN-0086 REQ-LRN-0087
+custom_components/balcony_solar_forecast/core/bias.py::day_part_for_hour,REQ-LRN-0094
+custom_components/balcony_solar_forecast/core/shademap.py::beam_referenced_t,REQ-LRN-0106
+custom_components/balcony_solar_forecast/_services.py::_handle_rollback_learners,REQ-LRN-0113
+tests/core/test_engine_split_equivalence.py::_assert_result_bit_equal,REQ-QUA-0033
+custom_components/balcony_solar_forecast/const.py::ISSUE_TRANSLATION_PLACEHOLDERS,REQ-QUA-0034
+custom_components/balcony_solar_forecast/store.py::ForecastStore,REQ-QUA-0035
+custom_components/balcony_solar_forecast/__init__.py::async_unload_entry,REQ-REL-0012
+custom_components/balcony_solar_forecast/core/types.py::InverterCalState.from_dict,REQ-STO-0024
+custom_components/balcony_solar_forecast/store.py::ForecastStore.get_bias_state,REQ-STO-0029
+custom_components/balcony_solar_forecast/_weather_cache.py::WeatherCache.weather,REQ-WTH-0028
+custom_components/balcony_solar_forecast/fetcher.py::radiation_coverage,REQ-WTH-0033
+custom_components/balcony_solar_forecast/core/bootstrap_build.py::_resolve_hourly_measured,REQ-BST-0031
+custom_components/balcony_solar_forecast/core/bootstrap_build.py::_filter_actuals_for_day,REQ-BST-0032
+custom_components/balcony_solar_forecast/core/types.py::BiasState.from_dict,REQ-STO-0030
+custom_components/balcony_solar_forecast/core/quantile_readiness.py::dated_evidence_days,REQ-UNC-0024
+custom_components/balcony_solar_forecast/core/types.py::QuantileState.from_dict,REQ-STO-0031
+custom_components/balcony_solar_forecast/_bootstrap.py::_date_windows,REQ-BST-0040
+custom_components/balcony_solar_forecast/core/archive_types.py::IssuedSnapshot,REQ-STO-0032
+custom_components/balcony_solar_forecast/core/provenance.py::digest,REQ-STO-0033
+custom_components/balcony_solar_forecast/core/panel_weather.py::orientation_cohorts,REQ-DIA-0031
+custom_components/balcony_solar_forecast/_panel_weather.py::PanelWeatherObserver,REQ-DIA-0032
+custom_components/balcony_solar_forecast/fetcher.py::OpenMeteoFetcher.async_fetch_ensemble_raw,REQ-WTH-0039
+custom_components/balcony_solar_forecast/_sensor_forecast.py::EnergyProductionSensor,REQ-DIA-0035
+custom_components/balcony_solar_forecast/_channel_health.py::record_actuals_outcome,REQ-DIA-0038
+custom_components/balcony_solar_forecast/_sensor_measurements.py::MeasuredAcPowerSensor,REQ-MSR-0017
+custom_components/balcony_solar_forecast/fetcher.py::OpenMeteoFetcher._request_once,REQ-SEC-0012
+custom_components/balcony_solar_forecast/_nightly_measurements.py::needs_power_verification,REQ-EVA-0039
+custom_components/balcony_solar_forecast/core/openmeteo_backfill.py::_num,REQ-BST-0048
+custom_components/balcony_solar_forecast/_sensor_measurements.py::MeasuredDcTotalSensor,REQ-MSR-0019
+custom_components/balcony_solar_forecast/store.py::ForecastStore.get_scoreboard_state,REQ-STO-0042
+custom_components/balcony_solar_forecast/store.py::ForecastStore.get_config_fingerprint,REQ-STO-0043
+custom_components/balcony_solar_forecast/store.py::ForecastStore.get_inverter_cal_state,REQ-STO-0045
+custom_components/balcony_solar_forecast/coordinator.py::BalconySolarCoordinator._build_data,REQ-UNC-0031
+custom_components/balcony_solar_forecast/_sensor_shade.py::ShadeProfileSensor,REQ-UI-0026 REQ-STO-0046
+tests/harness/card_dom.mjs,REQ-QUA-0036
+custom_components/balcony_solar_forecast/frontend/shade_profile_card.js,REQ-UI-0027
+custom_components/balcony_solar_forecast/frontend/power_history_card.js::BalconyPowerHistoryCard._recomputeForecast,REQ-UI-0028
+custom_components/balcony_solar_forecast/frontend/power_history_card.js,REQ-REL-0013
+custom_components/balcony_solar_forecast/services.yaml,REQ-UX-0013
+custom_components/balcony_solar_forecast/_services.py::build_polar_table,REQ-API-0025
+custom_components/balcony_solar_forecast/_services.py::_load_bootstrap_data,REQ-BST-0050 REQ-SEC-0014
+scripts/validation/bsf_fetch.py::_OriginRedirect.redirect_request,REQ-SEC-0015
+scripts/validation/bsf_fetch.py::resolve_sources,REQ-MSR-0020
+scripts/validation/bsf_data.py::load_bundle,REQ-EVA-0041
+scripts/validation/replay_benchmark.py::load_verified,REQ-EVA-0042
+scripts/validation/experiment_candidates.py::persistence_candidate,REQ-EVA-0043
+scripts/validation/experiment_candidates.py::daily_band_candidate,REQ-EVA-0044
+scripts/validation/experiment_candidates.py::reference_mask,REQ-EVA-0045
+scripts/validation/replay_benchmark.py::strata,REQ-EVA-0051
+scripts/validation/replay_benchmark.py::_previous_day_reference,REQ-EVA-0052
+custom_components/balcony_solar_forecast/frontend/power_history_card.js::BalconyPowerHistoryCard._resolveIds,REQ-UI-0029
+scripts/trace_ids.py::mutation_targets,REQ-QUA-0025
+scripts/trace_ids.py::check_evidence,REQ-QUA-0025
+custom_components/balcony_solar_forecast/_curve_audit.py::summary,REQ-LRN-0108
+custom_components/balcony_solar_forecast/_issued_response.py::_IssuedHours.ac_curve,REQ-LRN-0108
+custom_components/balcony_solar_forecast/frontend/card_data.js::resolveEntities,REQ-SEC-0006
+custom_components/balcony_solar_forecast/frontend/shade_profile_card.js::BalconyShadeProfileCard._renderContent,REQ-SEC-0006
+custom_components/balcony_solar_forecast/frontend/power_history_card.js::BalconyPowerHistoryCard._renderContent,REQ-SEC-0006

@@ -65,9 +65,7 @@ def _usable_hours(core, weather):
 
 def _predict(core, site, weather, issue, tz, state, flags):
     slow, bias, quantile = flags
-    groups = {p.name: tuple(q.name for q in site.planes if q.shade_group == p.shade_group)
-              + ((p.shade_group,) if p.shade_group in state['shade'].channels else ())
-              if p.shade_group else (p.name,) for p in site.planes}
+    groups = core.shademap.build_shade_pool_map(site.planes, state['shade'])
     def beam(channel, az, el, doy, prior):
         return core.shademap.effective_tau_pooled(state['shade'], channels=groups[channel], channel=channel,
                                                  sun_az=az, sun_el=el, doy=doy, static_prior=prior)

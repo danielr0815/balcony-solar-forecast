@@ -55,13 +55,15 @@ def test_static_shadow_and_shared_inverter_are_preserved():
     assert q.raw_watts == pytest.approx(q.watts)
 
 
-@pytest.mark.parametrize('bad', [-0.1, 1.01, float('nan'), True])
+@pytest.mark.parametrize('bad', [-0.1, 1.01, float('nan'), float('inf'), True])
 def test_bad_candidate_cannot_be_scored(bad):
     with pytest.raises(ValueError):
         run(SUN, rule=lambda *args: bad)
 
 
-@pytest.mark.parametrize('slots', [(), (SUN, SUN), (WeatherSlot(NOON, 100, -1, 20, 2),),
+@pytest.mark.parametrize('slots', [(), (SUN, SUN), (WeatherSlot(NOON, 0, 0, 0, True),),
+                                   (WeatherSlot(NOON, 0, 0, float('nan'), 0),),
+                                   (WeatherSlot(NOON, 10, 5, 5, 0, radiation_complete=False),), (WeatherSlot(NOON, 100, -1, 20, 2),),
                                    (WeatherSlot(NOON+timedelta(minutes=1), 10, 5, 8, 1),)])
 def test_reject_incomplete_or_ambiguous_evidence(slots):
     with pytest.raises(ValueError):
@@ -80,3 +82,9 @@ def test_real_horizon_step_is_sampled_without_custom_rule():
     assert sampled.raw_watts == baseline.raw_watts
     assert sampled.watts[0] > baseline.watts[0]
     assert sampled.watts == pytest.approx(run(SUN, site=site, samples=1, rule=lambda *args: 1/3).plane_results[0].watts)
+
+
+def test_candidate_endpoints_are_valid_and_only_direct_light_is_removed():
+    blocked, clear = [run(SUN, rule=lambda *args, tau=tau: tau).plane_results[0] for tau in (0, 1)]
+    assert 0 < blocked.watts[0] < clear.watts[0]
+    assert clear.watts == blocked.raw_watts == clear.raw_watts

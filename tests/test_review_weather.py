@@ -1,7 +1,7 @@
 """Review regressions at the last-good weather and public availability boundary."""
 
 from copy import deepcopy
-from datetime import timedelta
+from datetime import datetime, timedelta
 from types import SimpleNamespace
 
 import pytest
@@ -21,8 +21,9 @@ from tests.helpers.weather import (
 )
 
 
-@pytest.mark.parametrize("corruption", ["invalid", "duplicate", "reverse", "gap"])
-async def test_invalid_time_axis_never_replaces_last_good_weather(corruption):
+@pytest.mark.parametrize("corruption", ["invalid", "duplicate", "reverse", "gap", "off_grid"])
+@pytest.mark.parametrize("axis", ["minutely_15", "hourly"])
+async def test_invalid_time_axis_never_replaces_last_good_weather(corruption, axis):
     store = _PayloadStore()
     good = _om_payload(start_iso="2026-07-05T12:15")
     store.set_last_payload(good, (NOW - timedelta(hours=1)).isoformat())
@@ -30,13 +31,17 @@ async def test_invalid_time_axis_never_replaces_last_good_weather(corruption):
     coord._last_fetched_at = NOW - timedelta(hours=1)
     before = coord._cached_weather()
     bad = deepcopy(good)
-    times = bad["minutely_15"]["time"]
+    times = bad[axis]["time"]
     if corruption == "invalid":
         times[1] = "not-a-date"
     elif corruption == "duplicate":
         times[1] = times[0]
     elif corruption == "reverse":
         times.reverse()
+    elif corruption == "gap":
+        # A missing complete interval still leaves every timestamp on the grid.
+        step = timedelta(minutes=15 if axis == "minutely_15" else 60)
+        times[-1] = (datetime.fromisoformat(times[-1]) + step).isoformat()
     else:
         times[1] = "2026-07-05T12:31"
     coord._fetcher = _FakeFetcher([bad])

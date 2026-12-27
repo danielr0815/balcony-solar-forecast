@@ -12,7 +12,7 @@ Provenance lives in ``docs/HISTORIE.md``. Two of the guards below exist to keep
 it that way — (h) pins the stamp to the shipped version, (i) keeps historical
 prose out.
 
-Nine guards, all pure (no Home Assistant, no fixtures — plain file reads):
+Contract guards, all pure (no Home Assistant, no fixtures — plain file reads):
 
   (a) **Citation integrity.** Every ``SPEC §x[.y]`` cited anywhere under
       ``custom_components/``, ``tests/``, ``scripts/``, ``dashboards/`` or
@@ -23,6 +23,7 @@ Nine guards, all pure (no Home Assistant, no fixtures — plain file reads):
       written against (``docs/HISTORIE.md`` §H13 translates it).
   (b) **Service coverage.** Every service defined in ``services.yaml`` is
       mentioned in the SPEC — a new action cannot ship undocumented.
+      The admin list in SPEC §19 must match the service registrations.
   (c) **Config-surface coverage.** Every public field of the ``site`` config
       object (the ``CONF_*`` block in ``const.py``) is mentioned in the SPEC —
       a new operator-visible field cannot ship undocumented.
@@ -71,6 +72,7 @@ fails a test instead of aging quietly.
 
 from __future__ import annotations
 
+import ast
 import importlib.util
 import json
 import re
@@ -551,6 +553,24 @@ _ASYNC_SETUP_DOC_RE = re.compile(
 )
 
 
+def test_admin_actions_match_spec():
+    """SPEC §19 must include read-only admin actions such as review_dc_day."""
+    source = ast.parse(_read(_INTEGRATION / "_services.py"))
+    register = next(node for node in source.body if isinstance(node, ast.FunctionDef)
+                    and node.name == "async_register_services")
+    const = _const_module()
+    admin = {
+        getattr(const, call.args[2].id)
+        for call in ast.walk(register)
+        if isinstance(call, ast.Call) and isinstance(call.func, ast.Name)
+        and call.func.id == "async_register_admin_service"
+    }
+    section = _read(_SPEC_PATH).split("## §19 ", 1)[1].split("## §20 ", 1)[0]
+    permissions = section.split("**Berechtigungen.**", 1)[1].split("\n\n", 1)[0]
+    assert admin
+    assert set(re.findall(r"`([a-z_]+)`", permissions)) == admin
+
+
 def test_async_setup_docstring_matches_services_yaml():
     """The service list in ``async_setup``'s docstring must be current.
 
@@ -694,3 +714,71 @@ def test_historie_document_exists_and_carries_the_transition_table():
         " what keeps pre-rewrite SPEC citations in CHANGELOG.md, docs/orders/"
         " and old PRs resolvable."
     )
+
+
+def test_published_section_numbers_retain_their_contract_ids():
+    """Freeze the published ID/number pairs, while allowing appended topics."""
+    baseline = json.loads(_read(_REPO / "tests/fixtures/contracts/spec_sections.json"))
+    sections = json.loads(_read(_REPO / "docs" / "traceability" / "sections.json"))
+    for number, contract in baseline.items():
+        assert sections[number]["id"] == contract, number
+    # In particular, historical gaps are not free numbers.
+    for number in sections.keys() - baseline.keys():
+        parent, _, suffix = number.rpartition(".")
+        siblings = [int(n.rpartition(".")[2]) for n in baseline if n.rpartition(".")[0] == parent]
+        assert int(suffix) > max(siblings, default=0), number
+
+
+@pytest.mark.parametrize(("check", "name"), [
+    (test_every_public_site_config_field_is_documented_in_the_spec, "tau_leafed"),
+    (test_every_repair_issue_is_documented_in_the_spec, "missing_contract_issue"),
+    (test_async_setup_docstring_matches_services_yaml, "import_bootstrap"),
+])
+def test_contract_guards_detect_an_undocumented_inventory_item(monkeypatch, check, name):
+    read = _read
+
+    def incomplete(path):
+        source = read(path)
+        if path == _CONST_PY and name == "missing_contract_issue":
+            return source + '\nISSUE_NEW = "missing_contract_issue"\n'
+        if (path == _SPEC_PATH and name == "tau_leafed") or (path == _INIT_PY and name == "import_bootstrap"):
+            return source.replace(name, "omitted")
+        return source
+
+    monkeypatch.setitem(globals(), "_read", incomplete)
+    with pytest.raises(AssertionError, match=name):
+        check()
+
+
+def test_contract_guards_detect_unlisted_section_and_stale_version(monkeypatch, tmp_path):
+    copy = tmp_path / "contract.md"
+    original = _read(_SPEC_PATH)
+    monkeypatch.setitem(globals(), "_SPEC_PATH", copy)
+    copy.write_text(original + "\n## §999 Unlisted topic\n", encoding="utf-8")
+    with pytest.raises(AssertionError, match="999"):
+        test_every_top_level_section_is_covered_by_the_signpost()
+    copy.write_text(original.replace(_const_module().INTEGRATION_VERSION, "0.0.0", 1), encoding="utf-8")
+    with pytest.raises(AssertionError, match="stamped for version 0.0.0"):
+        test_spec_version_stamp_matches_the_shipped_version()
+
+
+def test_document_resolution_requires_a_tracked_descendant():
+    tracked = {"guide-old/intro.md"}
+    assert not _doc_ref_resolves("guide/", tracked)
+    assert not _doc_ref_resolves("guide/intro.md", tracked)
+    tracked.add("guide/intro.md")
+    assert _doc_ref_resolves("guide/", tracked)
+    assert _doc_ref_resolves("guide/intro.md", tracked)
+
+
+def test_unknown_section_in_compound_citation_is_rejected(monkeypatch, tmp_path):
+    source = tmp_path / "example.py"
+    source.write_text("# SPEC " + "§1/§999\n", encoding="utf-8")
+    monkeypatch.setitem(globals(), "_SCAN_ROOTS", (tmp_path,))
+    monkeypatch.setitem(globals(), "_REPO", tmp_path)
+    found = _scan_citations()
+    assert [number for _, _, number in found] == ["1", "999"]
+    # Preserve the production scanner's minimum corpus check.
+    monkeypatch.setitem(globals(), "_scan_citations", lambda: found * 151)
+    with pytest.raises(AssertionError, match="§999"):
+        test_every_spec_citation_resolves_to_a_heading()

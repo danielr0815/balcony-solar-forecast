@@ -1,4 +1,4 @@
-"""Learner writes use the Home Assistant admin contract, including dry runs."""
+"""Restricted services use the Home Assistant admin contract, including dry runs."""
 from unittest.mock import AsyncMock
 
 import pytest
@@ -15,8 +15,9 @@ from tests.integration.helpers import DOMAIN
     ('run_bootstrap', _bootstrap, 'async_run_bootstrap', {'dry_run': True}, True),
     ('rollback_learners', _services, '_handle_rollback_learners', {}, False),
     ('reset_day_ahead_bias', _services, '_handle_reset_day_ahead_bias', {}, False),
+    ('install_dashboard', _services, '_handle_install_dashboard', {}, False),
     ('review_dc_day', _services, '_handle_review_dc_day', {'date': '2026-12-10'}, True),
-], ids=["import", "run", "rollback", "reset", "review"])
+], ids=["import", "run", "rollback", "reset", "dashboard", "review"])
 async def test_learner_action_validates_admin_before_handler(
     real_hass, monkeypatch, action, module, handler, data, response_only,
 ):

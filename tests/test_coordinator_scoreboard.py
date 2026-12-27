@@ -272,10 +272,11 @@ def test_score_day_disabled_is_noop():
     assert store.get_scoreboard_state().days == {}
 
 
-def test_window_trims_scoreboard_ring():
+@pytest.mark.parametrize("order", [(1, 2, 3, 4), (4, 3, 1, 2)])
+def test_window_trims_scoreboard_ring(order):
     store = _FakeStore()
     c = _make_coordinator(store, window_days=2)
-    for d in range(1, 5):
+    for d in order:
         iso = f"2026-07-0{d}"
         day = date(2026, 7, d)
         store.issued[iso] = _issued_for_day(

@@ -1580,6 +1580,9 @@ class _IntradaySampleForTest:
 
 async def test_compute_passes_learner_hooks(monkeypatch):
     c = _make_coordinator()
+    c._shademap_state = ShademapState(
+        channels={"M1": {"1:1:0": ShademapBin(tau=0.0, n=50)}}
+    )
     captured = {}
 
     def _fake_compute(site, weather, now, tz=None, *, hooks=None):
@@ -1594,6 +1597,8 @@ async def test_compute_passes_learner_hooks(monkeypatch):
     now = datetime(2026, 7, 1, 12, 0, tzinfo=UTC)
     await c._compute(WeatherSeries(()), now)
     assert isinstance(captured["hooks"], LearnerHooks)
+    assert captured["hooks"].correction_source == CORRECTION_SOURCE_SHADEMAP
+    assert callable(captured["hooks"].beam_tau)
 
 
 def test_hooks_identity_when_layers_off():
@@ -3181,15 +3186,22 @@ async def test_nightly_inverter_cal_read_exception_is_contained():
     c._store.hourly_actuals[iso] = _complete_dc_hours(
         {"2026-07-05T10:00:00+00:00": 500.0}
     )
-    before = c._inverter_cal_state
+    before = InverterCalState(eta=0.96, n=40, source=c._inverter_cal_source())
+    c._inverter_cal_state = before
+    c._store.set_inverter_cal_state(before)
+    reads = []
 
-    async def _boom(_day):
+    async def _boom(requested_day):
+        reads.append(requested_day)
         raise RuntimeError("recorder down")
 
     c._async_read_ac_actuals = _boom
     # Must NOT raise; calibration left untouched.
     await c._train_inverter_cal(day)
+    assert reads == [day]
     assert c._inverter_cal_state is before
+    assert c._store.get_inverter_cal_state() == before
+    assert not c._store.is_inverter_day_trained(iso)
 
 
 async def test_nightly_eta_out_of_band_streak_raises_then_clears_issue():

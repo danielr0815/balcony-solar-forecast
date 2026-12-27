@@ -16,7 +16,7 @@ from __future__ import annotations
 DOMAIN = "balcony_solar_forecast"
 
 INTEGRATION_NAME = "Balcony Solar Forecast"
-INTEGRATION_VERSION = "0.36.0"
+INTEGRATION_VERSION = "0.37.0"
 
 # --- Update behaviour (SPEC §2: fetch 30 min, recompute 15 min) ---
 FETCH_INTERVAL_SECONDS = 1800  # Open-Meteo pull cadence
@@ -246,6 +246,14 @@ SENSOR_MEASURED_DC_TOTAL = "measured_dc_power_total"
 # total (see sensor.MeasuredAcPowerSensor); created only when configured.
 SENSOR_MEASURED_AC_POWER = "measured_ac_power"
 BINARY_SENSOR_DEGRADED = "degraded"
+
+# Stable unique ID suffixes shared by the sensor platform and dashboard builder.
+SENSOR_SOURCE_STATUS = "source_status"
+SENSOR_LAST_FETCH_AGE = "last_fetch_age_min"
+SENSOR_LEARNER_STATUS_FAST = "learner_status_fast"
+SENSOR_LEARNER_STATUS_SLOW = "learner_status_slow"
+SENSOR_LEARNER_STATUS_DAY_AHEAD = "learner_status_day_ahead"
+SENSOR_DAY_PROJECTION = "day_projection_ac"
 
 # --- Shade-profile visualisation entities (sun path vs learned shade) -------
 # A per-date sun-path + learned-shade diagram (SPEC §17): the sensor exposes the

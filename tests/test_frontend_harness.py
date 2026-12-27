@@ -22,6 +22,7 @@ def test_power_card_runtime_harness():
     """The Node harness exits 0 (all scenarios asserted inside the script)."""
     proc = subprocess.run(  # noqa: S603 -- fixed argv, no shell
         [shutil.which("node"), str(_HARNESS)],
+        env={**os.environ, "TZ": "UTC"},
         capture_output=True,
         text=True,
         timeout=120,
@@ -83,3 +84,44 @@ def test_cards_scope_and_controls(scenario):
         [shutil.which("node"), str(harness), scenario], capture_output=True, text=True, timeout=120,
     )
     assert proc.returncode == 0, proc.stdout + proc.stderr
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="Node.js is required for the card harness")
+def test_cards_local_day_and_profile():
+    """SPEC §14.1, §18.3 and §18.4 — display units, profile evidence and aligned intervals."""
+    harness = _HARNESS.with_name("cards_local_day.mjs")
+    proc = subprocess.run(  # noqa: S603 -- fixed script
+        [shutil.which("node"), str(harness)], capture_output=True, text=True, timeout=120,
+    )
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="Node.js is required for the card harness")
+def test_cards_rollover_and_health_roles():
+    """SPEC §18.2 and §18.4 — retained bindings and pending requests at local midnight."""
+    proc = subprocess.run(  # noqa: S603 -- fixed script
+        [shutil.which("node"), str(_HARNESS.with_name("cards_rollover.mjs"))],
+        capture_output=True, text=True, timeout=120,
+    )
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="Node.js is required for the card harness")
+def test_card_dom_dispatch_and_focus():
+    """The harness must actually deliver keyboard events to the focused control."""
+    script = """
+        import assert from 'node:assert/strict';
+        import { Element } from './card_dom.mjs';
+        const root = new Element('card').attachShadow();
+        const a = root.appendChild(new Element('button'));
+        const b = root.appendChild(new Element('button'));
+        const events = [];
+        b.addEventListener('keydown', e => events.push([e.target === b, e.key]));
+        a.focus();
+        assert.equal(root.activeElement, a);
+        b.focus();
+        root.activeElement.dispatch('keydown', { key: 'Enter' });
+        assert.deepEqual(events, [[true, 'Enter']]);
+    """
+    subprocess.run([shutil.which("node"), "--input-type=module", "-e", script],
+                   cwd=_HARNESS.parent, check=True, timeout=30)

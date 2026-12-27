@@ -55,11 +55,11 @@ def test_factors_divide_by_det():
 
 
 def test_factors_clamp_member_ratio_to_f_max():
-    # One freak member 100x brighter than det -> clamped to f_max (3.0), not 100.
-    members = [500.0] * 11 + [50000.0]
+    # Two outliers put p90 between 1 and the capped ratio 3 (type 7, index 9.9).
+    members = [500.0] * 10 + [50000.0] * 2
     out = ensemble_band_factors({"h": members}, {"h": 500.0}, **_KW)
     _f10, f90 = out["h"]
-    assert f90 <= 3.0
+    assert f90 == pytest.approx(2.8)
 
 
 def test_factors_skip_below_min_members():
@@ -86,7 +86,7 @@ def test_factors_drop_nonfinite_members():
     members = [100.0] * 10 + [float("nan"), float("inf")]
     out = ensemble_band_factors({"h": members}, {"h": 100.0}, **_KW)
     # The two junk members are dropped; the 10 clean ones still qualify.
-    assert "h" in out
+    assert out["h"] == (1.0, 1.0)
 
 
 def test_factors_non_dict_inputs_are_total():

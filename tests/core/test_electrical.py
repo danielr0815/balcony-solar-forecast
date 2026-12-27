@@ -367,3 +367,9 @@ def test_ac_all_outputs_finite():
     dc, ac = clamp_groups_ac(watts, groups)
     assert all(math.isfinite(v) for v in dc.values())
     assert all(math.isfinite(v) for v in ac.values())
+
+
+def test_fixed_cell_temperature_preserves_exact_stc_proportions():
+    # A zero Ross coefficient keeps both measurements at the 25 °C reference.
+    assert dc_power(500, 400, 25, 0.9, ross_coeff=0) == 180
+    assert dc_power(1000, 400, 25, 0.9, ross_coeff=0) == 360

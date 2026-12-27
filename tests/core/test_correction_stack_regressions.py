@@ -209,7 +209,8 @@ def test_bootstrap_omits_hours_missing_one_metered_channel(
     )
     p1 = _site().planes[0]
     p2 = replace(p1, name="P2", actual_entity="sensor.p2_dc")
-    site = replace(_site(), planes=(p1, p2))
+    # Keep 10–13 UTC inside solar midday to isolate the missing meter.
+    site = replace(_site(), longitude=2.0, planes=(p1, p2))
     starts = (
         datetime(2026, 6, 21, 10, 0, tzinfo=UTC),
         datetime(2026, 6, 21, 11, 0, tzinfo=UTC),

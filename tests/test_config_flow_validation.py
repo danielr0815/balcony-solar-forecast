@@ -395,7 +395,7 @@ def _profile_row(**overrides) -> dict:
 def test_tau_points_valid_profile_accepted() -> None:
     site = _site()
     site[CONF_PLANES][0][CONF_HORIZON] = [_profile_row()]
-    assert validate_site(site) is not None
+    assert validate_site(site).planes[0].horizon[0].tau_points == ((4.5, 0), (6.5, .45), (9.5, 1))
 
 
 def test_tau_points_empty_list_rejected() -> None:
@@ -466,7 +466,7 @@ def test_tau_points_non_monotone_allowed() -> None:
     site[CONF_PLANES][0][CONF_HORIZON] = [
         _profile_row(**{CONF_HZ_TAU_POINTS: [[4.5, 0.2], [6.5, 0.5], [8.0, 0.41], [9.5, 1.0]]})
     ]
-    assert validate_site(site) is not None
+    assert validate_site(site).planes[0].horizon[0].tau_points == ((4.5, .2), (6.5, .5), (8, .41), (9.5, 1))
 
 
 def test_tau_points_bare_valid_seasonal_accepted() -> None:
@@ -482,7 +482,10 @@ def test_tau_points_bare_valid_seasonal_accepted() -> None:
             }
         )
     ]
-    assert validate_site(site) is not None
+    row = validate_site(site).planes[0].horizon[0]
+    assert row.seasonal
+    assert row.tau_points_bare == ((4.5, .2), (6.5, .7), (9.5, 1))
+    assert row.tau_points == ((4.5, 0), (6.5, .45), (9.5, 1))
 
 
 def test_tau_points_bare_raster_mismatch_rejected() -> None:
@@ -653,7 +656,7 @@ def test_site_with_no_groups_ok() -> None:
     """Groups are optional at validation time (empty AC-clamp set allowed)."""
     site = _site()
     site[CONF_GROUPS] = []
-    assert validate_site(site) is not None
+    assert validate_site(site).groups == ()
 
 
 # --------------------------------------------------------------------------
@@ -752,7 +755,7 @@ def test_shade_groups_at_limit_ok() -> None:
     site = _site()
     for idx, plane in enumerate(site[CONF_PLANES]):
         plane[CONF_SHADE_GROUP] = f"G{idx}"  # 8 distinct groups == the cap
-    assert validate_site(site) is not None
+    assert [p.shade_group for p in validate_site(site).planes] == [f"G{i}" for i in range(8)]
 
 
 def test_too_many_horizon_points_rejected() -> None:

@@ -193,3 +193,15 @@ def test_fake_store_matches_real_store_marker_api():
     for method in ("is_day_trained", "mark_day_trained"):
         assert hasattr(ForecastStore, method)
         assert hasattr(_FakeStore, method)
+
+
+def test_fake_and_real_store_mark_only_the_selected_training_day():
+    from custom_components.balcony_solar_forecast.store import ForecastStore
+    from tests.helpers.store import FakeStore
+
+    for store in (_FakeStore(), ForecastStore(None, "entry", store=FakeStore())):
+        assert not store.is_day_trained("2026-07-01")
+        store.mark_day_trained("2026-07-01")
+        store.mark_day_trained("2026-07-01")
+        assert store.is_day_trained("2026-07-01")
+        assert not store.is_day_trained("2026-07-02")

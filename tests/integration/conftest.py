@@ -60,7 +60,7 @@ async def real_hass(tmp_path, monkeypatch, unused_tcp_port):
             "country": "DE",
         },
         "http": {"server_host": "127.0.0.1", "server_port": unused_tcp_port},
-        "lovelace": {"mode": "storage"},
+        "lovelace": {},
     }
     try:
         hass.config_entries = ConfigEntries(hass, config)

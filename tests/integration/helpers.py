@@ -23,3 +23,18 @@ def user_data(name="Test balcony"):
             "groups": [{"name": "WR", "plane_names": ["M1"], "ac_limit_w": 400}],
         },
     }
+
+
+def intercept_atomic_write(monkeypatch, interceptor):
+    """Intercept the real file writer shared by Store and newer HA's file IO."""
+    from homeassistant.helpers import storage
+
+    write = storage.write_utf8_file_atomic
+
+    def intercepted(path, json_data, *args, **kwargs):
+        def persist():
+            return write(path, json_data, *args, **kwargs)
+
+        return interceptor(path, json_data, persist)
+
+    monkeypatch.setattr(storage, "write_utf8_file_atomic", intercepted)

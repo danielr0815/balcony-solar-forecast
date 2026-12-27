@@ -580,6 +580,7 @@ async def test_empty_dashboard_saved_with_counts(monkeypatch):
         {"e1": coord}, lovelace=_FakeLovelace({"balcony-solar": dash})
     )
     _patch_registry(monkeypatch, _registry_for_all_keys())
+    coord._site.ac_actual_entity = "sensor.ac"
     resp = await svc._handle_install_dashboard(hass, _Call({"dashboard": "balcony-solar"}))
     assert dash.saved is not None
     result = resp["result"]
@@ -648,9 +649,10 @@ def _all_entity_ids(cards):
 async def test_generated_cards_bind_services_to_selected_entry(monkeypatch):
     """Installed custom cards follow their selected entry through registry changes."""
     dash = _FakeDash(load_missing=True)
+    selected = _FakeCoordinator(entry=_FakeEntry("e2"), planes=["sensor.dc"])
+    selected._site.ac_actual_entity = "sensor.ac"
     hass = _FakeHass(
-        {"e1": _FakeCoordinator(),
-         "e2": _FakeCoordinator(entry=_FakeEntry("e2"))},
+        {"e1": _FakeCoordinator(), "e2": selected},
         lovelace=_FakeLovelace({"balcony-solar": dash}),
     )
     _patch_registry(monkeypatch, _registry_for_all_keys("e2"))
@@ -759,3 +761,38 @@ def test_generated_live_summaries_do_not_use_server_side_templates():
         {"type": "custom:balcony-forecast-summary-card", "display": "score",
          "title": "Letzte Prognosebewertung (DC)", "score_sensor": "sensor.real_daily_kwh_mae"},
     ]
+
+
+@pytest.mark.parametrize("ac,dc", [(False, True), (True, False), (False, False)])
+async def test_ui_reconfigured_meter_bindings(monkeypatch, ac, dc):
+    """The registry retains removed entities, configured meters may be offline."""
+    dash = _FakeDash(load_missing=True)
+    coord = _FakeCoordinator(planes=["sensor.dc" if dc else None])
+    coord._site.ac_actual_entity = "sensor.ac" if ac else None
+    hass = _FakeHass({"e1": coord}, lovelace=_FakeLovelace({"balcony-solar": dash}))
+    _patch_registry(monkeypatch, _registry_for_all_keys())
+    await svc._handle_install_dashboard(hass, _Call({}))
+    rendered = json.dumps(dash.saved)
+    assert (f"sensor.{d.SENSOR_MEASURED_AC_POWER}" in rendered) == ac
+    assert any(card.get("display") == "projection" for card in _cards(dash.saved)) == ac
+    assert ("custom:balcony-power-history-card" in rendered) == dc
+    assert ("Forecast vs. measured (DC power)" in rendered) == dc
+    assert ("Forecast vs. measured (AC power)" in rendered) == ac
+
+
+@pytest.mark.parametrize("ac,dc", [(False, True), (True, False), (True, True), (False, False)])
+def test_generated_health_roles_survive_registry_resolution(ac, dc):
+    """SPEC §18.2 keeps roles, never the transient sensor names."""
+    bindings = _full_entity_map()
+    if not ac:
+        del bindings[d.SENSOR_MEASURED_AC_POWER]
+    if not dc:
+        del bindings[d.SENSOR_MEASURED_DC_TOTAL]
+    config = d.build_dashboard_config(entity_map=bindings, measured_entities=[], version="1", entry_id="demo")
+    cards = [card for card in _cards(config) if card.get("display") == "health"]
+    assert len(cards) == (2 if ac or dc else 0)
+    for card in cards:
+        assert set(card.get("measurement_roles", ["ac_sensor", "dc_sensor"])) == {
+            role for role, present in (("ac_sensor", ac), ("dc_sensor", dc)) if present
+        }
+        assert "ac_sensor" not in card and "dc_sensor" not in card

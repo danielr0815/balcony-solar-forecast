@@ -8,7 +8,7 @@ default") — a refactor dropping that merge would produce plausible-looking but
 geographically wrong forecasts for every new user while all tests stay green.
 
 Also covered: the blank-name error, the SiteValidationError-to-error-code
-mapping, and the duplicate-name unique-id abort. Uses the same
+mapping, and the correctable duplicate-name error. Uses the same
 ``Flow.__new__`` + monkeypatched ``async_create_entry``/``async_show_form``
 pattern as the options-flow tests (no HA flow manager needed).
 """
@@ -36,7 +36,6 @@ from balcony_solar_forecast.const import (  # noqa: E402
     FETCH_INTERVAL_SECONDS,
     RECOMPUTE_INTERVAL_SECONDS,
 )
-from homeassistant.data_entry_flow import AbortFlow  # noqa: E402
 
 LAT = 50.9375   # deliberately NOT the shipped reference-site coordinates
 LON = 6.9603
@@ -55,7 +54,7 @@ def _user_input(**overrides) -> dict:
     return base
 
 
-def _flow(monkeypatch, *, abort_duplicate: bool = False):
+def _flow(monkeypatch, *, duplicate: bool = False):
     """A user-step flow with the HA plumbing faked out.
 
     Returns (flow, captured): ``captured['entry']`` holds the
@@ -71,10 +70,7 @@ def _flow(monkeypatch, *, abort_duplicate: bool = False):
 
     async def _set_unique_id(uid):
         captured["unique_id"] = uid
-
-    def _abort_if_configured():
-        if abort_duplicate:
-            raise AbortFlow("already_configured")
+        return object() if duplicate else None
 
     def _create_entry(*, title, data):
         captured["entry"] = {"title": title, "data": data}
@@ -85,9 +81,6 @@ def _flow(monkeypatch, *, abort_duplicate: bool = False):
         return {"type": "form", "step_id": step_id, "errors": errors}
 
     monkeypatch.setattr(flow, "async_set_unique_id", _set_unique_id)
-    monkeypatch.setattr(
-        flow, "_abort_if_unique_id_configured", _abort_if_configured
-    )
     monkeypatch.setattr(flow, "async_create_entry", _create_entry)
     monkeypatch.setattr(flow, "async_show_form", _show_form)
     return flow, captured
@@ -153,8 +146,8 @@ async def test_user_step_invalid_site_maps_error_code(monkeypatch):
     assert "entry" not in captured
 
 
-async def test_user_step_duplicate_name_aborts(monkeypatch):
-    flow, captured = _flow(monkeypatch, abort_duplicate=True)
-    with pytest.raises(AbortFlow):
-        await flow.async_step_user(_user_input())
+async def test_user_step_duplicate_name_rerenders(monkeypatch):
+    flow, captured = _flow(monkeypatch, duplicate=True)
+    await flow.async_step_user(_user_input())
+    assert captured["form"]["errors"] == {CONF_NAME: "already_configured"}
     assert "entry" not in captured

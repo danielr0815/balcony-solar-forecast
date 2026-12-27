@@ -113,3 +113,23 @@ def test_daily_comparison_uses_complete_days_and_penalizes_overconfident_band():
     assert result['models']['issued']['mean_interval_score'] == 120
     assert result['models']['day_residual']['mean_interval_score'] == 200
     assert result['models']['day_residual']['upper_misses'] == 1
+
+
+@pytest.mark.parametrize(("weather", "ratio", "expected"), [
+    (None, .6, 80),
+    ("clear", .6, 90),
+    ("clear", .8, 90),
+    (None, 2, 125),
+])
+def test_persistence_half_life_and_clear_sky_disagreement(weather, ratio, expected):
+    """Half strength at 60 minutes, halved again only below .8 on a clear forecast."""
+    value = persistence_candidate(slow_theta_wh=100, ratio=ratio, horizon_minutes=60,
+                                  feature_end=ISSUE, feature_available_at=ISSUE,
+                                  issued_at=ISSUE, weather_class=weather)
+    assert value == pytest.approx(expected)
+
+
+def test_same_day_is_not_two_independent_residuals():
+    day = history()[0]
+    with pytest.raises(ValueError, match="duplicate"):
+        daily_band_candidate([day, dict(day)], issue=ISSUE, point_wh=200, minimum_days=2)

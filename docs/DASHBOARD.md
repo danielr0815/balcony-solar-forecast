@@ -339,7 +339,7 @@ ids differ. It changes no state.
 
 The messy 8-line *Measured DC power per module* history-graph is replaced by a
 second bundled card, modelled on the Home Assistant **Energy dashboard** chart:
-one **stacked hourly production bar per local hour**, split into a coloured
+one **stacked production bar per complete UTC hour**, split into a coloured
 segment per module (M1…M8, in config order), overlaid with a **dashed forecast
 line** (today's forecast Wh per hour). Hovering (or touching) the chart snaps a
 crosshair to the hovered hour column and shows a floating readout panel listing
@@ -352,9 +352,14 @@ auto-discovered from the entry-scoped entity registry when not configured:
 | Entity | Purpose |
 |---|---|
 | `sensor.balcony_solar_forecast_measured_dc_power_total` | the entry for permission-checked module discovery and measurement history. The card shows only channels the signed-in user can read |
-| `sensor.balcony_solar_forecast_energy_production_today` | the 15-min forecast `wh_period` attribute, aggregated to local hours for the dashed line |
+| `sensor.balcony_solar_forecast_energy_production_today` | the 15-min forecast `wh_period` attribute, aggregated to the same UTC hours for the dashed line |
 
 The bars use the hourly mean DC power in W multiplied by one hour.
+Labels show each interval’s start in site time, including minutes when needed.
+For example, in Kolkata the 10:00–11:00 UTC bar starts at 15:30 local time.
+If local midnight cuts through a UTC hour, neither day includes that hour.
+The week view marks affected measurements as partial totals (`*`) and omits
+the full-day forecast marker because the intervals would differ.
 The `balcony_solar_forecast/measurement_history` command checks access
 to both the total and the individual sensors. It refreshes on load and
 every five minutes, even for past days and weeks. This refresh checks
@@ -381,14 +386,17 @@ before the first capture is expected. For newer gaps, check the last
 successful weather update and the nightly run in Diagnostics. A failed
 lookup can be retried after reconnecting.
 
-**Forecast in the week view.** Each day column carries a short **dashed forecast
-segment** at that day's forecast total: past days show the **issued** daily sum
-from the ring, today shows the live `wh_period` sum, and a day with no archived
-snapshot simply has a **gap** (no segment — honest, nothing fabricated). The
+**Forecast in the week view.** A short **dashed segment** marks each
+comparable day's forecast total. Past days require a complete **issued**
+daily sum from the archive. Today requires a live `wh_period` value for
+every quarter-hour of the current site day. Missing or incomplete forecasts
+leave a gap. The
 hover panel gains a **Forecast** row (the day's total, or "—" on a gap day). The
-per-day lookups run concurrently. Confirmed snapshots and missing days are
-cached per window; failed requests show an error note and retry on the next
-refresh or visit.
+per-day lookups run concurrently. Refreshes can reuse confirmed snapshots
+and missing days while the same week and authorized measurement sources
+remain active. Navigating back to a week rechecks access and can trigger
+fresh archive requests. Failed requests show an error note and retry on
+the next refresh or visit.
 
 If you installed the dashboard via the one-click `install_dashboard` action
 (§1a), this card is **already embedded** (wired to your two entity ids). To add
@@ -433,8 +441,9 @@ tweak the look. It changes no state.
 - `history-graph` shows recorder history; `statistics-graph` shows long-term
   statistics (LTS). Modules must have `state_class` (they do — LTS since
   2024-07) for the statistics graph to have data.
-- The dashboard is read-only observability; it changes no state and touches no
-  consumer (no consumer is touched).
+- Changing the main module or date in the shade profile updates the shared
+  Home Assistant selection for this installation. Other viewers see the change.
+  The comparison selection stays local to the card. Neither selection controls loads.
 
 
 ## 6. Site selection, time and accessible values

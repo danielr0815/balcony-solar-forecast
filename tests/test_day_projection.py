@@ -76,7 +76,15 @@ async def test_recorder_power_metadata_and_unit_conversion(monkeypatch, unit, un
         assert expected_wh is not None, "ineligible metadata must be filtered before querying rows"
         return readings
 
-    monkeypatch.setattr(statistics, "execute_stmt_lambda_element", execute_rows)
+    # Current HA streams rows to its own converter. The floor materializes
+    # them first. Keep both paths below the real statistics conversion.
+    if hasattr(statistics, "execute_stmt_lambda_element_streamed"):
+        def stream_rows(session, stmt, convert):
+            return convert(iter(execute_rows(session, stmt)), row._fields)
+
+        monkeypatch.setattr(statistics, "execute_stmt_lambda_element_streamed", stream_rows)
+    else:
+        monkeypatch.setattr(statistics, "execute_stmt_lambda_element", execute_rows)
     prefix = await projection.prefix(coord, now, "fresh")
     if expected_wh is None:
         assert prefix is None

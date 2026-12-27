@@ -1,6 +1,19 @@
 # ADR-0025: Stabile Modulidentität und editierbare Anzeigenamen
 
+**Anforderungen** REQ-CFG-0008 REQ-CFG-0037 REQ-CFG-0039 REQ-UI-0003 REQ-UI-0004 REQ-UI-0009 REQ-CFG-0021 REQ-CFG-0022 REQ-BST-0014 REQ-UX-0009 REQ-UI-0008
+
 Status: umgesetzt im Arbeitsbranch, 2026-10-03.
+
+## Implementierungsstand am 27.12.2026
+
+Die Modul-ID bleibt bei einer Anzeigeänderung erhalten. `core/types.py`
+liefert mit `PlaneConfig.label` den effektiven Anzeigenamen. SPEC §7.3,
+§7.6 und §7.7 regeln Validierung, optionale Serialisierung und Fingerprint.
+`tests/test_module_labels.py` prüft den gemischten Bestand mit
+`test_duplicate_labels_are_rejected_even_when_one_uses_legacy_name` und die
+Wiederherstellung mit `test_select_label_is_translated_to_id_and_restore_survives_a_rename`.
+
+## Ursprüngliche Begründung vom 03.10.2026
 
 `PlaneConfig.name` steckt bereits in Shademap-Kanälen, elektrischen Gruppen,
 physikalischen Ergebnissen, issued Archiven und externen Aktionsparametern.

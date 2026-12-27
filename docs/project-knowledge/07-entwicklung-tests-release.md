@@ -469,9 +469,8 @@ aufgelöst zu werden.
 | `devcontainer` | Container bauen, portable Suite + Ruff + mypy darin ausführen |
 
 `hacs.json` deklariert `2026.3.0`. Der Minimum-Job installiert diese exakte
-Version nach dem normalen Setup und verwendet anschließend `--no-sync`, damit
-uv nicht wieder die Lockfile-HA installiert. PHACC bleibt deaktiviert; dessen
-HA-Pin ist nur für das reguläre Dev-Environment maßgeblich. Den Floor bewusst
+Version auf Basis von `uv sync --locked --only-group core-test` und verwendet
+anschließend `--no-sync`, damit uv die Mindestversion beibehält. Den Floor bewusst
 anheben oder erst nach einer erfolgreichen Gegenprobe senken.
 
 ---

@@ -29,6 +29,11 @@ surrounding code and keep the intent comments accurate.
 
 ## 2. SPEC.md is the contract
 
+Edit the [domain requirements](./docs/requirements/README.md) and chapter
+sources, then run `uv run --no-sync python scripts/check_traceability.py --write`.
+Keep the existing IDs when renaming a test or moving a symbol. Follow the
+[registry workflow](./docs/traceability/README.md) for new IDs, links and exports.
+
 **[docs/SPEC.md](docs/SPEC.md)** (German) is the project's binding
 specification. It is not background reading — it is the source of truth the code
 is written against, and comments throughout the code cite it (`SPEC §4`,
@@ -111,13 +116,12 @@ Node feature so the JS card harness (`tests/harness/`) runs instead of
 skipping.
 
 The dev group in `pyproject.toml` is `homeassistant`, `pytest`, `pytest-cov`,
-`pytest-homeassistant-custom-component`, `ruff`, `mypy`. These packages only
+`pytest-asyncio`, `ruff`, `mypy`. These packages only
 run the tests and the linter/typer — the integration has **no runtime
 dependencies**. The `>=` entries are minimums; the exact versions live in
 `uv.lock` (updates via Dependabot or `uv lock --upgrade`, reviewed in a PR).
-Sole full pin: `pytest-homeassistant-custom-component` — it pins HA (and
-pytest/pytest-cov) exactly itself, so it leads the HA coupling (rationale in
-the pyproject comment).
+Home Assistant and pytest-asyncio are direct dependencies. The lockfile uses
+HA's own dependency pins without overrides.
 
 ## 4. Test architecture — and why the HA plugin is disabled
 
@@ -146,7 +150,8 @@ uv run python scripts/check_mypy_baseline.py
 uv run python scripts/check_core_imports.py
 ```
 
-PHACC is disabled in both suites: its autouse fixtures are unused, can conflict
+Keep `-p no:homeassistant` even though the dev group no longer installs
+PHACC (pytest-homeassistant-custom-component). In existing environments, its autouse fixtures are unused, can conflict
 with synchronous tests' event-loop setup, and import POSIX-only `fcntl` on
 Windows. `pytest-asyncio` still runs async tests. Do not add `-q`: `pyproject.toml`
 already sets it; a second occurrence hides pytest's result summary.

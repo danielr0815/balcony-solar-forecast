@@ -458,6 +458,16 @@ Anmerkungen zur Semantik (im Skript zentral behandelt):
 
 ## 4. Interpretation & Nachjustierung („Wenn ein Check rot bleibt“)
 
+Tagesgrenzen, lokale Zeitfenster und angezeigte Uhrzeiten richten sich nach
+der Standortzeitzone des Bundles. C6 braucht zwei verschiedene Zeitpunkte
+mit höchstens 60 Minuten Abstand im Auswertungsfenster. Fehlt ein solches
+Paar an allen Tagen, meldet C6 SKIP. Gleiche Werte zu verschiedenen
+Zeitpunkten sind ein gültiger Vergleich. C6 prüft jedes solche Paar mit
+mehr als 1,5 kWh Differenz auf einen Scalar-Spike im Fenster von 45 Minuten
+vor dem ersten bis 45 Minuten nach dem zweiten Zeitpunkt. Auch wenn der
+größte Sprung ohne Spike bleibt, zählt ein kleinerer Sprung mit Spike als
+Verstoß. Pro Ortstag zählt höchstens ein Verstoß.
+
 Reihenfolge beachten: **erst C8 ansehen, dann C3, dann den Rest** — C1/C2/C6
 hängen kausal an der Morgen-Physik (C3), C4/C7 am Bias-Reset.
 

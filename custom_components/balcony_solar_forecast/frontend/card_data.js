@@ -72,6 +72,7 @@ export function resolveEntities(config, list, hass, definitions, legacyTitle) {
   const entry = config.entry_id || (explicitEntries.size === 1 ? [...explicitEntries][0]
     : explicitEntries.size === 0 && entries.size === 1 ? [...entries][0] : undefined);
   const ids = { entry_id: entry };
+  if (!entry && entries.size > 1) ids.ambiguous = true;
   const legacy = legacyInstallerConfig(config, legacyTitle, definitions);
   for (const [field, key, regex] of definitions) {
     const candidate = rows.find((r) => matches(r, key) && entryOf(r, key) === entry);
@@ -118,6 +119,9 @@ function watchRegistry(card, hass, connection) {
     Promise.resolve().then(() => connection.subscribeEvents(() => {
       registryCache.delete(connection);
       for (const current of watch.cards) {
+        // The temporary state-name fallback can look identical to an empty
+        // reply even though the last rendered registry contained several sites.
+        current._rendered = false;
         current._registryList = null;
         current._registryRequest = null;
         ensureRegistry(current, current._hass || hass);
@@ -164,8 +168,10 @@ export function ensureRegistry(card, hass) {
     const before = card._resolveIds(card._hass || hass);
     card._registryList = list;
     const after = card._resolveIds(card._hass || hass);
-    if (JSON.stringify(before) !== JSON.stringify(after)) {
-      card._liveDayKey = undefined;
+    const changed = JSON.stringify(before) !== JSON.stringify(after);
+    if (changed || card._rendered === false) {
+      // Updating a setup hint must not invalidate an unchanged history query.
+      if (changed) card._liveDayKey = undefined;
       card._rendered = false;
       if (card.isConnected && card._hass) card.hass = card._hass;
     }

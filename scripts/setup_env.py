@@ -4,7 +4,7 @@
 Installs `uv` if it is missing, then runs ``uv sync --locked --group dev`` — which
 creates ``./.venv`` from ``uv.lock`` (the single source of truth, also used
 by CI) with the dev tooling: Home Assistant, pytest, pytest-cov,
-pytest-homeassistant-custom-component, ruff and mypy. The integration itself
+pytest-asyncio, ruff and mypy. The integration itself
 has NO runtime dependencies (``requirements: []`` in the manifest); these
 packages only run the tests + linter/typer.
 
@@ -74,7 +74,7 @@ def main() -> None:
     uv = _find_uv() or install_uv()
     _run([uv, "sync", "--locked", "--group", "dev"])
     print("\n[OK] Dev environment ready.", flush=True)
-    print("     Test:  make test   (or: uv run pytest tests -p no:homeassistant)")
+    print("     Test:  make test   (or: uv run pytest tests --ignore=tests/integration -p no:homeassistant)")
     print("     Lint:  make lint   (or: uv run ruff check .)")
 
 

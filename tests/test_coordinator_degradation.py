@@ -390,3 +390,23 @@ def test_hooks_band_by_slot_presence(monkeypatch):
     hooks = c._build_learner_hooks(weather, NOW).hooks
     assert hooks.band_by_slot is not None
     assert set(hooks.band_by_slot) == {s.start for s in weather.slots}
+
+
+async def test_default_fetch_requests_one_past_and_four_forecast_days_in_utc(monkeypatch):
+    from custom_components.balcony_solar_forecast.fetcher import OpenMeteoFetcher
+
+    c = _coord(_PayloadStore())
+    c._fetcher = OpenMeteoFetcher(None)
+    sent = []
+
+    async def capture(aiohttp, params):
+        sent.append(params)
+        return _om_payload(start_iso="2026-07-05T12:15")
+
+    monkeypatch.setattr(c._fetcher, "_request_once", capture)
+    await c._async_try_fetch(NOW)
+    assert c._last_fetch_ok
+    params, = sent
+    assert params["past_days"] == "1"
+    assert params["forecast_days"] == "4"
+    assert params["timezone"] == "UTC"

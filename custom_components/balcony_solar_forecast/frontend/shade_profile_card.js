@@ -46,12 +46,12 @@ const CARD_TAG = "balcony-shade-profile-card";
 // the learned shade horizon also use).
 const TAU_FREE_MIN = 0.85; // τ ≥ this  → free
 const TAU_PARTIAL_MIN = 0.5; // τ in [0.5, 0.85) → partial; below → shaded
-const COLOR_FREE = "#2ecc71";
-const COLOR_PARTIAL = "#e67e22";
-const COLOR_SHADED = "#c0392b";
-const COLOR_SUN = "#f1c40f"; // sun-path polyline (+ comparison overlay, dashed)
+const COLOR_FREE = "#238655";
+const COLOR_PARTIAL = "#b56712";
+const COLOR_SHADED = "#c34b3f";
+const COLOR_SUN = "color-mix(in srgb, #f1c40f 55%, var(--primary-text-color, CanvasText))"; // sun-path polyline (+ comparison overlay, dashed)
 const COLOR_SHADE_FILL = "#7f8c8d"; // learned shade horizon fill
-const COLOR_STATIC_HORIZON = "#95a5a6"; // static config horizon (dashed)
+const COLOR_STATIC_HORIZON = "var(--secondary-text-color, CanvasText)"; // static config horizon (dashed)
 
 // Confidence visualisation (SPEC §9.2): each sun-path dot's radius encodes the
 // pooled shademap-bin evidence n behind that sample. n=0 (static prior only) →
@@ -124,11 +124,12 @@ const I18N = {
     view: "View",
     viewGroup: "Group",
     viewSingle: "Single",
-    shaded: "shaded",
+    shaded: "of sun positions shaded", correction: "Model correction",
     compare: "Compare",
     clearCompare: "Clear comparison",
     compareError: "Comparison date could not be loaded.",
     hoverVs: "vs",
+    chooseSite: "Multiple sites found. Set entry_id in the card configuration to select a site.",
     noEntities:
       "No shade-profile entities found — is the Balcony Solar Forecast integration set up?",
     noSamples: "No daylight samples for this date.",
@@ -151,11 +152,12 @@ const I18N = {
     view: "Ansicht",
     viewGroup: "Gruppe",
     viewSingle: "Einzeln",
-    shaded: "verschattet",
+    shaded: "der Sonnenpositionen verschattet", correction: "Modellkorrektur",
     compare: "Vergleich",
     clearCompare: "Vergleich löschen",
     compareError: "Vergleichsdatum konnte nicht geladen werden.",
     hoverVs: "vs",
+    chooseSite: "Mehrere Anlagen gefunden. Wähle die Anlage mit entry_id in der Kartenkonfiguration aus.",
     noEntities:
       "Keine Verschattungsprofil-Entitäten gefunden — ist die Integration „Balcony Solar Forecast“ eingerichtet?",
     noSamples: "Keine Tageslicht-Datenpunkte für dieses Datum.",
@@ -339,6 +341,13 @@ class BalconyShadeProfileCard extends HTMLElement {
     const s = this._confirmedProfile || profile;
     const selectionChanged = this._confirmSelections(s, sel, d);
 
+    // The sensor exposes no map generation. A changed confirmed profile is
+    // evidence that the comparison may use an obsolete learned correction.
+    if (this._compareDate && !sameCardState(this._lastSensor, s)) {
+      this._compareSeq += 1;
+      this._compareModule = this._compareData = null;
+      this._compareLoading = this._compareError = false;
+    }
     const changed = !this._rendered || switched || selectionChanged || previous?.language !== hass.language
       || !sameCardState(this._lastSensor, s) || !sameCardState(this._lastSelect, sel)
       || !sameCardState(this._lastDate, d);
@@ -494,7 +503,7 @@ class BalconyShadeProfileCard extends HTMLElement {
 
     // Core entity missing → setup hint, nothing else to draw.
     if (!s) {
-      body.appendChild(this._message(t.noEntities));
+      body.appendChild(this._message(ids.ambiguous ? t.chooseSite : t.noEntities));
       return;
     }
 
@@ -571,12 +580,13 @@ class BalconyShadeProfileCard extends HTMLElement {
     if (!cmp) return null;
     const wrap = document.createElement("div");
     wrap.className = "legend";
-    const mk = (glyph, dateStr) => {
+    const mk = (dashed, dateStr) => {
       const item = document.createElement("span");
       item.className = "legend-item";
       const line = document.createElement("span");
       line.className = "legend-line";
-      line.textContent = glyph;
+      if (dashed) line.style.borderTopStyle = "dashed";
+      line.setAttribute("aria-hidden", "true");
       const txt = document.createElement("span");
       txt.textContent = " " + (dateStr || "—");
       item.appendChild(line);
@@ -584,8 +594,8 @@ class BalconyShadeProfileCard extends HTMLElement {
       return item;
     };
     const suffix = attrs.viewSuffix ? ` ${attrs.viewSuffix}` : "";
-    wrap.appendChild(mk("──", `${attrs.moduleLabel || t.module} · ${attrs[A_DATE] || "—"}${suffix}`));
-    wrap.appendChild(mk("- -", cmp[A_DATE] || this._compareDate));
+    wrap.appendChild(mk(false, `${attrs.moduleLabel || t.module} · ${attrs[A_DATE] || "—"}${suffix}`));
+    wrap.appendChild(mk(true, cmp[A_DATE] || this._compareDate));
     return wrap;
   }
 
@@ -706,12 +716,11 @@ class BalconyShadeProfileCard extends HTMLElement {
       }
       .legend {
         display: flex; flex-wrap: wrap; gap: 16px; padding: 0 0 8px;
-        color: var(--secondary-text-color); font-size: 0.8rem;
+        color: var(--secondary-text-color); font-size: 0.875rem;
       }
-      .legend-item { display: inline-flex; align-items: baseline; }
+      .legend-item { display: inline-flex; align-items: center; gap: 6px; min-width: 0; }
       .legend-line {
-        color: ${COLOR_SUN}; font-weight: 700; letter-spacing: 1px;
-        white-space: nowrap;
+        flex: 0 0 24px; border-top: 2px solid ${COLOR_SUN};
       }
       .compare-error { color: var(--error-color, #c0392b); }
       .toggle {
@@ -726,8 +735,8 @@ class BalconyShadeProfileCard extends HTMLElement {
       .toggle-btn + .toggle-btn { border-left: 1px solid var(--divider-color, #e0e0e0); }
       .badge {
         margin-left: auto; padding: 6px 12px; border-radius: 16px;
-        background: var(--secondary-background-color, #f0f0f0);
-        color: var(--primary-text-color); font-weight: 600; white-space: nowrap;
+        background: var(--secondary-background-color, var(--card-background-color, Canvas));
+        color: var(--primary-text-color); font-weight: 600; line-height: 1.4; max-width: 100%; box-sizing: border-box;
       }
       .plot { width: 100%; height: auto; display: block; }
       .readout {
@@ -919,7 +928,7 @@ class BalconyShadeProfileCard extends HTMLElement {
       const tau = profile[A_TRANSMITTANCE]?.[i];
       return [profile[A_TIME]?.[i] ?? "—", number(profile[A_AZIMUTH]?.[i], "°"),
         number(profile[A_SUN_ELEVATION]?.[i], "°"),
-        Number.isFinite(tau) ? `${Math.round((1 - tau) * 100)}%` : "—", profile[A_SAMPLE_N]?.[i] ?? "—"];
+        this._attenuation(t, tau, true), profile[A_SAMPLE_N]?.[i] ?? "—"];
     };
     const count = Math.max(primary[A_TIME]?.length || 0, comparison?.[A_TIME]?.length || 0);
     // Each date keeps its own time column and sample order.
@@ -1078,7 +1087,7 @@ class BalconyShadeProfileCard extends HTMLElement {
           points: pts.join(" "),
           fill: "none",
           stroke: COLOR_STATIC_HORIZON,
-          "stroke-width": "1",
+          "stroke-width": "1.5",
           "stroke-dasharray": "4 3",
         }),
       );
@@ -1189,8 +1198,8 @@ class BalconyShadeProfileCard extends HTMLElement {
 
     }
 
-    // (6) card-local comparison overlay: a DASHED sun path (same yellow, 0.6
-    // opacity) + HOLLOW τ-coloured rings for the comparison date. Its shade
+    // (6) card-local comparison overlay: a DASHED sun path
+    // + HOLLOW τ-coloured rings for the comparison date. Its shade
     // horizon is intentionally NOT drawn (keeps the plot readable); confidence
     // sizing applies but the rings are ALWAYS hollow. Decorative only —
     // pointer-events off so it never steals the primary crosshair's hover.
@@ -1205,7 +1214,6 @@ class BalconyShadeProfileCard extends HTMLElement {
           "stroke-width": "2",
           "stroke-linejoin": "round",
           "stroke-dasharray": "5 4",
-          opacity: "0.6",
           "pointer-events": "none",
         }),
       );
@@ -1218,7 +1226,6 @@ class BalconyShadeProfileCard extends HTMLElement {
             fill: "none",
             stroke: tauColor(cTau[i]),
             "stroke-width": "1.2",
-            opacity: "0.8",
             "pointer-events": "none",
           }),
         );
@@ -1501,6 +1508,13 @@ class BalconyShadeProfileCard extends HTMLElement {
     return null;
   }
 
+  _attenuation(t, tau, compact = false) {
+    if (!Number.isFinite(tau)) return "—";
+    if (tau > 1) return `${t.correction} +${Math.round((tau - 1) * 100)} % (τ ${tau})`;
+    const percent = Math.round((1 - tau) * 100);
+    return compact ? `${percent}%` : `${percent} % (τ ${tau.toFixed(2)})`;
+  }
+
   /** Status readout string for the snapped sample (localized compass + τ). */
   _hoverText(ctx, i) {
     const t = ctx.t;
@@ -1509,7 +1523,7 @@ class BalconyShadeProfileCard extends HTMLElement {
     const tau = Number(ctx.tau[i]);
     const sector = ((Math.round(az / 45) % 8) + 8) % 8;
     const compass = (t.compass && t.compass[sector]) || "";
-    const shadingPct = Math.round((1 - tau) * 100);
+    const label = tau > 1 ? "" : t.hoverShading + " ";
     // Confidence: the active view's evidence n behind this sample (SPEC §9.2).
     const nTag = ctx.sampleN ? ` · n=${Number(ctx.sampleN[i]) || 0}` : "";
     // Group/single view tag, only when a distinct individual view exists.
@@ -1528,8 +1542,7 @@ class BalconyShadeProfileCard extends HTMLElement {
         }
       }
       const ctau = Number(ctx.cmpTau[cb]);
-      const cpct = Math.round((1 - ctau) * 100);
-      cmpTag = ` · ${t.hoverVs} ${ctx.cmpDate}: ${cpct} % (τ ${ctau.toFixed(2)})`;
+      cmpTag = ` · ${t.hoverVs} ${ctx.cmpDate}: ${this._attenuation(t, ctau)}`;
     }
     // Shade-edge: the obstruction elevation at this azimuth (learned horizon,
     // falling back to the static configured one) — the angle below which the
@@ -1548,7 +1561,7 @@ class BalconyShadeProfileCard extends HTMLElement {
     }
     return (
       `${ctx.time[i]} · ${Math.round(az)}° ${compass} · ` +
-      `${t.hoverShading} ${shadingPct} % (τ ${tau.toFixed(2)}) · ` +
+      `${label}${this._attenuation(t, tau)} · ` +
       `${t.hoverElevation} ${Math.round(el)}°${edgeTag}${nTag}${suffix}${cmpTag}`
     );
   }

@@ -616,15 +616,21 @@ def test_measured_total_available_independent_of_coordinator():
 async def test_measured_total_state_change_event_recomputes(monkeypatch):
     """async_added_to_hass registers the state-change tracker with the source
     ids + recompute callback, seeds once, and firing the callback recomputes."""
+    from unittest.mock import Mock
+
     captured: dict = {}
+    unsubscribe = Mock()
+    teardown = []
 
     def _fake_track(hass, ids, cb):
         captured["hass"] = hass
         captured["ids"] = ids
         captured["cb"] = cb
-        return lambda: captured.__setitem__("unsub_called", True)
+        return unsubscribe
 
-    monkeypatch.setattr(sensor_mod, "async_track_state_change_event", _fake_track)
+    from custom_components.balcony_solar_forecast import _sensor_measurements
+
+    monkeypatch.setattr(_sensor_measurements, "async_track_state_change_event", _fake_track)
 
     async def _noop_super(self):
         return None
@@ -642,7 +648,7 @@ async def test_measured_total_state_change_event_recomputes(monkeypatch):
         _source_names=["M1", "M2"],
         _value=None,
         _reporting=0,
-        async_on_remove=lambda f: None,
+        async_on_remove=teardown.append,
         async_write_ha_state=lambda: written.append(True),
     )
     await s.async_added_to_hass()
@@ -660,6 +666,11 @@ async def test_measured_total_state_change_event_recomputes(monkeypatch):
     captured["cb"](object())
     assert s.native_value == pytest.approx(150.0)
     assert written == [True]
+    unsubscribe.assert_not_called()
+    assert teardown == [unsubscribe]
+    for remove in teardown:
+        remove()
+    unsubscribe.assert_called_once_with()
 
 
 async def test_measured_total_added_only_when_sources_configured():

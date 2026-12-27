@@ -1,4 +1,5 @@
 """Seeded full-output equivalence against frozen pre-extraction production code."""
+import logging
 from copy import deepcopy
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -9,16 +10,19 @@ from zoneinfo import ZoneInfo
 from homeassistant.util import dt as dt_util
 
 from custom_components.balcony_solar_forecast import _nightly
+from custom_components.balcony_solar_forecast._glue_util import _hour_key
 from custom_components.balcony_solar_forecast.const import (
     CLOUD_CLASS_CLEAR,
     SLOT_HOURS,
     SLOT_MINUTES,
 )
-from custom_components.balcony_solar_forecast.core import clearsky, shademap
+from custom_components.balcony_solar_forecast.core import clearsky, shademap, solpos
 from custom_components.balcony_solar_forecast.core.engine import compute_forecast
+from custom_components.balcony_solar_forecast.core.learning_inputs import DayAheadSample
 from custom_components.balcony_solar_forecast.core.types import (
     IssuedSnapshot,
     PlaneConfig,
+    PlaneHourlyModeled,
     ShademapState,
     SiteConfig,
     WeatherSeries,
@@ -27,9 +31,23 @@ from custom_components.balcony_solar_forecast.core.types import (
 
 
 def test_seeded_learning_reducers_preserve_complete_outputs(monkeypatch):
-    namespace = {**vars(_nightly),'clearsky':clearsky,'shademap_mod':shademap,
-                     'SLOT_HOURS':SLOT_HOURS,'SLOT_MINUTES':SLOT_MINUTES,
-                     'CLOUD_CLASS_CLEAR':CLOUD_CLASS_CLEAR}
+    # Keep the frozen reference independent of incidental imports in the HA glue.
+    namespace = {
+        "CLOUD_CLASS_CLEAR": CLOUD_CLASS_CLEAR,
+        "SLOT_HOURS": SLOT_HOURS,
+        "SLOT_MINUTES": SLOT_MINUTES,
+        "IssuedSnapshot": IssuedSnapshot,
+        "PlaneHourlyModeled": PlaneHourlyModeled,
+        "ShademapState": ShademapState,
+        "_DayAheadSample": DayAheadSample,
+        "_LOGGER": logging.getLogger(__name__),
+        "_hour_key": _hour_key,
+        "clearsky": clearsky,
+        "dt_util": dt_util,
+        "shademap_mod": shademap,
+        "solpos": solpos,
+        "timedelta": timedelta,
+    }
     frozen=Path(__file__).parent/'fixtures/contracts/learning_inputs_before.txt'
     exec(compile(frozen.read_text(),str(frozen),'exec'),namespace)
     rng=Random(20261003)

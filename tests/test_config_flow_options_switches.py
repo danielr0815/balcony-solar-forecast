@@ -23,7 +23,6 @@ import pytest
 ha = pytest.importorskip("homeassistant")
 pytest.importorskip("voluptuous")
 
-import voluptuous_serialize  # noqa: E402  (ships with homeassistant)
 from balcony_solar_forecast.config_flow import (  # noqa: E402
     BalconySolarForecastOptionsFlow,
     _current_values,
@@ -43,7 +42,8 @@ from balcony_solar_forecast.const import (  # noqa: E402
     FETCH_INTERVAL_SECONDS,
     RECOMPUTE_INTERVAL_SECONDS,
 )
-from homeassistant.helpers import config_validation as cv  # noqa: E402
+
+from tests.helpers.flow_fields import form_fields  # noqa: E402
 
 _SWITCH_KEYS = (
     CONF_FAST_LEARNER_ENABLED,
@@ -75,9 +75,7 @@ def _user_structural_schema():
 
 
 def _field_names(schema) -> list[str]:
-    fields = voluptuous_serialize.convert(
-        schema, custom_serializer=cv.custom_serializer
-    )
+    fields = form_fields(schema)
     return [f.get("name") for f in fields]
 
 
@@ -106,23 +104,19 @@ def test_switches_present_in_options_schema_and_serialize() -> None:
 
 def test_switch_defaults_are_on() -> None:
     """The rendered defaults must be True (both learners ON out of the box)."""
-    fields = voluptuous_serialize.convert(
-        _options_schema(),
-        custom_serializer=cv.custom_serializer,
-    )
+    fields = form_fields(_options_schema())
     by_name = {f.get("name"): f for f in fields}
     for key in _SWITCH_KEYS:
         assert by_name[key].get("default") is True
 
 
 def test_switch_defaults_reflect_overrides() -> None:
-    fields = voluptuous_serialize.convert(
+    fields = form_fields(
         _options_schema(
             fast_learner_enabled=False,
             slow_learner_enabled=True,
             day_ahead_bias_enabled=False,
         ),
-        custom_serializer=cv.custom_serializer,
     )
     by_name = {f.get("name"): f for f in fields}
     assert by_name[CONF_FAST_LEARNER_ENABLED].get("default") is False
@@ -292,8 +286,6 @@ async def test_options_flow_renders_form_with_switches(monkeypatch) -> None:
     for key in _STRUCTURAL_KEYS:
         assert key not in names
     # The disabled fast learner from options must ride along as the default.
-    fields = voluptuous_serialize.convert(
-        captured["schema"], custom_serializer=cv.custom_serializer
-    )
+    fields = form_fields(captured["schema"])
     by_name = {f.get("name"): f for f in fields}
     assert by_name[CONF_FAST_LEARNER_ENABLED].get("default") is False

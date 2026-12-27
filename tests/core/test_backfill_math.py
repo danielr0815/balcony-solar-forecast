@@ -19,6 +19,7 @@ The aiohttp network coroutines are intentionally NOT exercised here.
 
 from __future__ import annotations
 
+import math
 import sys
 from dataclasses import replace
 from datetime import UTC, datetime
@@ -612,23 +613,14 @@ def test_backfill_accumulates_per_plane_even_when_grouped():
 
 
 def test_process_day_daily_fallback_disaggregates(site: SiteConfig):
-    """The daily-total fallback path (process_day) trains without hourly LTS.
-
-    Supplies one DAILY total per module; the accumulator must still produce
-    shademap/bias samples (disaggregated across daylight hours), exercising the
-    coarse fallback branch (SPEC §12.4).
-    """
-    from balcony_solar_forecast.core import horizon
-
+    """A daily total can train bias but cannot locate a shadow within the day."""
     acc = bf.BootstrapAccumulator()
-    weather = _clear_summer_noon_hours()
-    svf = {p.name: horizon.sky_view_factor(p) for p in site.planes}
-    # A generous daily total per module so disaggregated hours clear the gates.
     daily = {p.name: 1500.0 for p in site.planes}
-    used = bf.process_day(acc, site, weather, daily, svf_by_plane=svf)
-    assert isinstance(used, bool)
-    # The call is safe and (for a clear day) contributes at least bias samples.
-    assert acc.bias_samples >= 0
+    assert bf.process_day(acc, site, _clear_summer_noon_hours(), daily, svf_by_plane=_svf(site))
+    assert acc.bias_samples > 0
+    assert acc.bias
+    assert not acc.shade
+    assert acc.shade_samples == 0
 
 
 def test_process_day_empty_weather_returns_false(site: SiteConfig):
@@ -639,7 +631,7 @@ def test_process_day_empty_weather_returns_false(site: SiteConfig):
 def test_process_day_channel_dropout_skips_module(site: SiteConfig):
     acc = bf.BootstrapAccumulator()
     weather = _clear_summer_noon_hours()
-    # Provide actuals for only ONE module -> others are dropped, no crash.
+    # A missing metered channel blocks all updates, including those for M2.
     svf = _svf(site)
     r = bf.reconstruct_plane_hour(
         site.plane_by_name("M2"), svf["M2"], weather[1],
@@ -647,10 +639,8 @@ def test_process_day_channel_dropout_skips_module(site: SiteConfig):
     )
     actuals = {"M2": {weather[1].start.isoformat(): r.beam_wh + r.diffuse_wh}}
     used = bf.process_day_hourly(acc, site, weather, actuals, svf_by_plane=svf)
-    # M2 may or may not pass the gate at this exact hour, but the call must be
-    # safe and only ever touch channel M2.
-    assert set(acc.shade.keys()) <= {"M2"}
-    assert isinstance(used, bool)
+    assert used is False
+    assert acc == bf.BootstrapAccumulator()
 
 
 def test_process_day_kw_scaled_sensor_discards_day(site: SiteConfig):
@@ -1008,7 +998,7 @@ def test_parse_lts_result_epoch_ms_and_iso():
     result = {
         "sensor.a": [
             {"start": ts_ms, "mean": 120.0},
-            {"start": ts_ms, "mean": 30.0},   # same hour -> summed
+            {"start": ts_ms, "mean": 30.0},   # duplicate UTC hour -> invalid
         ],
         "sensor.b": [
             {"start": "2025-06-21T11:00:00+00:00", "mean": 200.0},
@@ -1018,7 +1008,7 @@ def test_parse_lts_result_epoch_ms_and_iso():
     }
     bf._parse_lts_result(result, out)
     hkey_a = datetime(2025, 6, 21, 10, 0, tzinfo=UTC).isoformat()
-    assert out["sensor.a"][hkey_a] == pytest.approx(150.0)
+    assert math.isnan(out["sensor.a"][hkey_a])
     hkey_b = datetime(2025, 6, 21, 11, 0, tzinfo=UTC).isoformat()
     assert out["sensor.b"][hkey_b] == pytest.approx(200.0)
     # None mean produced no entry; unknown sid ignored.
@@ -1475,3 +1465,16 @@ def test_accumulate_days_progress_cb_fires_per_calendar_day(site: SiteConfig):
     acc2 = bf.accumulate_days(site, weather, actuals, svf_by_plane=svf, tz=None)
     assert acc2.days_used == acc.days_used
     assert acc2.days_skipped == acc.days_skipped
+
+
+def test_twilight_keeps_diffuse_light_but_blocks_direct_beam():
+    from balcony_solar_forecast.core.types import PlaneConfig
+
+    # At the equator near equinox, the 05:30 UTC midpoint is below the horizon.
+    plane = PlaneConfig("flat", 180, 0, 400, efficiency=1, ross_coeff=0)
+    wx = bf.HourlyWeather(start=datetime(2025, 3, 20, 5, tzinfo=UTC),
+                          ghi=10, dni=30, dhi=10, temp_c=25)
+    result = bf.reconstruct_plane_hour(plane, 1, wx, latitude=0, longitude=0)
+    assert result.sun_el < 0
+    assert result.beam_wh == 0
+    assert result.diffuse_wh == pytest.approx(4)

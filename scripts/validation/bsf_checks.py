@@ -13,13 +13,13 @@ from __future__ import annotations
 import datetime as dt
 import statistics
 from dataclasses import dataclass, field
+from decimal import Decimal, InvalidOperation
 
 from bsf_data import (
     EID_BIAS,
     EID_TODAY,
     EID_TODAY_P10,
     EID_TOMORROW,
-    LOC,
     SID_ACT_AC,
     SID_ACT_DC,
     SID_M4,
@@ -229,7 +229,7 @@ def check_c2(b: Bundle, eta: float) -> CheckResult:
                 note = "  <- Peak > 1.6 trotz |Tagesfehler| < 10 %"
         c.details.append(
             f"{day}  max Scalar 08-09: {mx:4.2f}  Tagesmax: {gmx:4.2f}"
-            f" @{gmx_t.astimezone(LOC).strftime('%H:%M') if gmx_t else '--'}"
+            f" @{gmx_t.astimezone(b.timezone).strftime('%H:%M') if gmx_t else '--'}"
             f"  [{tag}]{note}"
         )
     if not good:
@@ -346,7 +346,7 @@ def check_c3(b: Bundle, eta: float) -> CheckResult:
                     mark = "  <- Sprung (Phantom-Horizont-Signatur)"
                 c.details.append(
                     f"{day}  glatter Morgen: max 5-min-Step Prognose {fs:5.0f} W"
-                    f" @{ft.astimezone(LOC).strftime('%H:%M') if ft else '--'}"
+                    f" @{ft.astimezone(b.timezone).strftime('%H:%M') if ft else '--'}"
                     f", Ist {as_:4.0f} W{mark}"
                 )
         # Onset informativ
@@ -360,8 +360,8 @@ def check_c3(b: Bundle, eta: float) -> CheckResult:
             if fo and ao:
                 lag = (fo - ao).total_seconds() / 60
                 c.details.append(
-                    f"{day}  Onset >=20 W: Ist {ao.astimezone(LOC).strftime('%H:%M')}"
-                    f"  Prognose {fo.astimezone(LOC).strftime('%H:%M')}  Lag {lag:+3.0f} min"
+                    f"{day}  Onset >=20 W: Ist {ao.astimezone(b.timezone).strftime('%H:%M')}"
+                    f"  Prognose {fo.astimezone(b.timezone).strftime('%H:%M')}  Lag {lag:+3.0f} min"
                 )
         if smooth_n:
             c.add(
@@ -472,8 +472,8 @@ def check_c4(b: Bundle, eta: float) -> CheckResult:
                 vals.append((t, float(cell["theta"])))
         if len(vals) >= 2:
             c.details.append(
-                f"theta-Trend {key}: {vals[0][1]:.3f} ({vals[0][0].astimezone(LOC):%d.%m.}) "
-                f"-> {vals[-1][1]:.3f} ({vals[-1][0].astimezone(LOC):%d.%m.})"
+                f"theta-Trend {key}: {vals[0][1]:.3f} ({vals[0][0].astimezone(b.timezone):%d.%m.}) "
+                f"-> {vals[-1][1]:.3f} ({vals[-1][0].astimezone(b.timezone):%d.%m.})"
             )
     c.interpretation = (
         "Nach reset_day_ahead_bias + korrigierter Physik darf der RLS die "
@@ -530,7 +530,7 @@ def check_c5(b: Bundle, eta: float) -> CheckResult:
         vals = [
             (t, to_float(s))
             for t, s in hist
-            if t.astimezone(LOC).date() == day and to_float(s) is not None
+            if t.astimezone(b.timezone).date() == day and to_float(s) is not None
         ]
         if not vals:
             continue
@@ -544,7 +544,7 @@ def check_c5(b: Bundle, eta: float) -> CheckResult:
             viol += 1
             mark = "  <- p10 > End-Ist"
         c.details.append(
-            f"{day}  max p10 {mv:5.2f} kWh @{mt.astimezone(LOC).strftime('%H:%M')}"
+            f"{day}  max p10 {mv:5.2f} kWh @{mt.astimezone(b.timezone).strftime('%H:%M')}"
             f"  End-Ist {act:5.2f} kWh{mark}"
         )
     if rated:
@@ -592,16 +592,31 @@ def check_c6(b: Bundle, eta: float) -> CheckResult:
     if not hist:
         c.details.append("Verlauf energy_production_today fehlt.")
         return c
-    scal = b.five.get(SID_SCALAR, [])
-    viol = weather = 0
+
+    def finite_decimal(value):
+        try:
+            number = Decimal(str(value))
+        except InvalidOperation:
+            return None
+        return number if number.is_finite() and to_float(value) is not None else None
+
+    def display(value):
+        # Do not round a violation back down to the published threshold.
+        rounded = f"{value:.2f}"
+        return rounded if Decimal(rounded) == value else str(value)
+
+    # Convert once per sample. Binary subtraction can place 2.2 − 0.7 above
+    # the strict swing limit and 1.4 − 1 below the inclusive spike limit.
+    swing_limit, spike_limit = Decimal("1.5"), Decimal("0.4")
+    scal = [(t, abs(value - 1)) for t, raw in b.five.get(SID_SCALAR, [])
+            if (value := finite_decimal(raw)) is not None]
+    hist = [(t, value) for t, raw in hist if (value := finite_decimal(raw)) is not None]
+    viol = weather = compared = 0
     for day in b.days:
         pts = []
         carry = None
-        for t, s in hist:
-            v = to_float(s)
-            if v is None:
-                continue
-            tl = t.astimezone(LOC)
+        for t, v in hist:
+            tl = t.astimezone(b.timezone)
             if tl.date() != day:
                 continue
             if tl.hour < 6:
@@ -612,32 +627,43 @@ def check_c6(b: Bundle, eta: float) -> CheckResult:
             pts.append((t, v))
         if carry:
             pts.insert(0, carry)
-        mx, mx_t1, mx_t2 = 0.0, None, None
+        mx, mx_t1 = Decimal(0), None
+        correction = None
         for i, (t1, v1) in enumerate(pts):
             for t2, v2 in pts[i + 1 :]:
                 if (t2 - t1).total_seconds() > 3600:
                     break
-                if abs(v2 - v1) > mx:
-                    mx, mx_t1, mx_t2 = abs(v2 - v1), t1, t2
+                if t2 <= t1:
+                    continue
+                swing = abs(v2 - v1)
+                if mx_t1 is None or swing > mx:
+                    mx, mx_t1 = swing, t1
+                # A larger weather-only jump later must not mask a correction.
+                if swing <= swing_limit:
+                    continue
+                w0, w1 = t1 - dt.timedelta(minutes=45), t2 + dt.timedelta(minutes=45)
+                spike = max((v for t, v in scal if w0 <= t <= w1), default=0)
+                if spike >= spike_limit and (correction is None or swing > correction[0]):
+                    correction = swing, t1, spike
         if mx_t1 is None:
             continue
+        compared += 1
         mark = ""
-        if mx > 1.5:
-            # Korrektur-getrieben, wenn der Scalar im +-45-min-Fenster spikte
-            w0, w1 = mx_t1 - dt.timedelta(minutes=45), mx_t2 + dt.timedelta(minutes=45)
-            spike = max(
-                (abs(v - 1.0) for t, v in scal if w0 <= t <= w1), default=0.0
-            )
-            if spike >= 0.4:
-                viol += 1
-                mark = f"  <- Jojo, Scalar-Spike |s-1|={spike:.2f} im Fenster"
-            else:
-                weather += 1
-                mark = "  <- grosser Swing ohne Scalar-Spike (Wetter-Refresh?)"
+        if correction:
+            viol += 1
+            swing, first, spike = correction
+            mark = (f"  Jojo {display(swing)} kWh ab {first.astimezone(b.timezone):%H:%M},"
+                    f" Scalar-Spike |s-1|={display(spike)} im Fenster")
+        elif mx > swing_limit:
+            weather += 1
+            mark = "  <- grosser Swing ohne Scalar-Spike (Wetter-Refresh?)"
         c.details.append(
-            f"{day}  max 60-min-Swing {mx:4.2f} kWh"
-            f" ab {mx_t1.astimezone(LOC).strftime('%H:%M')}{mark}"
+            f"{day}  max 60-min-Swing {display(mx)} kWh"
+            f" ab {mx_t1.astimezone(b.timezone).strftime('%H:%M')}{mark}"
         )
+    if not compared:
+        c.details.append("Kein auswertbares Zeitpaar innerhalb von 60 Minuten.")
+        return c
     c.add(
         "Tage mit Korrektur-Jojo > 1.5 kWh/h",
         str(viol),

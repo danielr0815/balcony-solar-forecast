@@ -6,7 +6,12 @@ from homeassistant.helpers.storage import Store
 
 from custom_components.balcony_solar_forecast import BalconySolarCoordinator
 from custom_components.balcony_solar_forecast.const import STORAGE_VERSION
-from tests.integration.helpers import DOMAIN, start_advanced, user_data
+from tests.integration.helpers import (
+    DOMAIN,
+    intercept_atomic_write,
+    start_advanced,
+    user_data,
+)
 
 
 async def test_removal_after_failed_migration_refresh_stays_deleted(real_hass, monkeypatch):
@@ -93,7 +98,7 @@ async def test_failed_migration_checkpoint_cannot_rearm_orphaned_writer(real_has
 
     with monkeypatch.context() as fault:
         fault.setattr(BalconySolarCoordinator, "async_config_entry_first_refresh", fail_refresh)
-        fault.setattr(Store, "_write_prepared_data", fail_write)
+        intercept_atomic_write(fault, fail_write)
         with pytest.raises(HomeAssistantError, match="checkpoint"):
             await async_setup_entry(hass, entry)
     (writer,) = writers

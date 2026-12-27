@@ -13,7 +13,6 @@ from datetime import UTC, datetime
 
 import pytest
 from balcony_solar_forecast.const import (
-    OPEN_METEO_HOURLY,
     OPEN_METEO_MINUTELY_15,
 )
 from balcony_solar_forecast.fetcher import (
@@ -89,10 +88,13 @@ def test_build_params_no_azimuth_conversion_and_fixed_model():
 
 def test_build_params_lists_every_requested_variable():
     p = build_params(1.0, 2.0, 3)
-    for var in OPEN_METEO_MINUTELY_15:
-        assert var in p["minutely_15"].split(",")
-    for var in OPEN_METEO_HOURLY:
-        assert var in p["hourly"].split(",")
+    # Keep the provider contract independent of the production field lists.
+    assert sorted(p["minutely_15"].split(",")) == sorted([
+        "shortwave_radiation", "direct_normal_irradiance", "diffuse_radiation", "temperature_2m",
+    ])
+    assert sorted(p["hourly"].split(",")) == sorted([
+        "cloud_cover_low", "cloud_cover_mid", "cloud_cover_high", "visibility", "snowfall", "snow_depth",
+    ])
 
 
 # ---------------------------------------------------------------------------
@@ -163,7 +165,8 @@ def test_validate_rejects_all_null_radiation_window(good_payload):
     """HTTP-200-with-nulls (model outage): an all-null near-term radiation
     window must be rejected (retryable), not accepted as a zero-PV day."""
     n = len(good_payload["minutely_15"]["time"])
-    good_payload["minutely_15"]["shortwave_radiation"] = [None] * n
+    for field in OPEN_METEO_MINUTELY_15:
+        good_payload["minutely_15"][field] = [None] * n
     validate_payload(good_payload)
     from balcony_solar_forecast.fetcher import require_forecast
     weather = parse_weather(good_payload)
@@ -328,3 +331,22 @@ def test_parse_utc_suffix_is_normalised():
     }
     ws = parse_weather(payload)
     assert ws.slots[0].start == datetime(2026, 7, 5, 0, 0, tzinfo=UTC)
+
+
+def test_structural_coverage_is_distinct_from_usable_weather(good_payload):
+    from balcony_solar_forecast.fetcher import radiation_coverage, require_forecast
+
+    block = good_payload["minutely_15"]
+    for field in ("shortwave_radiation", "direct_normal_irradiance", "diffuse_radiation"):
+        block[field] = [None, 0, 0, 0]
+    block["temperature_2m"] = [None, False, float("inf"), None]
+    assert radiation_coverage(good_payload) == 3
+    weather = parse_weather(good_payload)
+    assert all(s.temp_c is None and not s.usable for s in weather.slots)
+    with pytest.raises(FetchError):
+        require_forecast(weather, weather.slots[0].start)
+
+    block["temperature_2m"][-1] = 0
+    weather = parse_weather(good_payload)
+    assert weather.slots[-1].temp_c == 0
+    assert require_forecast(weather, weather.slots[0].start)[0] == 1

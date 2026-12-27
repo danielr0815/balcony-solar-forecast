@@ -60,3 +60,20 @@ async def test_label_change_preserves_registry_learning_and_archives(real_hass):
     assert selected.state=='South balcony' and selected.attributes['module_id']=='M1'
     profile=await hass.services.async_call(DOMAIN,'get_shade_profile',{'entry_id':entry.entry_id,'module':'M1'},blocking=True,return_response=True)
     assert profile['result']['module']=='M1' and profile['result']['display_name']=='South balcony'
+
+
+async def test_ui_long_stable_id_short_select_label(real_hass):
+    payload = user_data("Labels")
+    plane = payload["site"]["planes"][0]
+    plane["name"] = "x"*256
+    plane["display_name"] = "ä"*100
+    payload["site"]["groups"][0]["plane_names"] = [plane["name"]]
+    flow = await start_advanced(real_hass)
+    created = await real_hass.config_entries.flow.async_configure(flow["flow_id"], payload)
+    await real_hass.async_block_till_done()
+    entry = created["result"]
+    registry = er.async_get(real_hass)
+    entity = registry.async_get_entity_id("select", DOMAIN, f"{entry.entry_id}_shade_profile_module")
+    selected = real_hass.states.get(entity)
+    assert selected.state == plane["display_name"]
+    assert selected.attributes["module_id"] == plane["name"]

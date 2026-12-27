@@ -401,9 +401,11 @@ def compute_shade_profile(
         elevations.append(round(el, 2))
         taus.append(round(tau, 3))
         # Pooled evidence n behind this sample's tau (0 = static prior only).
+        prior = static_beam_tau(plane, az, el, doy)
         sample_ns.append(
             shademap_mod.pooled_bin_n(
-                shademap, channels=read_pool, sun_az=az, sun_el=el, doy=doy
+                shademap, channels=read_pool, sun_az=az, sun_el=el, doy=doy,
+                static_prior=prior, channel=channel,
             )
         )
         if pooled:
@@ -413,7 +415,7 @@ def compute_shade_profile(
             )
             taus_individual.append(round(tau_own, 3))
             own_samples.append(shademap_mod.pooled_bin_n(
-                shademap, channels=(channel,), sun_az=az, sun_el=el, doy=doy,
+                shademap, channels=(channel,), sun_az=az, sun_el=el, doy=doy, static_prior=prior,
             ))
 
     if not azimuths:

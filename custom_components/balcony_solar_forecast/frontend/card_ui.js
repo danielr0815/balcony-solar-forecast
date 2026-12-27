@@ -35,9 +35,10 @@ export const cardControlsCss = `
     box-shadow: inset 0 -3px currentColor;
   }
   :is(button,input,select,summary,svg):focus-visible {
-    outline: 2px solid currentColor;
+    outline: 2px solid var(--primary-text-color, CanvasText);
     outline-offset: -2px;
   }
+  :is(button,input,select) { min-height: 40px; }
   summary { min-height: 44px; align-content: center; cursor: pointer; }
 `;
 const SVGNS = "http://www.w3.org/2000/svg";
