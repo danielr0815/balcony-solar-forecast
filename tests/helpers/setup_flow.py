@@ -10,6 +10,7 @@ def make_setup_flow(monkeypatch, states=None):
     flow = BalconySolarForecastConfigFlow.__new__(BalconySolarForecastConfigFlow)
     flow.hass = SimpleNamespace(config=SimpleNamespace(latitude=52, longitude=13),
                                 states=SimpleNamespace(get=(states or {}).get))
+    flow.hass.config_entries = SimpleNamespace(async_entry_for_domain_unique_id=lambda domain, uid: None)
     writes = []
     async def unique_id(name):
         return None

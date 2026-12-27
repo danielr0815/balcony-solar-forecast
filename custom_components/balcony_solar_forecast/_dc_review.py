@@ -6,8 +6,8 @@ inverter calibration. A missing bucket never implies a power reading of zero.
 from __future__ import annotations
 
 import logging
-from datetime import date, timedelta
-from math import fsum
+from datetime import date, datetime, timedelta
+from math import fsum, isfinite
 
 from homeassistant.util import dt as dt_util
 
@@ -19,6 +19,7 @@ from .const import CHANNEL_PLAUSIBILITY_MAX_WP_FRAC
 from .core import IssuedSnapshot
 from .core.measurement_quality import dc_power, production_collapsed
 from .core.provenance import dc_bindings_digest, digest
+from .core.scoreboard import normalized_hourly_error
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -81,6 +82,26 @@ def _module_report(buckets, required, measured, evidence):
         "internal_gap": internal,
         **evidence,
     }
+
+
+def _capacity_basis(coord):
+    """The denominator belongs to exactly the DC planes contributing measurements."""
+    metered = dc_bindings(coord._site)
+    ratings = [p.wp for p in coord._site.planes if p.name in metered]
+    if not ratings or any(type(wp) not in (float, int) or not isfinite(wp) or wp <= 0 for wp in ratings):
+        return None
+    return _binding(coord), digest(coord._config_fingerprint()), fsum(ratings)
+
+
+def _issued_capacity(raw, basis):
+    if not basis:
+        return None
+    binding, fingerprint, wp = basis
+    provenance = raw.get("provenance")
+    if (raw.get("dc_source") == binding and isinstance(provenance, dict)
+            and provenance.get("config_sha256") == fingerprint):
+        return wp
+    return None
 
 
 async def _build(coord, day, raw, reading):
@@ -150,7 +171,11 @@ async def _build(coord, day, raw, reading):
         for m, rows in buckets.items()
     }
     observed_wh = fsum(row["observed_wh"] for row in modules.values())
-    if reading.hourly and production_collapsed(sum(baseline.values()), observed_wh):
+    # The daily coverage gate can still pass after Recorder has expired
+    # every productive interval. Partial hours contribute to observed_wh
+    # too, even if they never belonged to the matched hourly comparison.
+    if (reading.hourly and production_collapsed(sum(baseline.values()), observed_wh)
+            and not _lost_history(coord, iso, phase_input)):
         return {"status": "production_collapse"}, phase_input
     if any(row["internal_gap"] for row in modules.values()):
         quality = "internal_gap"
@@ -174,6 +199,10 @@ async def _build(coord, day, raw, reading):
         "mae_wh": round(fsum(map(abs, errors)) / len(common), 3) if common else None,
         "bias_wh": round(fsum(errors) / len(common), 3) if common else None,
     }
+    if errors and (wp := _issued_capacity(raw, _capacity_basis(coord))) is not None:
+        squared = fsum(error * error for error in errors)
+        if (pct := normalized_hourly_error(squared, len(errors), wp)) is not None:
+            report.update(squared_error_wh2=squared, nrmse_pct=pct, nrmse_n=len(errors), nrmse_wp=wp)
     if quality == "sleep_consistent":
         # Separate estimate, never a synthesized time series or strict score.
         report["estimated_day_wh"] = round(observed_wh, 3)
@@ -190,6 +219,86 @@ def _collapse_verdict(status, reading):
     return None
 
 
+async def read_revision(coord, day):
+    """Retry eligible comparisons without touching Recorder training labels."""
+    try:
+        raw = coord._store.get_issued(day.isoformat())
+        if _problem(coord, day, raw) or raw.get("weather_day_complete") is not True:
+            return None
+        reading = await _actuals.read_dc_day(coord.hass, coord._site, day)
+        if reading and any(reading.stats.values()):
+            return reading
+    except Exception:
+        _LOGGER.warning("DC revision unavailable for %s", day, exc_info=True)
+    return None
+
+
+def _interval_masks(report, buckets):
+    """Only gapped ports need a bitmap. Bit zero denotes their first valid sample."""
+    masks = {}
+    for module, row in report["modules"].items():
+        if not row["internal_gap"] or not row.get("first_interval"):
+            continue
+        first = datetime.fromisoformat(row["first_interval"])
+        mask = 0
+        for hour, samples in buckets[module].items():
+            for minute, sample in samples.items():
+                if sample is not None:
+                    offset = (hour + timedelta(minutes=minute) - first) // timedelta(minutes=5)
+                    mask |= 1 << offset
+        masks[module] = format(mask, "x")
+    return masks
+
+
+def _lost_history(coord, iso, buckets):
+    """Check all previously observed intervals, including both partial edges."""
+    previous = recent(coord).get(iso)
+    if not previous:
+        return False
+    saved = coord._store.dc_reviews().get(iso) or {}
+    masks = saved.get("interval_masks")
+    if (not isinstance(masks, dict)
+            or not all(isinstance(k, str) and isinstance(v, str) for k, v in masks.items())
+            or saved.get("mask_checksum") != digest([saved.get("checksum"), masks])):
+        masks = {}
+    step = timedelta(minutes=5)
+    missing = False
+    for module, row in previous["modules"].items():
+        if not row.get("samples") or not row.get("first_interval") or not row.get("last_interval"):
+            continue
+        first = datetime.fromisoformat(row["first_interval"])
+        last = datetime.fromisoformat(row["last_interval"])
+        width = (last - first) // step + 1
+        mask = masks.get(module, "")
+        known = None
+        if mask and len(mask) == (width + 3) // 4 and all(ch in "0123456789abcdef" for ch in mask):
+            bits = int(mask, 16)
+            if bits & 1 and bits.bit_length() == width and bits.bit_count() == row["samples"]:
+                known = bits
+        seen = 0
+        for hour, samples in (buckets or {}).get(module, {}).items():
+            for minute, sample in samples.items():
+                stamp = hour + timedelta(minutes=minute)
+                if not first <= stamp <= last:
+                    continue
+                offset = (stamp - first) // step
+                if known is not None and not (known & (1 << offset)):
+                    continue
+                # A duplicate or invalid sample contradicts the old evidence.
+                # A numeric zero, by contrast, counts as fully observed.
+                if sample is None:
+                    if (not row["internal_gap"] or known is not None or stamp in (first, last)
+                            or hour.isoformat() in previous["hours"]):
+                        return False
+                    continue
+                seen += 1
+        # A legacy gapped report cannot identify all prior positions. A
+        # full reread of its recorded span resolves even that uncertainty.
+        required = width if row["internal_gap"] and known is None else row["samples"]
+        missing |= seen < required
+    return missing
+
+
 async def nightly(coord, day, reading):
     """Reuse the ordinary Recorder read, keeping forecasts and labels untouched."""
     iso = day.isoformat()
@@ -204,12 +313,18 @@ async def nightly(coord, day, reading):
                 or binding != _binding(coord) or _problem(coord, day, raw)):
             return None, None
         status = report["status"]
+        if (status in ("available", "dead_channel")
+                and _lost_history(coord, iso, buckets)):
+            # The phase comparison has its own interval-level retention rule.
+            return buckets, None
         if status == "available":
             # Successful revisions replace obsolete estimates, even if a
             # newly proven internal gap reduces the number of usable hours.
-            coord._store.record_dc_review(iso, {
-                "binding": binding, "zone": zone[0], "report": report, "checksum": digest(report),
-            })
+            saved = {"binding": binding, "zone": zone[0], "report": report, "checksum": digest(report)}
+            if masks := _interval_masks(report, buckets):
+                saved["interval_masks"] = masks
+                saved["mask_checksum"] = digest([saved["checksum"], masks])
+            coord._store.record_dc_review(iso, saved)
         else:
             if status == "late":
                 coord._store.record_dc_review_late(iso, raw["issued_at"])
@@ -290,6 +405,23 @@ def recent(coord):
     return result
 
 
+def _normalized_summary(coord, rows):
+    """Combine unrounded squared errors, never averages of daily percentages."""
+    candidates = [row for row in rows.values() if "squared_error_wh2" in row]
+    if not candidates or not (basis := _capacity_basis(coord)):
+        return {}
+    wp = basis[2]
+    compatible = [
+        row for row in candidates
+        if row.get("nrmse_wp") == wp and row.get("nrmse_n") == row["n"]
+        and _issued_capacity(coord._store.get_issued(row["date"]), basis) == wp
+    ]
+    n = sum(row["n"] for row in compatible)
+    squared = fsum(row["squared_error_wh2"] for row in compatible)
+    pct = normalized_hourly_error(squared, n, wp)
+    return {} if pct is None else {"nrmse_pct": pct, "nrmse_n": n, "nrmse_wp": wp}
+
+
 def summary(coord):
     rows = recent(coord)
     if not rows:
@@ -298,6 +430,7 @@ def summary(coord):
     return {
         "basis": "DC", "first": min(rows), "latest": max(rows),
         "latest_quality": rows[max(rows)]["quality"], "n": n,
+        **_normalized_summary(coord, rows),
         "expected": sum(row["expected"] for row in rows.values()),
         "mae_wh": round(fsum(row["abs_error_wh"] for row in rows.values()) / n, 3) if n else None,
     }

@@ -164,14 +164,8 @@ jobs:
       - name: Install dev dependencies
         run: uv sync --locked --group dev
 
-      # Disable the pytest-homeassistant-custom-component plugin (`-p
-      # no:homeassistant`). This portable unit suite runs HA-layer tests
-      # against fakes/monkeypatch and needs only `import homeassistant`, not a
-      # real HA instance. PHACC's autouse fixtures (enable_event_loop_debug /
-      # verify_cleanup) call asyncio.get_event_loop() at setup, which raises on
-      # Python 3.12+ for the sync tests -- so the plugin only breaks a suite that
-      # never uses its fixtures. Real HA lifecycle tests run separately;
-      # (pytest-asyncio, installed via PHACC, still drives the async tests).
+      # Keep the optional HA plugin disabled in both suites. pytest-asyncio
+      # drives async tests directly. Real HA lifecycle tests run separately.
       # Coverage source comes from [tool.coverage.run] in pyproject.toml.
       # Coverage is GATED at 95 % of the integration's statements
       # (`--cov-fail-under=95`, review 0.23.x): the suite stood at ~92 % with
@@ -220,19 +214,11 @@ jobs:
         with:
           enable-cache: true
 
-      - name: Install dev dependencies
-        run: uv sync --locked --group dev
-
-      # Downgrade HA to the floor IN PLACE (no lock re-resolve):
-      # pytest-homeassistant-custom-component pins homeassistant exactly (it
-      # is the HA-coupling driver, see pyproject.toml), so a lock-respecting
-      # resolver would refuse the downgrade. `uv pip install` overrides the
-      # installed package regardless of PHACC's pin; the pin conflict is inert
-      # here because the PHACC plugin is disabled (`-p no:homeassistant`) and
-      # only its pytest-asyncio is used. `uv run --no-sync` then runs pytest
-      # WITHOUT re-syncing the venv back to the lockfile's HA.
-      - name: Downgrade homeassistant to the supported floor
+      # Start without the locked HA or its transitive packages, so the floor
+      # cannot accidentally use a serializer supplied only by newer HA.
+      - name: Install the supported Home Assistant floor
         run: |
+          uv sync --locked --only-group core-test
           floor="$(uv run --no-sync python -c 'import json; print(json.load(open("hacs.json"))["homeassistant"])')"
           uv pip install "homeassistant==$floor"
           uv run --no-sync python -c 'from importlib.metadata import version; print("Testing Home Assistant", version("homeassistant"))'

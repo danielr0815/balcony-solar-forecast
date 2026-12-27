@@ -43,3 +43,24 @@ def test_positive_point_gain_needs_a_positive_interval_lower_bound():
     assert result['relative_mae_gain'] > .05
     assert result['gain_ci95_wh'][0] < 0
     assert result['status'] == 'inconclusive'
+
+
+@pytest.mark.parametrize(("day_count", "candidate", "status"), [
+    (29, 95, "insufficient_days"),
+    (30, 95, "promising_requires_regime_review"),
+    (30, 95.01, "inconclusive"),
+])
+def test_exact_gain_and_day_threshold(day_count, candidate, status):
+    # Constant errors make the expected gain independent of resampling.
+    result = decide({str(day): [(100, candidate)] for day in range(day_count)})
+    assert result["status"] == status
+    assert result["relative_mae_gain"] == pytest.approx((100 - candidate) / 100)
+    assert result["activation"] == "never_automatic"
+
+
+def test_lost_reference_cannot_be_offset_by_extra_targets():
+    days = {str(day): [(100, 50)] for day in range(30)}
+    result = paired_day_decision(days, baseline_available=30, candidate_available=31,
+                                 lost_baseline_targets=1)
+    assert result["gain_ci95_wh"] == [50, 50]
+    assert result["status"] == "availability_regression"

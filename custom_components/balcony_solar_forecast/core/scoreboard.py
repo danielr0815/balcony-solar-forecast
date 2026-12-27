@@ -58,6 +58,17 @@ from ..const import (
 from .types import AcDayScore, DayScore, ScoreboardState
 
 
+def normalized_hourly_error(squared_error_wh2: float, n: int, capacity_wp: float) -> float | None:
+    """DC nRMSE (%) over paired one-hour energies, normalized by Wp × 1 h."""
+    if (type(n) is not int or n <= 0 or type(capacity_wp) not in (int, float)
+            or not math.isfinite(capacity_wp) or capacity_wp <= 0
+            or type(squared_error_wh2) not in (int, float)
+            or not math.isfinite(squared_error_wh2) or squared_error_wh2 < 0):
+        return None
+    pct = math.sqrt(squared_error_wh2 / n) / capacity_wp * 100
+    return round(pct, 3) if math.isfinite(pct) else None
+
+
 def _finite_nonneg(value: float) -> float:
     """Coerce ``value`` to a finite, non-negative float (validate-and-clamp).
 

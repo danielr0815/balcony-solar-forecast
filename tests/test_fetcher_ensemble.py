@@ -18,7 +18,6 @@ from pathlib import Path
 import pytest
 from balcony_solar_forecast.const import (
     ENSEMBLE_MODEL,
-    ENSEMBLE_URL,
 )
 from balcony_solar_forecast.fetcher import (
     FetchError,
@@ -208,7 +207,7 @@ async def test_async_fetch_ensemble_targets_ensemble_url(monkeypatch, live_fixtu
     result = await fetcher.async_fetch_ensemble_raw(48.5, 12.2)
 
     assert result is live_fixture
-    assert captured["url"] == ENSEMBLE_URL
+    assert captured["url"] == "https://ensemble-api.open-meteo.com/v1/ensemble"
     assert captured["params"]["hourly"] == "shortwave_radiation"
 
 

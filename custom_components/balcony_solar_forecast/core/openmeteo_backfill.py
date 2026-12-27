@@ -66,7 +66,7 @@ def _as_utc_hour(value: str) -> datetime:
 
 
 def _num(value: object) -> float | None:
-    if value is None:
+    if value is None or isinstance(value, bool):
         return None
     try:
         f = float(value)

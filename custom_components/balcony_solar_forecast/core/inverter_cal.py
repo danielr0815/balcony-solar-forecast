@@ -80,7 +80,7 @@ def _clamp_band(eta: float) -> float:
 def eligible_ratio(
     p_ac: float, p_dc_total: float, *, clip_headroom_ok: bool
 ) -> float | None:
-    """Raw measured-AC / modeled-DC ratio for one slot, or None if ineligible.
+    """Raw measured-AC / summed measured-DC ratio for one slot, or None if ineligible.
 
     Returns ``p_ac / p_dc_total`` when the slot is a valid calibration sample:
     ``clip_headroom_ok`` (the slot is UNCLIPPED — a clipped hour's AC is capped

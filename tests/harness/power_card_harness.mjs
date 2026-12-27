@@ -105,11 +105,12 @@ const STATES = {
     },
   },
   "sensor.f": {
-    // Live TODAY forecast: two 15-min slots, daily total 5000 Wh.
+    // Live TODAY forecast: two productive 15-min slots in a complete day, daily total 5000 Wh.
     attributes: {
       wh_period: {
-        [`${isoAt(0)}T10:00:00+00:00`]: 2000,
-        [`${isoAt(0)}T10:15:00+00:00`]: 3000,
+        ...Object.fromEntries(Array.from({ length: 96 }, (_, i) =>
+          [new Date(Date.parse(isoAt(0) + "T00:00Z") + i * 900000).toISOString(),
+            i === 40 ? 2000 : i === 41 ? 3000 : 0])),
       },
     },
   },

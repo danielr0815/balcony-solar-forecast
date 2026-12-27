@@ -19,7 +19,7 @@ from ..const import (
 from . import bias, clearsky, horizon, plane_physics, solpos
 from . import shademap as shademap_mod
 from .bias import DayAheadSample as DayAheadSample
-from .time_axis import complete_utc_hours
+from .time_axis import UTC_HOUR_SLOT_OFFSETS, complete_utc_hours
 from .types import (
     ForecastResult,
     IssuedSnapshot,
@@ -49,6 +49,15 @@ def snow_blocks_geometry(depth_m: float | None) -> bool:
     return depth_m is not None and depth_m > SNOW_DEPTH_THRESHOLD_M
 
 
+def solar_hour_part(hour: datetime, longitude: float) -> str | None:
+    """An hourly label cannot be split across two solar learning cells."""
+    parts = {
+        bias.day_part_for_solar(solpos.hours_from_solar_noon(hour + offset, longitude))
+        for offset in UTC_HOUR_SLOT_OFFSETS
+    }
+    return parts.pop() if len(parts) == 1 else None
+
+
 def hourly_learning_weather(
     site: SiteConfig, weather: WeatherSeries, result: ForecastResult | None, iso: str, tz: tzinfo,
 ) -> tuple[dict[str, str], tuple[str, ...], tuple[str, ...]]:
@@ -56,8 +65,11 @@ def hourly_learning_weather(
     hours = complete_utc_hours(slot.start for slot in weather.slots if slot.usable)
     production = dict(zip(result.slot_starts, result.total_watts, strict=True)) if result else {}
     weights: dict[str, dict[str, float]] = {}
-    first_cell: dict[str, tuple[str, str]] = {}
-    transitions: set[str] = set()
+    first_cloud: dict[str, str] = {}
+    transitions = {
+        hour.isoformat() for hour in hours
+        if hour.astimezone(tz).date().isoformat() == iso and solar_hour_part(hour, site.longitude) is None
+    }
     snow: set[str] = set()
     for slot in weather.slots:
         start = slot.start.astimezone(UTC)
@@ -67,10 +79,8 @@ def hourly_learning_weather(
         cloud = bias.classify_forecast_slot(
             slot, latitude=site.latitude, longitude=site.longitude, month=start.astimezone(tz).month,
         )
-        part = bias.day_part_for_solar(solpos.hours_from_solar_noon(start, site.longitude))
         key = hour.isoformat()
-        cell = (cloud, part)
-        if first_cell.setdefault(key, cell) != cell:
+        if first_cloud.setdefault(key, cloud) != cloud:
             transitions.add(key)
         if snow_blocks_geometry(slot.snow_depth_m):
             snow.add(key)

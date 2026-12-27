@@ -241,7 +241,7 @@ def _regular_times(values: list, step: timedelta) -> list[datetime]:
 
 def _to_float(value: object) -> float | None:
     """Coerce an Open-Meteo scalar to float; None/absent stays None."""
-    if value is None:
+    if value is None or isinstance(value, bool):
         return None
     try:
         result = float(value)

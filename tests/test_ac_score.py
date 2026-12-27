@@ -277,3 +277,17 @@ async def test_retained_dc_score_does_not_block_ac_or_mix_local_dates(monkeypatc
     assert coord._scoreboard_state.days[iso] == old
     coord.hass.config.time_zone = "Europe/Berlin"
     assert coord._scoreboard_summary()["ac_daily"]["scored_days"] == 0
+
+
+def test_ac_reference_distinguishes_no_pair_from_perfect_zero_across_leap_day():
+    source = "e" * 64
+    zero = AcDayScore(source, 0, 0)
+    days = {"2024-02-28": zero, "2024-03-01": zero}
+    summary = ac_daily_summary(days, source)
+    assert summary["mae_wh"] == 0
+    unknown = {"paired_days": 0, "model_mae_wh": None, "reference_mae_wh": None}
+    assert summary["prior_1d"] == summary["prior_3d"] == unknown
+    days["2024-02-29"] = zero
+    summary = ac_daily_summary(days, source)
+    assert summary["prior_1d"] == {"paired_days": 2, "model_mae_wh": 0, "reference_mae_wh": 0}
+    assert summary["prior_3d"] == unknown

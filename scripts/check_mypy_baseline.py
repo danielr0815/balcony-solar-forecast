@@ -21,8 +21,11 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 BASELINE = ROOT / "scripts" / "mypy_baseline.json"
 HA_BOUNDARIES = (
+    "_issued_response.py", "_dayahead.py", "_forecast_payload.py",
     "_forecast_access.py", "_operations.py", "_weather_cache.py",
-    "fetcher.py", "store.py", "coordinator.py", "_generation.py", "_curve_audit.py",
+    "fetcher.py", "store.py", "_store_state.py", "_store_bootstrap.py",
+    "_store_migration.py", "_store_provenance.py",
+    "coordinator.py", "_intraday.py", "_generation.py", "_curve_audit.py",
 )
 ERROR = re.compile(r"^(.+\.py):(\d+): error: (.+)  \[([^]]+)\]$")
 

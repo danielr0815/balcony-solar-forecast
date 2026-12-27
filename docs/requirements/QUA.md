@@ -1,0 +1,264 @@
+# QUA · Qualität
+
+[Register](README.md) · [Anwendungsfälle](USE-CASES.md) · [Gesamtfassung](../SPEC.md)
+
+<a id="req-qua-0001"></a>
+### REQ-QUA-0001 · Geltender Vertrag
+
+Die SPEC muss das geltende Verhalten mit dauerhaft zitierbaren Abschnitten beschreiben.
+
+**Abnahme** Ändert ein PR einen dokumentierten Grenzwert, stimmt die Aussage im weiterhin unter seiner bisherigen Nummer erreichbaren Abschnitt mit dem neuen Implementierungswert überein.
+
+**Bezug** §1 · UC-0018
+
+<a id="req-qua-0002"></a>
+### REQ-QUA-0002 · Aktuelles Verhalten
+
+Die Ist-Spezifikation muss ausschließlich Aussagen zum geltenden Vertragsstand enthalten.
+
+**Abnahme** Aus dem Vertrag entfallenes Verhalten steht nur noch in der Historie und die historische Übergangstabelle erhält seinen alten Verweis.
+
+**Bezug** §1.1 · UC-0018
+
+<a id="req-qua-0003"></a>
+### REQ-QUA-0003 · Vollständiger Wegweiser
+
+Der Wegweiser muss jeden nummerierten Hauptabschnitt als maßgeblichen Abschnitt aufführen.
+
+**Abnahme** Ein neuer Hauptabschnitt ohne Zeile im Wegweiser lässt dessen Vollständigkeitsprüfung fehlschlagen.
+
+**Bezug** §1.2 · UC-0018
+
+<a id="req-qua-0004"></a>
+### REQ-QUA-0004 · Änderung im selben PR
+
+Jede Änderung des geltenden Verhaltens muss den thematisch zuständigen SPEC-Abschnitt im selben PR aktualisieren.
+
+**Abnahme** Der Diff einer Grenzwertänderung enthält zugleich die Änderung des Grenzwerts im fachlich zuständigen SPEC-Abschnitt.
+
+**Bezug** §1.3 · UC-0018
+
+<a id="req-qua-0005"></a>
+### REQ-QUA-0005 · Stabile Abschnittsnummern
+
+Die SPEC muss bestehende Abschnittsnummern dauerhaft mit ihrem Thema belegt halten.
+
+**Abnahme** Nach Ergänzung eines Unterabschnitts behalten alle bisherigen Abschnitte ihre Nummer und neue Nummern werden am Ende des zuständigen Themas vergeben.
+
+**Bezug** §1.3 · UC-0018
+
+<a id="req-qua-0006"></a>
+### REQ-QUA-0006 · Auflösbare SPEC-Zitate
+
+Die maschinelle SPEC-Prüfung muss jedes erkannte Abschnittszitat gegen eine bestehende Überschrift prüfen.
+
+**Abnahme** Ein erkanntes Zitat einer fehlenden Abschnittsnummer erzeugt einen Prüffehler.
+
+**Bezug** §1.4 · UC-0018
+
+<a id="req-qua-0007"></a>
+### REQ-QUA-0007 · Dokumentierte Aktionen
+
+Jede Aktion aus services.yaml muss in der SPEC benannt sein.
+
+**Abnahme** Eine neu deklarierte dort fehlende Aktion lässt die Inventarprüfung fehlschlagen.
+
+**Bezug** §1.4 · UC-0018
+
+<a id="req-qua-0008"></a>
+### REQ-QUA-0008 · Dokumentierte Felder
+
+Jedes öffentliche Site-Feld muss in der SPEC benannt sein.
+
+**Abnahme** Fehlt ein öffentliches Site-Feld in der SPEC, scheitert die Feldprüfung.
+
+**Bezug** §1.4 · UC-0018
+
+<a id="req-qua-0009"></a>
+### REQ-QUA-0009 · Dokumentierte Reparaturmeldungen
+
+Jede ISSUE-ID muss in der SPEC benannt sein.
+
+**Abnahme** Fehlt eine ISSUE-ID in der SPEC, scheitert die Inventarprüfung.
+
+**Bezug** §1.4 · UC-0018
+
+<a id="req-qua-0010"></a>
+### REQ-QUA-0010 · Auflösbare Dokumentpfade
+
+Jeder geprüfte docs-Pfad muss auf eine von Git erfasste Datei zeigen.
+
+**Abnahme** Ein Verweis auf eine ungetrackte Datei lässt die Dokumentpfadprüfung fehlschlagen.
+
+**Bezug** §1.4 · UC-0018
+
+<a id="req-qua-0011"></a>
+### REQ-QUA-0011 · Aktionsinventar im Setup
+
+Der Setup-Docstring muss Zahl und Namen der registrierten Aktionen nennen.
+
+**Abnahme** Entfernt man einen Aktionsnamen aus dem Docstring, scheitert sein Abgleich mit services.yaml.
+
+**Bezug** §1.4 · UC-0018
+
+<a id="req-qua-0012"></a>
+### REQ-QUA-0012 · Prüfung am klaren Tag
+
+Die Inbetriebnahme muss nach Erstkonfiguration und jeder Geometrieänderung eine manuelle Prüfung von Spitzenreihenfolge, Abschattung, Kanalleistung und Nachtverhalten umfassen.
+
+**Abnahme** An einem klaren Tag folgen die Spitzen der jeweiligen Ostausrichtung, Südausrichtung und Westausrichtung, Hindernis-Cutoffs sind sichtbar, für zwei bis drei Sonnenstände beträgt die Kanalabweichung höchstens 20 % und nachts liegt die Ausgabe bei null.
+
+**Bezug** §20.3 · UC-0019
+
+<a id="req-qua-0013"></a>
+### REQ-QUA-0013 · Vorab festgelegte Modellbewertung
+
+Die Modellbewertung muss Ziel, Messbasis, Messzeitpunkte und Ausgabephasen vorab festlegen und spätere Testtage von der Modellauswahl trennen.
+
+**Abnahme** Das Auswertungsprotokoll nennt diese Zuordnungen vor Sichtung der späteren Testtage und zählt fehlende geplante Zielintervalle als Verfügbarkeitsverlust.
+
+**Bezug** §21 · UC-0018
+
+<a id="req-qua-0014"></a>
+### REQ-QUA-0014 · Gepinnte Referenzvektoren
+
+Die Golden-Tests müssen eingecheckte pvlib-Referenzvektoren einschließlich Tiefstand und Konventionsgrenzen als Merge-Gate prüfen.
+
+**Abnahme** Ein fehlendes Vektorartefakt führt zum Prüffehler und die Abweichungen für die vorhandenen Tieflagen bleiben innerhalb der Testtoleranzen.
+
+**Bezug** §21 · UC-0018
+
+<a id="req-qua-0015"></a>
+### REQ-QUA-0015 · Standortgebundene Sonnenstandsanker
+
+Die Sonnenstandsprüfung muss die verbindlichen Sonnenwendenanker für den Referenzstandort Landshut belegen.
+
+**Abnahme** Die Mittagselevation liegt am Referenzstandort zur Sommersonnenwende bei 64,9° und zur Wintersonnenwende bei 18,0°, jeweils innerhalb von 0,4°.
+
+**Bezug** §21 · UC-0018
+
+<a id="req-qua-0016"></a>
+### REQ-QUA-0016 · Importwächter für den Kern
+
+Der Kern einschließlich const.py muss ohne HA- und Drittabhängigkeiten auskommen, abgesehen vom lazy aiohttp-Import im Backfill.
+
+**Abnahme** Der AST-Wächter meldet einen eingefügten HA- oder unzulässigen Drittabhängigkeitsimport und akzeptiert die dokumentierte lazy-Ausnahme.
+
+**Bezug** §21 · UC-0018
+
+<a id="req-qua-0017"></a>
+### REQ-QUA-0017 · CI-Coverage-Gate
+
+Das portable CI-Testprofil muss eine Mindestabdeckung von 95 % erzwingen.
+
+**Abnahme** Der Tests-Job setzt --cov-fail-under=95 und ein Lauf unter 95 % endet mit Fehler.
+
+**Bezug** §21 · UC-0018
+
+<a id="req-qua-0018"></a>
+### REQ-QUA-0018 · Semantische Mutationsproben
+
+Die ausgewählten Mutationsproben müssen ohne Eingriff bestehen und nach der jeweiligen Mutation an der fachlichen Erwartung scheitern.
+
+**Abnahme** Jeder in mutation_smoke.py registrierte Fall besteht im Original und liefert nach der Änderung genau einen fachlichen Fehlbeleg im ausgewählten Test. Ein Absturz, ein übersprungener Test oder ein Importfehler genügt nicht.
+
+**Bezug** §21 · UC-0018
+
+<a id="req-qua-0019"></a>
+### REQ-QUA-0019 · Getrennter HA-Lebenszyklus
+
+Die echte HA-Suite muss unter Linux neben der portablen Suite mit eigener Fixture-Grenze ohne PHACC laufen.
+
+**Abnahme** Der Linux-Lauf belegt echte Recorder-Statistiken im Nachtjob, Rechteprüfungen und State-Erhalt nach erneuter Sicherung und Neustart.
+
+**Bezug** §21 · UC-0018
+
+<a id="req-qua-0020"></a>
+### REQ-QUA-0020 · Typdiagnose-Baseline
+
+Der Typwächter muss neue und weggefallene Baseline-Diagnosen melden.
+
+**Abnahme** Eine neue Diagnose und eine entfernte gespeicherte Diagnose führen einzeln zu einem nicht erfolgreichen Ergebnis.
+
+**Bezug** §21 · UC-0018
+
+<a id="req-qua-0021"></a>
+### REQ-QUA-0021 · SPEC- und Traceability-Verträge
+
+Die Integritätswächter müssen doppelt gerichtete SPEC-, ADR- und Prüfnachweis-Referenzen sowie Versions-, Aktions- und Issue-Inventare validieren.
+
+**Abnahme** Ein unauflösbares SPEC-Zitat, ein fehlender ADR-Rückverweis oder ein nicht dokumentierter Service löst in der jeweils zuständigen Prüfung einen Fehler aus.
+
+**Bezug** §21 · UC-0018
+
+<a id="req-qua-0022"></a>
+### REQ-QUA-0022 · Reproduzierbare Entwicklerinstallation
+
+Die Setup-Skripte müssen das gesperrte Entwicklungsprofil synchronisieren und den Ergebnisstatus an den Aufrufer weitergeben.
+
+**Abnahme** Der PowerShell-Pfad verwendet vorhandenes uv zuerst und ein Fehlschlag des synchronisierenden Prozesses erscheint als entsprechender Aufrufstatus.
+
+**Bezug** §21 · UC-0018
+
+<a id="req-qua-0023"></a>
+### REQ-QUA-0023 · Isolierte Browserinstanzen
+
+Der Playwright-Launcher muss Browserprofil und Ausgabeverzeichnis pro gültigem Instanznamen trennen.
+
+**Abnahme** Zwei erlaubte Instanznamen ergeben verschiedene Profile und Ausgaben, während ein Name mit Schrägstrich verworfen wird.
+
+**Bezug** §21 · UC-0018
+
+<a id="req-qua-0024"></a>
+### REQ-QUA-0024 · Prüfstatus der Anlagenauswertung
+
+Das Auswertungswerkzeug muss erfolgreiche, fehlgeschlagene und wegen fehlender Daten unvollständige Prüfungen mit getrennten Rückgabestatus liefern.
+
+**Abnahme** Eine Kontrollreihe mit Nachtband, verschobener Ortsmitternacht und zwei Sprüngen liefert die zum Fall passenden C5- und C6-Befunde mit höchstens einem C6-Treffer je Tag.
+
+**Bezug** §21 · UC-0018
+
+<a id="req-qua-0025"></a>
+### REQ-QUA-0025 · Stabile Vertragskennungen
+
+Jede öffentliche Testdefinition muss mindestens eine konkrete Einzelregel prüfen. Jede automatisierbare Regel braucht eine Testzuordnung.
+
+**Abnahme** Eine reine Abschnittszuordnung, eine automatisierbare Regel ohne Test oder ein Mutationspaar ohne gemeinsame Einzelregel oder mit falschem Testziel lässt die Prüfung scheitern.
+
+**Bezug** §21 · UC-0018
+
+<a id="req-qua-0033"></a>
+### REQ-QUA-0033 · Vollständiger Engine-Äquivalenzwächter
+
+Der Engine-Äquivalenztest muss neue Kurvenfelder ebenfalls in den Vergleich ganzer Prognoseergebnisse einschließen.
+
+**Abnahme** Eine isolierte Änderung eines neuen Kurvenfelds muss den Gesamtvergleich scheitern lassen.
+
+**Bezug** §21 · UC-0018
+
+<a id="req-qua-0034"></a>
+### REQ-QUA-0034 · Lokalisierte Reparaturgründe
+
+Die Reparaturmeldungen müssen in jeder unterstützten Sprache übersetzte Titel, Beschreibungen und deklarationsgetreue Platzhalter enthalten.
+
+**Abnahme** Jeder deklarierte Reparaturgrund hat in de und en Titel und Beschreibung mit genau den Platzhaltern, die der Code bereitstellt.
+
+**Bezug** §1.4 · UC-0018
+
+<a id="req-qua-0035"></a>
+### REQ-QUA-0035 · Store-Marker in Testdoubles
+
+Das Store-Testdouble für Nacht-Idempotenz muss die Marker-Zugriffe des ForecastStore abbilden.
+
+**Abnahme** Die im Wiederanlauf- und Rollback-Test verwendeten Marker-Methoden stehen im realen und im Test-Store zur Verfügung.
+
+**Bezug** §21 · UC-0018
+
+<a id="req-qua-0036"></a>
+### REQ-QUA-0036 · DOM für Kartentests
+
+Der isolierte Kartenprüfstand muss Tastaturereignisse und Fokus an den tatsächlich erzeugten Bedienelementen nachbilden.
+
+**Abnahme** Nach einem Fokuswechsel ist im selben Schattenbaum genau das zuletzt fokussierte Element aktiv. Der Tastaturhandler empfängt das auslösende Element und die gedrückte Taste.
+
+**Bezug** §21 · UC-0018

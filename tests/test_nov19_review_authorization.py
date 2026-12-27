@@ -108,6 +108,58 @@ async def test_history_checks_each_source_and_rechecks_permissions(monkeypatch, 
         })]
 
 
+async def test_history_rejects_more_than_eight_days_before_recorder_access(monkeypatch):
+    coord = SimpleNamespace(_site=SimpleNamespace(planes=(
+        PlaneConfig("Readable", 180.0, 0.0, 400.0, actual_entity="sensor.readable"),
+    )))
+    hass = SimpleNamespace(
+        data={DOMAIN: {"site": coord}},
+        services=SimpleNamespace(has_service=lambda *_: False, async_register=lambda *a, **kw: None),
+    )
+    row = SimpleNamespace(platform=DOMAIN, config_entry_id="site", unique_id="site_measured_dc_power_total", disabled_by=None)
+    monkeypatch.setattr(entity_registry, "async_get", lambda _hass: SimpleNamespace(async_get=lambda _entity: row))
+    reads, recorder_accesses, replies, errors = [], [], [], []
+
+    def read(_hass, start, end, statistic_ids, period, units, fields):
+        reads.append((start, end, statistic_ids))
+        return {}
+
+    async def executor(target):
+        return target()
+
+    def get_recorder(hass_arg):
+        recorder_accesses.append(hass_arg)
+        return SimpleNamespace(async_add_executor_job=executor)
+
+    monkeypatch.setattr(statistics, "get_metadata", power_metadata)
+    monkeypatch.setattr(statistics, "statistics_during_period", read)
+    monkeypatch.setattr(recorder, "get_instance", get_recorder)
+    connection = SimpleNamespace(
+        user=SimpleNamespace(permissions=SimpleNamespace(check_entity=lambda entity, _policy: entity in {
+            "sensor.total", "sensor.readable",
+        })),
+        send_result=lambda *args: replies.append(args), send_error=lambda *args: errors.append(args),
+    )
+    _services.async_register_services(hass)
+    handle, schema = hass.data["websocket_api"][f"{DOMAIN}/measurement_history"]
+    limit = NOW + timedelta(days=8)
+    request = {
+        "id": 1, "type": f"{DOMAIN}/measurement_history", "entity_id": "sensor.total", "entry_id": "site",
+        "start_time": NOW.isoformat(), "end_time": limit.isoformat(),
+    }
+
+    await handle.__wrapped__(hass, connection, schema(request))
+    assert [reply[0] for reply in replies] == [1]
+    assert not errors
+
+    too_long = dict(request, id=2, end_time=(limit + timedelta(seconds=1)).isoformat())
+    await handle.__wrapped__(hass, connection, schema(too_long))
+    assert errors == [(2, "invalid_format", "Invalid measurement history window")]
+    assert [reply[0] for reply in replies] == [1]
+    assert recorder_accesses == [hass]
+    assert reads == [(NOW, limit, {"sensor.readable"})]
+
+
 async def test_fallback_reports_only_active_corrections_from_its_generation(monkeypatch):
     coord = _coord()
     coord._weather.restore({

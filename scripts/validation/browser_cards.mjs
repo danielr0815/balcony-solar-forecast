@@ -141,6 +141,24 @@ async function checkLayout(page, width, dark, zoom) {
   }, { dark, zoom });
   await settle(page);
   const metrics = await page.evaluate(() => {
+    // Resolve CSS variables and color-mix in the rendered theme, including
+    // SVG opacity. Canvas normalizes CSS colors to sRGB for the WCAG ratio.
+    const ctx = document.createElement("canvas").getContext("2d");
+    const bg = getComputedStyle(document.body).backgroundColor;
+    function luminance(color, opacity = 1) {
+      ctx.globalAlpha = 1;
+      ctx.fillStyle = bg;
+      ctx.fillRect(0, 0, 1, 1);
+      ctx.globalAlpha = opacity;
+      ctx.fillStyle = color;
+      ctx.fillRect(0, 0, 1, 1);
+      const [r, g, b] = Array.from(ctx.getImageData(0, 0, 1, 1).data, n => n / 255)
+        .map(n => n <= .04045 ? n / 12.92 : ((n + .055) / 1.055) ** 2.4);
+      return .2126 * r + .7152 * g + .0722 * b;
+    }
+    const ratio = (a, b) => (Math.max(a, b) + .05) / (Math.min(a, b) + .05);
+    const badge = getComputedStyle(document.querySelector("balcony-shade-profile-card").shadowRoot.querySelector(".badge"));
+    const badgeContrast = ratio(luminance(badge.color), luminance(badge.backgroundColor));
     const charts = [...document.body.children].filter(el => el.shadowRoot).map(el => {
       const labels = [...el.shadowRoot.querySelectorAll("svg text")].filter(t => t.textContent && t.getBoundingClientRect().width);
       const sizes = labels.map(t => parseFloat(getComputedStyle(t).fontSize) * Math.hypot(t.getScreenCTM().a, t.getScreenCTM().b));
@@ -151,9 +169,15 @@ async function checkLayout(page, width, dark, zoom) {
         if (Math.min(a.right, b.right) - Math.max(a.left, b.left) > 1 &&
             Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 1) overlap.push([labels[i].textContent, labels[j].textContent]);
       }
-      return { tag: el.localName, count: labels.length, px: Math.min(...sizes), overlap };
+      const series = [...el.shadowRoot.querySelectorAll(".swatch, svg polyline, svg circle")];
+      const contrast = series.map(node => {
+        const s = getComputedStyle(node);
+        const color = node.matches(".swatch") ? s.backgroundColor : s.stroke === "none" ? s.fill : s.stroke;
+        return ratio(luminance(color, Number(s.opacity)), luminance(bg));
+      });
+      return { tag: el.localName, minContrast: Math.min(...contrast), count: labels.length, px: Math.min(...sizes), overlap };
     });
-    return { charts, overflow: document.documentElement.scrollWidth - innerWidth };
+    return { charts, badgeContrast, overflow: document.documentElement.scrollWidth - innerWidth };
   });
   const stamp = { width, dark, zoom, ...metrics };
   console.log(JSON.stringify(stamp));
@@ -161,7 +185,9 @@ async function checkLayout(page, width, dark, zoom) {
     await page.screenshot({ path: path.join(output, `cards-${width}-${dark ? "dark" : "light"}.png`), fullPage: true });
   }
   assert.ok(metrics.overflow <= 1, "page overflows viewport");
+  assert.ok(metrics.badgeContrast >= 4.5, "badge text contrast");
   for (const chart of metrics.charts) {
+    assert.ok(Number.isFinite(chart.minContrast) && chart.minContrast >= 3, "series contrast on " + chart.tag);
     assert.ok(chart.count > 1 && chart.px >= 11.99, "legible tick labels required on " + chart.tag);
     assert.deepEqual(chart.overlap, [], "overlapping ticks on " + chart.tag);
   }
@@ -171,6 +197,10 @@ async function interactions(page) {
   for (const tag of ["balcony-power-history-card", "balcony-shade-profile-card"]) {
     const card = page.locator(tag);
     const summary = card.locator("#chart-data summary").first();
+    const plot = card.locator("svg.plot");
+    await plot.focus();
+    await page.keyboard.press("ArrowRight");
+    assert.ok(await plot.evaluate(el => el.matches(":focus-visible") && parseFloat(getComputedStyle(el).outlineWidth) >= 2));
     await summary.focus();
     await page.keyboard.press("Enter");
     await card.locator("table").first().waitFor({ state: "visible" });

@@ -6,10 +6,14 @@ import pytest
 from homeassistant.auth.const import GROUP_ID_ADMIN
 from homeassistant.core import Context
 from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
-from homeassistant.helpers.storage import Store
 from homeassistant.util.file import WriteError
 
-from tests.integration.helpers import DOMAIN, start_advanced, user_data
+from tests.integration.helpers import (
+    DOMAIN,
+    intercept_atomic_write,
+    start_advanced,
+    user_data,
+)
 
 
 async def test_import_action_validates_previews_and_retries_atomic_checkpoint(real_hass, monkeypatch):
@@ -57,15 +61,13 @@ async def test_import_action_validates_previews_and_retries_atomic_checkpoint(re
     assert not coord._bias_state.cells and not store.get_snapshots()
     assert persisted_learners() == before
 
-    write_prepared = Store._write_prepared_data
-
-    def fail_import_checkpoint(storage, mode, json_data):
-        if storage.key == store._store.key:
+    def fail_import_checkpoint(path, json_data, persist):
+        if path == store._store.path:
             raise WriteError("injected learner checkpoint failure")
-        write_prepared(storage, mode, json_data)
+        persist()
 
     with monkeypatch.context() as fault:
-        fault.setattr(Store, "_write_prepared_data", fail_import_checkpoint)
+        intercept_atomic_write(fault, fail_import_checkpoint)
         with pytest.raises(HomeAssistantError, match="checkpoint"):
             await call_import(payload)
     assert not coord._bias_state.cells and not store.get_snapshots()

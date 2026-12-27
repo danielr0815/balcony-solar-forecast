@@ -90,15 +90,20 @@ async def async_run_bootstrap(
             "This installation does not support bootstrap import."
         )
 
-    start, end = _resolve_range(
-        call.data.get(ATTR_START_DATE), call.data.get(ATTR_END_DATE)
-    )
     dry_run = bool(call.data.get(ATTR_DRY_RUN, True))
 
     async with coordinator._operations.work(mutate=True, reject_busy=True):
+        start, end = _resolve_range(
+            call.data.get(ATTR_START_DATE), call.data.get(ATTR_END_DATE)
+        )
         summary = await _run_locked(hass, coordinator, importer, start, end, dry_run)
         summary["target"] = _bootstrap_target(coordinator, entry_id)
         return summary
+
+
+def _check_zone(hass, zone):
+    if (hass.config.time_zone, dt_util.DEFAULT_TIME_ZONE) != zone:
+        raise ServiceValidationError("Home Assistant time zone changed during bootstrap. Please retry.")
 
 
 async def _run_locked(
@@ -116,13 +121,15 @@ async def _run_locked(
             "No plane has an 'actual_entity' configured; there is no measured "
             "history to re-bootstrap from."
         )
-    tz = dt_util.get_time_zone(hass.config.time_zone) or UTC
+    zone = hass.config.time_zone, dt_util.DEFAULT_TIME_ZONE
+    tz = dt_util.get_time_zone(zone[0]) or UTC
 
     _LOGGER.info(
         "run_bootstrap: fetching Open-Meteo weather %s..%s (dry_run=%s)",
         start, end, dry_run,
     )
     weather, as_issued = await _fetch_weather(hass, site, start, end)
+    _check_zone(hass, zone)
     if not weather:
         raise ServiceValidationError(
             f"Open-Meteo returned no usable weather for {start}..{end}; the range "
@@ -134,6 +141,7 @@ async def _run_locked(
     )
     hourly_max_w: dict[str, dict[str, float]] = {}
     hourly_actuals = await _read_hourly_actuals(hass, site, start, end, max_w_out=hourly_max_w)
+    _check_zone(hass, zone)
     if not hourly_actuals:
         raise ServiceValidationError(
             f"No measured module energy in the recorder for {start}..{end}; check "
@@ -145,6 +153,7 @@ async def _run_locked(
     acc = await hass.async_add_executor_job(
         _build_accumulator, site, weather, hourly_actuals, svf_by_plane, tz, hourly_max_w
     )
+    _check_zone(hass, zone)
     if acc.days_used == 0:
         raise ServiceValidationError(
             "No usable days in the range (every day lacked measured actuals or "
@@ -248,24 +257,25 @@ async def _fetch_weather(
     by the caller.
     """
     session = aiohttp_client.async_get_clientsession(hass)
+    zone = hass.config.time_zone, dt_util.DEFAULT_TIME_ZONE
+    tz = dt_util.get_time_zone(zone[0]) or UTC
     records: list = []
     all_as_issued = True
-    try:
-        for win_start, win_end in _date_windows(
-            start, end, BOOTSTRAP_WEATHER_CHUNK_DAYS
-        ):
+    for win_start, win_end in _date_windows(start, end, BOOTSTRAP_WEATHER_CHUNK_DAYS):
+        try:
             chunk, chunk_issued = await fetch_weather_range(
                 session,
                 latitude=site.latitude,
                 longitude=site.longitude,
                 start=win_start,
                 end=win_end,
-                tz=dt_util.get_time_zone(hass.config.time_zone) or UTC,
+                tz=tz,
             )
-            records.extend(chunk)
-            all_as_issued = all_as_issued and chunk_issued
-    except Exception:  # noqa: BLE001 - never expose location or provider content
-        pass
+        except Exception:  # noqa: BLE001 - never expose location or provider content
+            break
+        _check_zone(hass, zone)
+        records.extend(chunk)
+        all_as_issued = all_as_issued and chunk_issued
     else:
         return records, all_as_issued
     raise ServiceValidationError("Open-Meteo weather fetch failed")
@@ -306,7 +316,7 @@ async def _read_hourly_actuals(
         )
     entity_by_module = dc_bindings(site)
     stat_ids = set(entity_by_module.values())
-    # UTC-day bounds (the core groups weather + filters actuals by UTC date).
+    # Use the same local midnights as the weather windows and accumulator.
     tz = dt_util.get_time_zone(hass.config.time_zone) or UTC
     start_dt = datetime(start.year, start.month, start.day, tzinfo=tz)
     nxt = end + timedelta(days=1)

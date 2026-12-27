@@ -61,6 +61,8 @@ async def test_dashboard_install_accepts_known_empty_sections(monkeypatch):
     _patch_registry(monkeypatch, _registry_for_all_keys())
     await dashboard_svc._handle_install_dashboard(hass, DashboardCall({"dashboard": "balcony-solar"}))
     assert dash.saved is not None
+    assert len(dash.saved["views"]) == 4
+    assert all(view["title"] for view in dash.saved["views"])
 
 
 def test_dashboard_service_registers_through_ha_admin_helper(monkeypatch):

@@ -18,7 +18,7 @@ Needs Home Assistant; skipped on the plain-core path.
 from __future__ import annotations
 
 import copy
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
 
 import pytest
 
@@ -31,6 +31,7 @@ import custom_components.balcony_solar_forecast as init_mod  # noqa: E402
 from custom_components.balcony_solar_forecast import (  # noqa: E402
     coordinator as coordinator_mod,
 )
+from custom_components.balcony_solar_forecast import sensor as sensor_mod  # noqa: E402
 from custom_components.balcony_solar_forecast.const import (  # noqa: E402
     CONF_FAST_LEARNER_ENABLED,
     CONF_RECOMPUTE_INTERVAL,
@@ -40,6 +41,13 @@ from custom_components.balcony_solar_forecast.const import (  # noqa: E402
 )
 from custom_components.balcony_solar_forecast.coordinator import (  # noqa: E402
     BalconySolarCoordinator,
+)
+from custom_components.balcony_solar_forecast.core.bias import (
+    IntradaySample,  # noqa: E402
+)
+from custom_components.balcony_solar_forecast.core.types import (  # noqa: E402
+    BiasCell,
+    BiasState,
 )
 from custom_components.balcony_solar_forecast.store import (  # noqa: E402
     ForecastStore,
@@ -234,6 +242,90 @@ async def test_setup_entry_runs_real_constructor_and_wiring(patched_setup, monke
     assert entry.background_tasks == [f"{DOMAIN}_startup_catchup"]
     assert len(entry.on_unload) >= 2
     assert entry.update_listeners == [init_mod._async_reload_entry]
+
+
+async def test_two_entries_share_measurement_source_with_independent_state(patched_setup, monkeypatch):
+    hass = _FakeHass()
+    site = {
+        "latitude": 51.1,
+        "longitude": 10.4,
+        "planes": [{
+            "name": "Panel", "azimuth_deg": 180, "tilt_deg": 30, "wp": 400,
+            "actual_entity": "sensor.shared_panel_power",
+        }],
+        "groups": [],
+    }
+    first = _FakeEntry(data={CONF_SITE: copy.deepcopy(site)}, options={})
+    second = _FakeEntry(data={CONF_SITE: copy.deepcopy(site)}, options={})
+    second.entry_id = "setup2"
+    second.title = "Garage"
+    backends = {first.entry_id: FakeStore(), second.entry_id: FakeStore()}
+    monkeypatch.setattr(
+        init_mod, "ForecastStore",
+        lambda hass_, entry_id: ForecastStore(hass_, entry_id, store=backends[entry_id]),
+    )
+
+    assert await init_mod.async_setup_entry(hass, first)
+    assert await init_mod.async_setup_entry(hass, second)
+    assert set(hass.data[DOMAIN]) == {"setup1", "setup2"}
+    balcony = hass.data[DOMAIN][first.entry_id]
+    garage = hass.data[DOMAIN][second.entry_id]
+    assert balcony._store is not garage._store
+
+    for entry, coordinator in ((first, balcony), (second, garage)):
+        assert coordinator.update_interval == timedelta(seconds=900)
+        assert coordinator._site.planes[0].actual_entity == "sensor.shared_panel_power"
+        assert coordinator._issue_id_for("test_issue") == f"test_issue_{entry.entry_id}"
+        added = []
+        await sensor_mod.async_setup_entry(hass, entry, added.extend)
+        measured = [entity for entity in added if isinstance(entity, sensor_mod.MeasuredDcTotalSensor)]
+        assert [entity.unique_id for entity in measured] == [f"{entry.entry_id}_measured_dc_power_total"]
+        assert measured[0]._source_ids == ["sensor.shared_panel_power"]
+
+    balcony._bias_state = BiasState(cells={"clear|midday": BiasCell(theta=1.2, n=30)})
+    balcony._persist_bias_state()
+    assert garage._bias_state.cells == {}
+    assert garage._store.get_bias_state().cells == {}
+
+    assert await init_mod.async_unload_entry(hass, first)
+    assert hass.data[DOMAIN] == {second.entry_id: garage}
+    assert backends[first.entry_id].immediate_saves == 1
+    assert backends[second.entry_id].immediate_saves == 0
+    assert await init_mod.async_unload_entry(hass, second)
+
+
+async def test_reload_preserves_bias_but_restarts_intraday_neutral(patched_setup, monkeypatch):
+    hass = _FakeHass()
+    entry = _entry()
+    first_store, backend = _real_store(hass)
+    monkeypatch.setattr(init_mod, "ForecastStore", lambda hass_, entry_id: first_store)
+    assert await init_mod.async_setup_entry(hass, entry)
+    original = hass.data[DOMAIN][entry.entry_id]
+    bias = BiasState(cells={"clear|midday": BiasCell(theta=1.2, covariance=0.25, n=33)})
+    original._bias_state = bias
+    original._persist_bias_state()
+    original._intraday_scalar = 1.4
+    original._intraday_samples.append(
+        IntradaySample(datetime(2026, 7, 30, 8, tzinfo=UTC), 0.7, 0.5, 50.0),
+    )
+
+    assert await init_mod.async_unload_entry(hass, entry)
+    assert original._intraday_scalar == 1.0
+    assert not original._intraday_samples
+    assert backend.saved is not None
+    assert "intraday_scalar" not in backend.saved
+    assert "intraday_samples" not in backend.saved
+
+    reloaded_store, _ = _real_store(hass, FakeStore(copy.deepcopy(backend.saved)))
+    monkeypatch.setattr(init_mod, "ForecastStore", lambda hass_, entry_id: reloaded_store)
+    assert await init_mod.async_setup_entry(hass, entry)
+    reloaded = hass.data[DOMAIN][entry.entry_id]
+
+    assert reloaded is not original
+    assert reloaded._bias_state.to_dict() == bias.to_dict()
+    assert reloaded._intraday_scalar == 1.0
+    assert not reloaded._intraday_samples
+    assert await init_mod.async_unload_entry(hass, entry)
 
 
 async def test_stop_event_flushes_store_and_update_listener_reloads(

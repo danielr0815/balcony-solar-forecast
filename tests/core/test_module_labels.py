@@ -29,3 +29,10 @@ def test_legacy_serialization_and_label_edit_do_not_change_forecasts_or_keys():
     start = datetime(2026,6,21,12,tzinfo=UTC)
     weather = WeatherSeries((WeatherSlot(start, 600, 650, 100, 20),))
     assert compute_forecast(before,weather,start) == compute_forecast(after,weather,start)
+
+
+def test_module_id_change_previews_removal_and_addition():
+    plane = PlaneConfig('M1', 180, 30, 400, display_name='South balcony')
+    before = SiteConfig(48, 12, (plane,), ())
+    after = replace(before, planes=(replace(plane, name='M2'),))
+    assert site_changes(before, after)['modules'] == {'M1': ['removed'], 'M2': ['added']}

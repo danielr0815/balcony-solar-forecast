@@ -13,6 +13,37 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.37.0] - 2026-12-27
+
+### Fixed
+
+- Show how to select a site in either card when several installations match.
+- Reconcile revised DC measurements, late AC and DC forecasts, time-zone
+  changes and invalid weather or meter values across archives and scoring.
+- Align bootstrap and replay with live learning, including duplicate hours,
+  solar transitions, shading pools and local-day validation.
+- Respect meter selection, energy units, partial days and local midnight
+  in dashboards. Validate module labels and show scheduling changes.
+
+### Changed
+
+- Group requirements by domain and link stable IDs to use cases, architecture decisions, implementation symbols and test definitions.
+- Require individual requirements for public tests and matching regression
+  evidence for mutations. Exercise weather, calibration, bootstrap and forecast
+  comparison boundaries.
+- Check individual irradiance components against pvlib and extend mutation
+  checks for learning, storage, weather, electrical limits and missing evidence.
+- Separate store validation, migrations and bootstrap handling from writes.
+  Isolate learner configuration and intraday sampling, group sensors by purpose
+  and split nightly training inputs, measurement checks and quality checks.
+- Extract day-ahead estimates and DC/AC forecast data from the coordinator.
+- Separate drift decisions from nightly state updates and archived forecast
+  responses from service handling.
+- Report hourly DC nRMSE against metered capacity and explain missing
+  comparison data. Improve card contrast and keyboard interaction.
+- Document architecture decisions and map contracts to code and tests.
+  Update the development environment and test the minimum HA version separately.
+
 ## [0.36.0] - 2026-12-26
 
 ### Added

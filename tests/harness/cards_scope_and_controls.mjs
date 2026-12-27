@@ -406,11 +406,11 @@ async function comparison() {
     assert.equal(find(card, (el) => el.className === "table-scroll").scrollLeft, 100);
     const ownCells = elements(table, (el) => el.tagName === "td").map((el) => el.textContent);
     assert.deepEqual(ownCells.slice(0, 10), ["08:00", "90.0°", "20.0°", "70%", "1", "08:00", "90.0°", "20.0°", "80%", "3"]);
-    assert.equal(find(card, (el) => el.className === "badge").textContent, "100% shaded");
+    assert.equal(find(card, (el) => el.className === "badge").textContent, "100% of sun positions shaded");
     const svg = find(card, (el) => el.tagName === "svg");
     const ringColors = elements(svg, (el) => el.tagName === "circle" && el.getAttribute("fill") === "none")
       .map((el) => el.getAttribute("stroke"));
-    assert.deepEqual(ringColors, ["#c0392b", "#e67e22"]);
+    assert.deepEqual(ringColors, ["#c34b3f", "#b56712"]);
     svg.dispatch("keydown", { key: "ArrowRight" });
     assert.match(find(card, (el) => el.className.includes("readout")).textContent, /Shading 60 %.*Shade edge 16°.*n=2.*vs 2026-09-25: 30 %/);
     const overlay = find(card, (el) => el.listeners.pointerdown?.length);

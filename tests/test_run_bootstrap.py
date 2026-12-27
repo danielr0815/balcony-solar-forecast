@@ -11,6 +11,7 @@ provider, recorder or a multi-minute reconstruction.
 from __future__ import annotations
 
 import asyncio
+import math
 from datetime import UTC, datetime, timedelta
 
 import pytest
@@ -333,7 +334,7 @@ def test_reduce_stats_seconds_epoch():
     stats = {
         "sensor.p2": [
             {"start": h10.timestamp(), "mean": 120.0},
-            {"start": h10.timestamp(), "mean": 30.0},   # same hour -> summed
+            {"start": h10.timestamp(), "mean": 30.0},   # duplicate UTC hour -> invalid
             {"start": h11.timestamp(), "mean": 80.0},
             {"start": h11.timestamp(), "mean": None},   # skipped
         ],
@@ -341,7 +342,7 @@ def test_reduce_stats_seconds_epoch():
     }
     out = bs._reduce_stats(stats, {"M2": "sensor.p2", "M9": "sensor.absent"})
     assert "M9" not in out  # no rows -> omitted
-    assert out["M2"][h10.isoformat()] == pytest.approx(150.0)
+    assert math.isnan(out["M2"][h10.isoformat()])
     assert out["M2"][h11.isoformat()] == pytest.approx(80.0)
 
 

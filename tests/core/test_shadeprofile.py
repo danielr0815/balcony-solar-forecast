@@ -646,3 +646,18 @@ def test_effective_tau_at_resolves_tau_points_by_elevation():
     assert tau(20.0) == pytest.approx(1.0, abs=1e-9)  # above el 10 edge
     # Strictly monotone across the ramp -> genuinely elevation-resolved, not flat.
     assert tau(5.5) < tau(6.5) < tau(8.0)
+
+
+def test_transmission_at_threshold_is_clear_until_strictly_exceeded():
+    from math import nextafter
+
+    plane = PlaneConfig("M", 180, 45, 400, horizon=(HorizonRow(180, 30, 0.5),))
+
+    def top(threshold):
+        return shadeprofile.shade_horizon_at(
+            plane, ShademapState(), channel="M", sun_az=180, doy=172,
+            tau_threshold=threshold, el_scan_deg=1,
+        )
+
+    assert top(0.5) == 0
+    assert top(nextafter(0.5, 1)) == 30

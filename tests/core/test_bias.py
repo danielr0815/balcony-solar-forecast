@@ -1228,3 +1228,45 @@ def test_day_ahead_factor_solar_neutral_and_in_band():
     assert day_ahead_factor_solar(
         state, cloud_class=CLOUD_CLASS_MIXED, hours_from_noon=float("nan")
     ) == pytest.approx(0.8)
+
+
+@pytest.mark.parametrize(("visibility", "low", "month", "expected"), [
+    (999, 0, 7, "fog"),
+    (1000, 0, 7, "clear"),
+    (None, 85, 10, "clear"),
+    (None, 86, 9, "clear"),
+    (None, 86, 10, "fog"),
+    (None, 86, 2, "fog"),
+    (None, 86, 3, "clear"),
+])
+def test_fog_edges_override_sunny_irradiance_only_inside_the_contract(visibility, low, month, expected):
+    # A sunny weather grid point must not override local fog evidence.
+    assert classify_cloud(cloud_low=low, cloud_mid=0, cloud_high=0, month=month,
+                          visibility_m=visibility, ghi=750, elevation_deg=45) == expected
+
+
+@pytest.mark.parametrize(("elevation", "index", "expected"), [
+    (4.999, .65, "overcast"),
+    (5, .65, "clear"),
+    (5, .64999, "mixed"),
+    (5, .30001, "mixed"),
+    (5, .30, "overcast"),
+])
+def test_exact_clear_sky_cutoffs_and_elevation_switch(monkeypatch, elevation, index, expected):
+    from balcony_solar_forecast.core import bias
+
+    # Inject the ratio, avoiding rounding in the irradiance-to-index conversion.
+    monkeypatch.setattr(bias, "clear_sky_index", lambda ghi, angle: index)
+    assert classify_cloud(cloud_low=100, cloud_mid=0, cloud_high=0, visibility_m=None,
+                          month=6, ghi=50, elevation_deg=elevation) == expected
+
+
+def test_missing_cloud_layer_keeps_other_layers_and_real_fog():
+    def classify(low=0, mid=0, high=0, visibility=None):
+        return classify_cloud(cloud_low=low, cloud_mid=mid, cloud_high=high,
+                              visibility_m=visibility, month=6)
+
+    assert classify(low=float("inf")) == "clear"
+    assert classify(mid=float("nan"), high=50) == "mixed"
+    assert classify(low=float("nan"), mid=100) == "overcast"
+    assert classify(high=float("-inf"), visibility=0) == "fog"

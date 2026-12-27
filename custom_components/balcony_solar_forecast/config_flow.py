@@ -48,6 +48,7 @@ from homeassistant.config_entries import (
     OptionsFlow,
 )
 from homeassistant.core import callback
+from homeassistant.data_entry_flow import AbortFlow
 from homeassistant.helpers import selector
 
 from ._meter_bindings import meter_id
@@ -430,8 +431,15 @@ class BalconySolarForecastConfigFlow(ConfigFlow, domain=DOMAIN):
                 errors[CONF_NAME] = "name_required"
             else:
                 # One entry per name (SPEC §2: one instance per name).
-                await self.async_set_unique_id(name.casefold())
-                self._abort_if_unique_id_configured()
+                try:
+                    existing = await self.async_set_unique_id(name.casefold())
+                except AbortFlow as err:
+                    if err.reason != "already_in_progress":
+                        raise
+                    errors[CONF_NAME] = "name_in_progress"
+                else:
+                    if existing is not None:
+                        errors[CONF_NAME] = "already_configured"
 
             if not errors:
                 try:
@@ -473,8 +481,11 @@ class BalconySolarForecastConfigFlow(ConfigFlow, domain=DOMAIN):
         errors = {}
         defaults = _current_values(user_input, hass_config=self.hass.config)
         if user_input is not None:
-            if not str(user_input.get(CONF_NAME, "")).strip():
+            name = str(user_input.get(CONF_NAME, "")).strip()
+            if not name:
                 errors[CONF_NAME] = "name_required"
+            elif self.hass.config_entries.async_entry_for_domain_unique_id(DOMAIN, name.casefold()):
+                errors[CONF_NAME] = "already_configured"
             entity_id = defaults[CONF_AC_ACTUAL_ENTITY]
             try:
                 _validate_measurement_source(self.hass, entity_id, "site.ac_actual_entity")
@@ -540,7 +551,7 @@ class BalconySolarForecastConfigFlow(ConfigFlow, domain=DOMAIN):
                     validated = validate_site(proposed)
                     _validate_measurement_sources(self.hass, validated)
                 except SiteValidationError as err:
-                    errors["base"] = err.code
+                    errors["name" if err.code == "bad_display_name" else "base"] = err.code
                     validation_path = err.path
                 else:
                     add_panel = index is None and bool(user_input.get("add_panel"))
@@ -784,6 +795,15 @@ class BalconySolarForecastConfigFlow(ConfigFlow, domain=DOMAIN):
                 module_descriptions.append(module)
         modules = ", ".join(module_descriptions) or ("keine" if german else "none")
         field_names = set(changes["site_fields"]) | {key for keys in changes["modules"].values() for key in keys}
+        # Entry cadences affect scheduling only, outside the physical site diff.
+        previous = {**old_data, **old_options}
+        for key, default, label in (
+            (CONF_FETCH_INTERVAL, FETCH_INTERVAL_SECONDS, "Wetterabruf" if german else "Weather fetch"),
+            (CONF_RECOMPUTE_INTERVAL, RECOMPUTE_INTERVAL_SECONDS, "Neuberechnung" if german else "Recompute"),
+        ):
+            old = previous.get(key, default)
+            if old != proposed[key]:
+                field_names.add(f"{label} {old} s → {proposed[key]} s")
         fields = ", ".join(sorted(field_names)) or ("keine" if german else "none")
         return self.async_show_form(
             step_id="confirm_changes", data_schema=vol.Schema({}),

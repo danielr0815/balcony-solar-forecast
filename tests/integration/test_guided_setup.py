@@ -68,3 +68,44 @@ async def test_guided_review_can_open_advanced_editor_without_losing_panels(real
     values = {key.schema: key.default() for key in advanced['data_schema'].schema if callable(key.default)}
     assert values['site']['planes'][0]['name'] == 'Panel A'
     assert values['site']['planes'][0]['wp'] == 450
+
+
+async def test_ui_duplicate_name_is_correctable(real_hass):
+    from tests.integration.helpers import start_advanced, user_data
+
+    manager = real_hass.config_entries.flow
+    existing = await start_advanced(real_hass)
+    await manager.async_configure(existing["flow_id"], user_data("Demo"))
+    await real_hass.async_block_till_done()
+    menu = await manager.async_init(DOMAIN, context={"source": "user"})
+    flow_id = menu["flow_id"]
+    await manager.async_configure(flow_id, {"next_step_id": "guided"})
+    location = {"latitude": 52, "longitude": 13}
+    conflict = await manager.async_configure(flow_id, {**location, "name": " dEMO "})
+    assert conflict["errors"] == {"name": "already_configured"}
+    assert conflict["step_id"] == "guided"
+    corrected = await manager.async_configure(flow_id, {**location, "name": "Second"})
+    assert corrected["step_id"] == "guided_panel"
+
+
+async def test_ui_late_duplicate_keeps_draft(real_hass):
+    from tests.integration.helpers import start_advanced, user_data
+
+    manager = real_hass.config_entries.flow
+    menu = await manager.async_init(DOMAIN, context={"source": "user"})
+    flow_id = menu["flow_id"]
+    await manager.async_configure(flow_id, {"next_step_id": "guided"})
+    await manager.async_configure(flow_id, {"latitude": 52, "longitude": 13, "name": "Demo"})
+    await manager.async_configure(flow_id, {
+        "name": "East", "azimuth_deg": 90, "tilt_deg": 45, "wp": 430, "add_panel": False})
+    await manager.async_configure(flow_id, {"name": "WR", "ac_limit_w": 600, "inverter_efficiency": .95})
+    other = await start_advanced(real_hass)
+    await manager.async_configure(other["flow_id"], user_data("dEMO"))
+    await real_hass.async_block_till_done()
+    conflict = await manager.async_configure(flow_id, {"action": "create"})
+    assert conflict["type"] == FlowResultType.FORM
+    assert conflict["errors"] == {"name": "already_configured"}
+    values = {key.schema: key.default() for key in conflict["data_schema"].schema if callable(key.default)}
+    created = await manager.async_configure(flow_id, {**values, "name": "Second"})
+    await real_hass.async_block_till_done()
+    assert created["result"].data["site"]["groups"][0]["plane_names"] == ["East"]

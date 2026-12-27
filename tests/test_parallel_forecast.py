@@ -380,3 +380,26 @@ async def test_operating_window_uses_quarters_outside_the_azimuth_plan_and_align
     assert revised['matched_slots_utc'] == [first.isoformat(), second.isoformat()]
     assert revised['energy_wh']['pair']['observed'] == 45
     assert revised['mae_and_bias_wh']['pair']['production_mae_wh'] == 22.5
+
+
+async def test_disjoint_module_quarters_are_not_zero_error_pairs(coord, monkeypatch):
+    await publish(coord)
+    await coord._snapshot_issued(DAY)
+    monkeypatch.setattr(dt_util, 'utcnow', lambda: NOW + timedelta(days=1))
+    hour = NOW.replace(hour=3, minute=0)
+    # Both meters reported a real zero, but never in the same quarter.
+    buckets = {
+        module: {hour: {minute: (0.0, 0.0) for minute in minutes}}
+        for module, minutes in [('M4', (0, 5, 10)), ('M8', (15, 20, 25))]
+    }
+    _shadow_trial.assess(coord, DAY, five_minute=buckets)
+    report = _shadow_trial.summary(coord)['wall_phases']
+    window = report['days'][ISO]['operating_window']
+    assert window['matched_slots_utc'] == []
+    assert window['n'] == 0
+    for group in ('M4', 'M8', 'pair'):
+        assert window['energy_wh'][group] == dict(observed=None, production=None, candidate=None)
+        assert window['mae_and_bias_wh'][group] == dict(
+            production_mae_wh=None, candidate_mae_wh=None,
+            production_bias_wh=None, candidate_bias_wh=None,
+        )

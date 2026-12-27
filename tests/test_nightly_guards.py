@@ -26,6 +26,9 @@ pytest.importorskip("homeassistant")
 from custom_components.balcony_solar_forecast import (
     _nightly as nightly_mod,  # noqa: E402
 )
+from custom_components.balcony_solar_forecast.const import (
+    DAY_AHEAD_BIAS_RESEED_N,  # noqa: E402
+)
 from custom_components.balcony_solar_forecast.core import (  # noqa: E402
     bias as bias_mod,
 )
@@ -33,6 +36,7 @@ from custom_components.balcony_solar_forecast.core import (  # noqa: E402
     shademap as shademap_mod,
 )
 from custom_components.balcony_solar_forecast.core.types import (  # noqa: E402
+    BiasCell,
     BiasState,
     DriftState,
     ForecastResult,
@@ -807,8 +811,14 @@ def test_build_shade_profile_without_planes_returns_empty():
 def test_reconcile_fingerprint_without_store_accessors_is_a_noop():
     c = _make_coordinator()
     c._store = object()  # older schema in flight: no fingerprint accessors
-    c._reconcile_config_fingerprint()  # must not raise, must not reseed
-    assert c._bias_state.cells == {}
+    c._bias_state = BiasState(cells={
+        "clear|midday": BiasCell(theta=1.2, covariance=0.25, n=DAY_AHEAD_BIAS_RESEED_N + 5),
+    })
+    before = c._bias_state.to_dict()
+
+    c._reconcile_config_fingerprint()
+
+    assert c._bias_state.to_dict() == before
 
 
 def test_quantile_curves_convert_band_watts_to_slot_wh():

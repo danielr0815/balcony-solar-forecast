@@ -135,3 +135,39 @@ def test_type_baseline_normalizes_windows_paths(tmp_path):
     assert diagnostics(r'core\model.py:1: error: Unknown name  [name-defined]', tmp_path) == [
         'core/model.py::<module> [name-defined] Unknown name',
     ]
+
+
+def test_portable_ci_actually_invokes_the_coverage_gate():
+    """Check the executed portable job, ignoring workflow comments and the separate branch report."""
+    import shlex
+
+    yaml = pytest.importorskip("yaml")
+    workflow = Path(__file__).parents[1] / ".github" / "workflows" / "validate.yml"
+    job = yaml.safe_load(workflow.read_text(encoding="utf-8"))["jobs"]["tests"]
+    step, = [item for item in job["steps"] if item.get("name") == "Run test suite"]
+    assert not job.get("continue-on-error") and not step.get("continue-on-error")
+    args = shlex.split(step["run"], comments=True)
+    assert "pytest" in args and "tests" in args and "--cov" in args
+    assert [arg for arg in args if arg.startswith("--cov-fail-under")] == ["--cov-fail-under=95"]
+    assert "||" not in args
+
+
+def test_mutation_requires_the_target_assertion_not_an_exception_excerpt():
+    from xml.etree import ElementTree as ET
+
+    from scripts.mutation_smoke import semantic_failure
+
+    target = "tests/test_sample.py::TestLimits::test_pair[zero]"
+    case = ET.Element("testcase")
+    failure = ET.SubElement(case, "failure", message="TypeError: wrong type")
+    frame = "tests/test_sample.py:3: in test_pair\n"
+    failure.text = frame + "    with pytest.raises(AssertionError):\nE   TypeError: wrong type"
+    assert not semantic_failure([case], target)
+    failure.set("message", "AssertionError: internal invariant")
+    failure.text = frame + "core/model.py:10: in predict\nE   AssertionError: internal invariant"
+    assert not semantic_failure([case], target)
+    failure.set("message", "assert 1 == 2")
+    failure.text = frame + "E   assert 1 == 2"
+    assert semantic_failure([case], target)
+    assert not semantic_failure([case], target.replace("test_pair", "test_other"))
+    assert not semantic_failure([case, case], target)

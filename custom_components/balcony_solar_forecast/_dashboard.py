@@ -17,8 +17,7 @@ lovelace collection lives in ``_services.py``):
     bundled power-history and shade-profile cards.
 
 Both functions stay import-light: only :mod:`.const` (itself HA-free) is
-imported, never ``sensor.py`` (which pulls in Home Assistant). The handful of
-diagnostic keys that live in ``sensor.py`` are mirrored here as literals.
+imported, including the shared sensor keys.
 """
 
 from __future__ import annotations
@@ -30,6 +29,7 @@ from .const import (
     BINARY_SENSOR_DEGRADED,
     DATE_SHADE_PROFILE_DATE,
     SELECT_SHADE_PROFILE_MODULE,
+    SENSOR_DAY_PROJECTION,
     SENSOR_DRIFT_BIAS_CORRECTED,
     SENSOR_DRIFT_MAE_CORRECTED,
     SENSOR_ENERGY_TODAY,
@@ -39,22 +39,17 @@ from .const import (
     SENSOR_FORECAST_DAILY_KWH_MAE,
     SENSOR_FORECAST_HOURLY_MAE,
     SENSOR_INTRADAY_SCALAR,
+    SENSOR_LAST_FETCH_AGE,
+    SENSOR_LEARNER_STATUS_DAY_AHEAD,
+    SENSOR_LEARNER_STATUS_FAST,
+    SENSOR_LEARNER_STATUS_SLOW,
     SENSOR_MEASURED_AC_POWER,
     SENSOR_MEASURED_DC_TOTAL,
     SENSOR_POWER_NOW,
     SENSOR_POWER_NOW_DC,
     SENSOR_SHADE_PROFILE,
+    SENSOR_SOURCE_STATUS,
 )
-
-# Diagnostic sensor keys OWNED by sensor.py (unique_id suffix == translation_key).
-# Mirrored here as literals because the builder must not import sensor.py (which
-# imports Home Assistant); kept in sync by the dashboard tests.
-SENSOR_SOURCE_STATUS = "source_status"
-SENSOR_LAST_FETCH_AGE = "last_fetch_age_min"
-SENSOR_LEARNER_STATUS_FAST = "learner_status_fast"
-SENSOR_LEARNER_STATUS_SLOW = "learner_status_slow"
-SENSOR_LEARNER_STATUS_DAY_AHEAD = "learner_status_day_ahead"
-SENSOR_DAY_PROJECTION = "day_projection_ac"
 
 # The marker key stamped at the top of every config this service writes. Its
 # PRESENCE is the idempotent-refresh / safe-overwrite signal (the safety gate
@@ -110,7 +105,7 @@ DASHBOARD_ENTITY_KEYS: tuple[str, ...] = (
 
 
 def collect_entity_map(
-    registry_entries: Iterable[Any], entry_id: str
+    registry_entries: Iterable[Any], entry_id: str, *, ac_configured: bool = True, dc_configured: bool = True
 ) -> dict[str, str]:
     """Build ``{key: entity_id}`` for one config entry's registry entries.
 
@@ -132,6 +127,13 @@ def collect_entity_map(
         if not isinstance(entity_id, str) or not entity_id:
             continue
         out[uid[len(prefix):]] = entity_id
+    # HA restores old registry entries after a meter is removed. An offline
+    # configured meter must still be wired, so never filter by current state.
+    if not ac_configured:
+        out.pop(SENSOR_MEASURED_AC_POWER, None)
+        out.pop(SENSOR_DAY_PROJECTION, None)
+    if not dc_configured:
+        out.pop(SENSOR_MEASURED_DC_TOTAL, None)
     return out
 
 
@@ -224,6 +226,10 @@ def build_dashboard_config(
         for card in cards:
             if entry_id is not None and card["type"] in (_SHADE_PROFILE_CARD, _POWER_HISTORY_CARD, _SUMMARY_CARD):
                 card["entry_id"] = entry_id
+                # Keep the configured roles when discarding transient entity IDs.
+                # Otherwise registry discovery revives meters removed from the site.
+                if card.get("display") == "health":
+                    card["measurement_roles"] = [field for field in ("ac_sensor", "dc_sensor") if field in card]
                 # Resolve stable unique IDs instead of saving renameable entity IDs.
                 for field in ("sensor", "module_select", "date_entity", "total_sensor", "forecast_sensor",
                               *_SUMMARY_INPUTS):

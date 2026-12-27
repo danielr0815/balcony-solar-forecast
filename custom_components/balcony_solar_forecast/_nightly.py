@@ -7,41 +7,73 @@ the day-ahead RLS bias + the shademap under the SPEC §9.8 label gates, sample t
 quantile ring, and drive the rolling-MAE drift monitor with its auto-disable +
 repair-issue + rollback ring.
 
-Every function takes the coordinator as ``coord`` and touches exactly the same
-attributes the methods did (``coord._store`` / ``coord._site`` /
-``coord._drift_state`` / ``coord._bias_state`` / ``coord._shademap_state`` / …);
-the persistence, repair-issue, ``_cached_weather``, ``_slow_frozen`` and
-``_read_actuals_safe`` helpers stay on the coordinator and are reached back
-through ``coord``. The coordinator exposes each of these as a 1-2 line delegate
-(the tests build it via ``__new__`` and call the delegates directly), and
-re-imports ``_NIGHTLY_HOUR`` / ``_NIGHTLY_MINUTE`` for ``async_start_nightly_job``.
+The coordinator delegates also expose the measurement, quality and training
+helpers imported below. Keep learner mutations and their ordering here.
 """
 
 from __future__ import annotations
 
 import logging
-from collections.abc import Iterator
 from contextlib import suppress
 from datetime import UTC, date, datetime, timedelta, tzinfo
 
 from homeassistant.util import dt as dt_util
 
 from . import _channel_health
-from ._actuals import _daylight_hour_keys_in_local_day, _next_utc_hour_boundary
+from ._actuals import _next_utc_hour_boundary
 from ._generation import generation_for, has_current_time_zone, time_zone_state
 from ._glue_util import (
     _complete_local_days,
     _filter_hourly_to_local_day,
     _hour_key,
-    _is_on_local_day,
     _replace_drift,
+    daily_dc_wh,
+    issue_time_zone_matches,
 )
 from ._meter_bindings import (
     conflicting_meters,
-    dc_bindings,
-    meter_id,
     usable_ac_binding,
 )
+from ._nightly_inputs import (
+    _hourly_learning_weather,
+    day_ahead_training_samples,
+    quantile_samples,
+    shademap_inputs,
+)
+from ._nightly_inputs import cloud_class_by_hour as cloud_class_by_hour
+from ._nightly_inputs import day_ahead_samples as day_ahead_samples
+from ._nightly_inputs import day_part_for_hourkey as day_part_for_hourkey
+from ._nightly_inputs import per_plane_modeled as per_plane_modeled
+from ._nightly_inputs import train_channel as train_channel
+from ._nightly_measurements import (
+    _actuals_need_refresh,
+    _bindings_match,
+    _local_day_bounds,
+    _local_day_hour_keys,
+    actual_meter_bindings,
+    actuals_match_metering,
+    archived_day_matches_time_zone,
+    needs_power_verification,
+)
+from ._nightly_measurements import daylight_weather_gaps as daylight_weather_gaps
+from ._nightly_measurements import (
+    expected_production_hours as expected_production_hours,
+)
+from ._nightly_measurements import has_daylight_weather_gap as has_daylight_weather_gap
+from ._nightly_measurements import (
+    has_fractional_utc_day_boundary as has_fractional_utc_day_boundary,
+)
+from ._nightly_measurements import metered_local_day_wh as metered_local_day_wh
+from ._nightly_measurements import metered_modeled_hourly as metered_modeled_hourly
+from ._nightly_measurements import site_measured_hourly as site_measured_hourly
+from ._nightly_measurements import store_hourly_actuals as store_hourly_actuals
+from ._nightly_quality import (
+    _evaluate_drift_day,
+    _issued_matches_learning_basis,
+)
+from ._nightly_quality import day_is_measured_clear as day_is_measured_clear
+from ._nightly_quality import is_collapse_day as is_collapse_day
+from ._nightly_quality import learning_basis_digest as learning_basis_digest
 from .const import (
     CORRECTION_SOURCE_ALL,
     CORRECTION_SOURCE_BOTH,
@@ -50,10 +82,7 @@ from .const import (
     DATA_KEY_CORRECTED_HOURLY_WH,
     DATA_KEY_RAW_HOURLY_WH,
     DAY_AHEAD_BIAS_RESEED_N,
-    DRIFT_LOSS_MARGIN,
-    DRIFT_LOSS_MIN_ABS_WH,
     DRIFT_LOSS_STREAK_DAYS,
-    DRIFT_WINDOW_DAYS,
     INVERTER_CAL_CLIP_HEADROOM_FRAC,
     INVERTER_CAL_MAX,
     INVERTER_CAL_MIN,
@@ -64,31 +93,25 @@ from .const import (
     LEARNER_LAYER_SLOW,
     NIGHTLY_CATCHUP_MAX_DAYS,
     SLOT_HOURS,
-    SLOT_MINUTES,
 )
 from .core import (
     InverterCalState,
     IssuedSnapshot,
     LearnerSnapshot,
-    PlaneHourlyModeled,
     QuantileState,
-    ShademapState,
+    drift,
     electrical,
-    learning_inputs,
-    solpos,
 )
 from .core import bias as bias_mod
-from .core import (
-    inverter_cal as inverter_cal_mod,
+from .core import inverter_cal as inverter_cal_mod
+from .core import quantiles as quantiles_mod
+from .core.drift import loss_streak as _loss_streak
+from .core.learning_inputs import (
+    DayAheadSample as _DayAheadSample,  # noqa: F401 - coordinator compatibility
 )
-from .core import (
-    quantiles as quantiles_mod,
-)
-from .core import shademap as shademap_mod
-from .core.learning_inputs import DayAheadSample as _DayAheadSample
-from .core.measurement_quality import dc_power, production_collapsed
-from .core.provenance import MODEL_CONTRACT, bounded_provenance, digest
+from .core.provenance import bounded_provenance
 from .core.time_axis import complete_utc_hours
+from .core.training_plan import TrainingContext, plan_training
 from .core.types import ScoreboardExclusion as Exclusion
 
 _LOGGER = logging.getLogger(__name__)
@@ -96,11 +119,6 @@ _LOGGER = logging.getLogger(__name__)
 # Nightly training/snapshot job local wall-clock (SPEC §2: ~01:30 local).
 _NIGHTLY_HOUR = 1
 _NIGHTLY_MINUTE = 30
-
-
-# One nightly day-part-aggregated observation for the RLS bias. Duck-typed like
-# the intraday sample the bias contract accepts (SPEC §9.5); the trainer only
-# requires attribute access, so a frozen dataclass suffices.
 
 
 async def async_nightly_job(coord, now: datetime | None = None) -> None:
@@ -118,7 +136,7 @@ async def async_nightly_job(coord, now: datetime | None = None) -> None:
     Every step is wrapped so a single failure never aborts the rest or
     crashes HA (SPEC §9.7). Recorder reads run in the recorder executor.
     """
-    from . import _shadow_trial
+    from . import _dc_review, _shadow_trial
     from ._scoreboard_glue import (
         discard_scoreboard_day,
         record_scoreboard_check,
@@ -224,6 +242,12 @@ async def async_nightly_job(coord, now: datetime | None = None) -> None:
                 # not a label-gate verdict.
                 if not verified:
                     coord._record_actuals_outcome(day, accepted=bool(daily and hourly))
+        elif verified and not preserve_dc and not confirmed_late:
+            # Complete training labels need no refresh. Five-minute revisions
+            # belong only to the independent interval and phase comparisons.
+            reading = await _dc_review.read_revision(coord, day)
+            if time_zone_state(coord, stamp) != zone:
+                return
         # AC totals remain independently verifiable when a DC channel sleeps
         # at dawn. The same Recorder read also serves inverter calibration.
         ac_read = None
@@ -236,7 +260,6 @@ async def async_nightly_job(coord, now: datetime | None = None) -> None:
                 _LOGGER.warning("AC comparison failed for %s", iso, exc_info=True)
         if time_zone_state(coord, stamp) != zone:
             return
-        from . import _dc_review
 
         buckets, collapse = None, None
         if reading is not None and not confirmed_late:
@@ -288,65 +311,6 @@ async def async_nightly_job(coord, now: datetime | None = None) -> None:
         if time_zone_state(coord, stamp) != zone:
             return
         await _shadow_trial.check_counters(coord, today - timedelta(days=age), backfill=True)
-
-
-def issue_time_zone_matches(coord, issue_time_zone: object) -> bool:
-    """An explicitly zoned issue belongs to its original local-day boundaries."""
-    if issue_time_zone is None:
-        return True
-    configured, local_tz = time_zone_state(coord, dt_util.utcnow())
-    return issue_time_zone == configured == str(local_tz)
-
-
-def archived_day_matches_time_zone(coord, iso: str) -> bool:
-    issued = coord._store.get_issued(iso)
-    return not issued or issue_time_zone_matches(coord, issued.get("issue_time_zone"))
-
-
-def _actuals_need_refresh(coord, day: date) -> bool:
-    iso = day.isoformat()
-    if not archived_day_matches_time_zone(coord, iso):
-        return False
-    hourly = coord._store.get_hourly_actuals(iso) or {}
-    expected = _local_day_hour_keys(day)
-    if has_fractional_utc_day_boundary(day):
-        # The leading local-day segment belongs to the previous UTC hour and
-        # can arrive independently of the hourly coverage map.
-        return True
-    return any(
-        plane.actual_entity and not expected.issubset(hourly.get(plane.name, {}))
-        for plane in coord._site.planes
-    )
-
-
-def learning_basis_digest(coord, *, frozen: bool = False, physics_only: bool = False) -> str:
-    """Identify the DC correction policy independently of evolving fitted values."""
-    config = coord._learner_config
-    drift = coord._drift_state
-    return digest({
-        "slow": config.slow_enabled and not drift.slow_disabled and not frozen and not physics_only,
-        "day_ahead": config.day_ahead_enabled and not drift.day_ahead_disabled
-        and not drift.fast_disabled and not frozen and not physics_only,
-        "intraday": config.fast_enabled and not physics_only,
-        "physics_only": physics_only,
-    })
-
-
-def _issued_matches_learning_basis(coord, issued: dict) -> bool:
-    """Check whether an archived curve can update the current learners."""
-    # Check the stored evidence before the display parser drops malformed
-    # values. Only genuinely absent identities get legacy treatment.
-    provenance = issued.get("provenance", {})
-    if not isinstance(provenance, dict) or provenance.get("model_contract", MODEL_CONTRACT) != MODEL_CONTRACT:
-        return False
-    if "learning_basis_sha256" in provenance and provenance["learning_basis_sha256"] != learning_basis_digest(coord):
-        return False
-    if "config_sha256" not in provenance:
-        # After an observed change legacy curves cannot be attributed to the
-        # new configuration. New archives carry the configuration hash.
-        return not coord._store.has_changed_config_fingerprint()
-    # Learner-state and weather hashes normally evolve after issuance.
-    return provenance["config_sha256"] == digest(coord._config_fingerprint())
 
 
 async def _train_and_score_day(coord, day: date, *, reevaluate_drift: bool = False) -> None:
@@ -548,35 +512,6 @@ def _slow_only_hourly(result, raw_hourly: dict[str, float]) -> dict[str, float]:
     return out
 
 
-def cloud_class_by_hour(coord, iso: str) -> dict[str, str]:
-    """Per-hour forecast cloud classes of the published weather generation."""
-    return _hourly_learning_weather(coord, iso)[0]
-
-
-def _hourly_learning_weather(
-    coord, iso: str,
-) -> tuple[dict[str, str], tuple[str, ...], tuple[str, ...]]:
-    generation = generation_for(coord, getattr(coord, "_last_result", None))
-    if generation is None or not has_current_time_zone(coord, generation):
-        return {}, (), ()
-    return learning_inputs.hourly_learning_weather(
-        generation.site, generation.weather, generation.result, iso, generation.tz or UTC,
-    )
-
-
-def per_plane_modeled(
-    coord, iso: str, *, covered_hours: set[str] | None = None,
-) -> dict[str, PlaneHourlyModeled]:
-    """Bind the timezone and the archive's optional UTC-hour coverage."""
-    result = getattr(coord, "_last_result", None)
-    generation = generation_for(coord, result)
-    if generation is not None and not has_current_time_zone(coord, generation):
-        return {}
-    site = generation.site if generation is not None else coord._site
-    tz = generation.tz if generation is not None else dt_util.get_time_zone(coord.hass.config.time_zone)
-    return learning_inputs.per_plane_modeled(site, result, iso, tz or UTC, covered_hours=covered_hours)
-
-
 async def train_and_guard(coord, day: date) -> None:
     """Steps 3-6 of the nightly job for a closed calendar ``day``."""
     if conflicting_meters(coord._site):
@@ -611,8 +546,6 @@ async def train_and_guard(coord, day: date) -> None:
             # archived curve, and calibration can use the independent meters.
             _LOGGER.debug("Skipping training for %s: issued learning basis changed", iso)
             return
-
-    from .core.training_plan import TrainingContext, plan_training
 
     context = TrainingContext(
         day=day, already_trained=False, has_issued=bool(issued), has_actuals=bool(actuals),
@@ -670,55 +603,13 @@ def train_quantiles_day(coord, day: date) -> None:
     """
     if not coord._quantiles_enabled:
         return
-    iso = day.isoformat()
-    issued = coord._store.get_issued(iso)
-    if not issued or not _issued_matches_learning_basis(coord, issued):
-        return
-    snap = IssuedSnapshot.from_dict(issued)
-    if coord._issued_after_cutoff(snap, day):
-        return
-    corrected_hourly = _filter_hourly_to_local_day(
-        snap.corrected_hourly_wh or snap.raw_hourly_wh, iso
-    )
-    if not corrected_hourly:
-        return
-    # Teilmengen-Regel: modeled side restricted to the metered planes; None
-    # means the comparison is impossible (no metered plane / legacy snapshot
-    # on a partially metered site) -> the day is skipped, never poisoned.
-    corrected_hourly = metered_modeled_hourly(
-        coord, snap, corrected_hourly, layer="corrected"
-    )
-    if corrected_hourly is None:
-        return
-    hourly_actuals = coord._store_hourly_actuals(iso)
-    measured_hourly = coord._site_measured_hourly(iso, hourly_actuals)
-    if not measured_hourly:
-        return
-
-    samples: list[quantiles_mod.QuantileSample] = []
-    for hkey, corrected_wh in corrected_hourly.items():
-        if hkey not in measured_hourly or not snap.weather_hour_usable(hkey):
-            continue
-        part = coord._day_part_for_hourkey(hkey)
-        if part is None:
-            continue
-        cc = snap.training_cloud_class(hkey)
-        if cc is None:
-            continue
-        samples.append(
-            quantiles_mod.QuantileSample(
-                cloud_class=cc,
-                day_part=part,
-                measured_wh=float(measured_hourly[hkey]),
-                corrected_wh=float(corrected_wh),
-            )
-        )
+    samples = quantile_samples(coord, day)
     if not samples:
         return
     # Date-stamp every sample with the trained day's ISO date so the ring is
     # date-windowed and the collapse gate can count distinct days (SPEC §11.1).
     coord._quantile_state = quantiles_mod.train_quantiles(
-        coord._quantile_state, samples, training_date=iso
+        coord._quantile_state, samples, training_date=day.isoformat()
     )
     coord._persist_quantile_state()
 
@@ -876,132 +767,6 @@ async def train_inverter_cal(
     coord._store.record_inverter_training(iso, new_state)
 
 
-def _local_day_bounds(day: date) -> tuple[datetime, datetime]:
-    start = dt_util.start_of_local_day(datetime.combine(day, datetime.min.time()))
-    end = dt_util.start_of_local_day(
-        datetime.combine(day + timedelta(days=1), datetime.min.time())
-    )
-    return start, end
-
-
-def _local_day_hour_keys(day: date, *, tz: tzinfo | None = None) -> set[str]:
-    if tz is None:
-        start, end = _local_day_bounds(day)
-    else:
-        start = datetime.combine(day, datetime.min.time(), tz)
-        end = datetime.combine(day + timedelta(days=1), datetime.min.time(), tz)
-    hour = _next_utc_hour_boundary(start)
-    last = _next_utc_hour_boundary(end)
-    keys: set[str] = set()
-    while hour < last:
-        keys.add(hour.isoformat())
-        hour += timedelta(hours=1)
-    return keys
-
-
-def has_fractional_utc_day_boundary(day: date) -> bool:
-    """Whether the local day starts or ends inside a UTC hour."""
-    return any(
-        dt_util.as_utc(bound) != _next_utc_hour_boundary(bound)
-        for bound in _local_day_bounds(day)
-    )
-
-
-def actual_meter_bindings(coord) -> dict[str, str]:
-    return dc_bindings(coord._site)
-
-
-def needs_power_verification(coord, iso: str) -> bool:
-    """Earlier releases proved interval coverage but did not check units."""
-    return coord._store.has_verified_actuals(iso) and not coord._store.has_verified_power(iso)
-
-
-def actuals_match_metering(coord, iso: str) -> bool:
-    """New scores require both compatible meter bindings and power evidence."""
-    return not needs_power_verification(coord, iso) and _bindings_match(coord, iso)
-
-
-def _bindings_match(coord, iso: str) -> bool:
-    if conflicting_meters(coord._site):
-        return False
-    if not coord._store.has_verified_actuals(iso):
-        return True  # historical, non-Recorder call paths retain their legacy contract
-    active = actual_meter_bindings(coord)
-    recorded = coord._store.actuals_bindings(iso)
-    return (
-        active.keys() == (coord._store.get_actuals(iso) or {}).keys()
-        and (recorded is None or {name: meter_id(value) for name, value in recorded.items()} == active)
-    )
-
-
-def metered_local_day_wh(
-    coord, issued: dict, snap: IssuedSnapshot, iso: str, *, layer: str,
-) -> float | None:
-    """Use exact local-slot archive energy on the same DC metering basis."""
-    if issued.get("weather_day_complete") is not True:
-        return None
-    metered = {plane.name for plane in coord._site.planes if plane.actual_entity}
-    if not metered:
-        return None
-    if metered == learning_inputs.issued_plane_names(snap):
-        totals = snap.raw_daily_kwh if layer == "raw" else snap.corrected_daily_kwh
-        value = totals.get(iso)
-        if value is not None:
-            return dc_power(value * 1000)
-    per_plane = issued.get("per_plane_daily_wh")
-    if not isinstance(per_plane, dict):
-        return None
-    total = 0.0
-    for name in metered:
-        values = per_plane.get(name)
-        value = dc_power(values.get(layer)) if isinstance(values, dict) else None
-        if value is None:
-            return None
-        total += value
-    return dc_power(total)
-
-
-def expected_production_hours(
-    coord, day: date, modeled: dict[str, float], hourly_actuals: dict[str, dict[str, float]],
-) -> set[str]:
-    """Hours that must be present on both sides of a whole-day comparison."""
-    start, end = _local_day_bounds(day)
-    expected = (
-        _daylight_hour_keys_in_local_day(coord._site, start, end)
-        | {hour for curve in (modeled, *hourly_actuals.values()) for hour, wh in curve.items() if wh > 0}
-    )
-    utc_end = dt_util.as_utc(end)
-    if utc_end != _next_utc_hour_boundary(utc_end):
-        # Daily sums use only the in-day fraction. The next day's bins may
-        # complete a UTC hour for separate hourly comparisons (but not this gate).
-        expected.discard(utc_end.replace(minute=0, second=0, microsecond=0).isoformat())
-    return expected
-
-
-def has_daylight_weather_gap(coord, snap: IssuedSnapshot, day: date) -> bool:
-    """An unknown production hour invalidates a whole-day comparison."""
-    return next(daylight_weather_gaps(coord, snap, day), None) is not None
-
-
-def daylight_weather_gaps(coord, snap: IssuedSnapshot, day: date) -> Iterator[str]:
-    """Missing usable weather hours that can carry local production."""
-    if snap.weather_day_complete is True:
-        return
-    candidates = snap.invalid_weather_hours
-    if snap.complete_weather_hours is not None:
-        candidates = tuple(key for key in _local_day_hour_keys(day) if not snap.weather_hour_usable(key))
-    for key in candidates:
-        hour = dt_util.parse_datetime(key)
-        if hour is None:
-            continue
-        for minute in range(0, 60, SLOT_MINUTES):
-            midpoint = hour + timedelta(minutes=minute + SLOT_MINUTES / 2)
-            _, elevation = solpos.sun_position(midpoint, coord._site.latitude, coord._site.longitude)
-            if elevation > -6:  # include civil twilight, when diffuse yield is possible
-                yield key
-                break
-
-
 def train_day_ahead(
     coord, iso: str, issued: dict | None, actuals: dict | None
 ) -> None:
@@ -1024,38 +789,7 @@ def train_day_ahead(
         return
     if not issued or not actuals:
         return
-    snap = IssuedSnapshot.from_dict(issued)
-    day = date.fromisoformat(iso)
-    if coord._issued_after_cutoff(snap, day) or has_daylight_weather_gap(coord, snap, day):
-        return
-    # The modeled side of the day-ahead RLS is the SLOW-ONLY curve (shademap ∘
-    # physics, no day-ahead factor) rather than pure raw (B2/SCT-3): theta is
-    # APPLIED on top of the shademap-corrected curve, so training it against pure
-    # raw would double-correct the same shading error once the shademap learns.
-    # slow_only is {} when the slow layer is inactive (slow-only == raw) or on a
-    # legacy snapshot -> fall back to raw (then corrected) so the RLS still trains.
-    # Defense-in-depth: an old-code snapshot's rings can span 4 days; slice the
-    # modeled curve to the training day before aggregating (FIX-2).
-    raw_hourly = _filter_hourly_to_local_day(
-        snap.slow_only_hourly_wh or snap.raw_hourly_wh or snap.corrected_hourly_wh,
-        iso,
-    )
-    if not raw_hourly:
-        return
-    # Prefer TRUE per-hour measured site energy (from the hourly-actuals
-    # ring): it gives an independent per-part signal AND real per-part cloud
-    # conditioning. Fall back to the daily-apportioned path only when hourly
-    # actuals are absent (coordinator:935).
-    hourly_actuals = coord._store_hourly_actuals(iso)
-    site_measured_hourly = coord._site_measured_hourly(iso, hourly_actuals)
-    if hourly_actuals and site_measured_hourly is None:
-        # Hourly records exist, but no hour is complete across every measured
-        # channel. Falling back to the daily total here would silently turn an
-        # incomplete recorder day into a valid label.
-        return
-    samples = coord._day_ahead_samples(
-        raw_hourly, actuals, snap, site_measured_hourly
-    )
+    samples = day_ahead_training_samples(coord, iso, issued, actuals)
     if not samples:
         return
     try:
@@ -1066,90 +800,6 @@ def train_day_ahead(
         _LOGGER.debug("train_day_ahead_bias failed", exc_info=True)
         return
     coord._persist_bias_state()
-
-
-def site_measured_hourly(
-    coord, iso: str, hourly_actuals: dict[str, dict[str, float]] | None
-) -> dict[str, float] | None:
-    """Sum complete per-channel hourly measured Wh into a site total.
-
-    Only configured, metered planes participate. An hour is returned only when
-    EVERY such channel has a value for that exact hour; otherwise summing the
-    surviving channels would manufacture a site-wide production collapse.
-    Returns ``{iso_hour: wh}`` sliced to local day ``iso``, or None when no
-    complete hour exists.
-    """
-    if not hourly_actuals:
-        return None
-    metered_names = tuple(
-        plane.name
-        for plane in getattr(getattr(coord, "_site", None), "planes", ())
-        if plane.actual_entity
-    )
-    if not metered_names:
-        return None
-    by_channel: dict[str, dict[str, float]] = {}
-    for name in metered_names:
-        hours = hourly_actuals.get(name)
-        if not hours:
-            return None
-        valid: dict[str, float] = {}
-        for hkey, wh in hours.items():
-            dt = dt_util.parse_datetime(hkey)
-            if dt is None:
-                continue
-            if dt_util.as_local(dt_util.as_utc(dt)).date().isoformat() != iso:
-                continue
-            valid[hkey] = float(wh)
-        if not valid:
-            return None
-        by_channel[name] = valid
-    common_hours = set.intersection(
-        *(set(hours) for hours in by_channel.values())
-    )
-    if not common_hours:
-        return None
-    return {
-        hkey: sum(by_channel[name][hkey] for name in metered_names)
-        for hkey in common_hours
-    }
-
-
-def metered_modeled_hourly(coord, snap: IssuedSnapshot, modeled_hourly: dict[str, float], *, layer: str = "raw") -> dict[str, float] | None:
-    """Preserve the HA seam; exact metered-subset reduction is HA-free."""
-    site = getattr(coord, "_site", None)
-    if site is None:
-        return None
-    return learning_inputs.metered_modeled_hourly(site, snap, modeled_hourly, layer=layer)
-
-
-def day_ahead_samples(coord, raw_hourly: dict[str, float], actuals: dict, snap: IssuedSnapshot,
-                      site_measured_hourly: dict[str, float] | None) -> list[_DayAheadSample]:
-    """Build samples against the original slow curve with production solar bins."""
-    site = getattr(coord, "_site", None)
-    if site is None:
-        return []
-    return learning_inputs.day_ahead_samples(site, raw_hourly, actuals, snap, site_measured_hourly,
-                                            day_part=coord._day_part_for_hourkey)
-
-
-def day_part_for_hourkey(coord, hkey: str) -> str | None:
-    """SOLAR day part for an ISO-UTC hour key (core/bias.day_part_for_solar).
-
-    Bins by APPARENT SOLAR time (solpos.hours_from_solar_noon at the hour
-    START, longitude from the site), NOT the wall clock — so training uses the
-    SAME solar boundary the coordinator applies (v0.19). If the site longitude
-    is somehow unavailable, falls back to the legacy local-clock binning so
-    training still runs rather than dropping every sample.
-    """
-    dt = dt_util.parse_datetime(hkey)
-    if dt is None:
-        return None
-    lon = getattr(getattr(coord, "_site", None), "longitude", None)
-    if lon is not None:
-        hfn = solpos.hours_from_solar_noon(dt_util.as_utc(dt), lon)
-        return bias_mod.day_part_for_solar(hfn)
-    return bias_mod.day_part_for_hour(dt_util.as_local(dt).hour)
 
 
 def train_shademap(
@@ -1165,7 +815,7 @@ def train_shademap(
     read); when absent the shademap does not train that night (SPEC §12.1
     attempt-not-blocker).
 
-    Measured-side clearness gate (coordinator:1015): the whole day must have
+    Measured-side clearness gate: the whole day must have
     measured site energy within a band of the modeled forecast, otherwise the
     forecast wrongly called it clear and every hour would write pure weather
     error into the geometric map. A day that fails this gate trains nothing.
@@ -1178,173 +828,20 @@ def train_shademap(
         return  # collapse freeze silences the geometric learner today/next
     if not issued:
         return
-    snap = IssuedSnapshot.from_dict(issued)
-    day = date.fromisoformat(iso)
-    if coord._issued_after_cutoff(snap, day) or has_daylight_weather_gap(coord, snap, day):
+    samples = shademap_inputs(coord, iso, issued)
+    if not samples:
         return
-    if not snap.per_plane:
-        return  # v0.1 issued or engine breakdown absent: nothing to train
-    hourly_actuals = coord._store_hourly_actuals(iso)
-    if not hourly_actuals:
-        return
-    # Measured-side clearness gate at the DAY level: reject days the forecast
-    # called clear but reality was overcast (a transient weather bust must
-    # not darken a geometric bin, SPEC §9.1). Uses the RAW gated modeled total
-    # (the forecast the engine issued) vs the measured site total.
-    if not coord._day_is_measured_clear(iso, snap, hourly_actuals):
-        return
-    censored = shademap_mod.censored_actual_hours(coord._site.groups, hourly_actuals)
-    for channel, hours in coord._store.actuals_shademap_clip_hours(iso).items():
-        censored.setdefault(channel, set()).update(hours)
     state = coord._shademap_state
     trained = False
-    for channel, modeled in snap.per_plane.items():
-        measured_by_hour = hourly_actuals.get(channel)
-        if not measured_by_hour:
-            continue
+    for sample in samples:
         state, changed = coord._train_channel(
-            state, channel, modeled, measured_by_hour,
-            censored_hours=censored.get(channel, set()).union(snap.snow_hours),
+            state, sample.channel, sample.modeled, sample.measured_by_hour,
+            censored_hours=sample.censored_hours,
         )
         trained = trained or changed
     if trained:
         coord._shademap_state = state
         coord._persist_shademap_state()
-
-
-def day_is_measured_clear(
-    coord,
-    iso: str,
-    snap: IssuedSnapshot,
-    hourly_actuals: dict[str, dict[str, float]],
-) -> bool:
-    """Measured-side clearness gate for shademap training (SPEC §9.1).
-
-    The candidate day's measured site energy must be at least
-    SHADEMAP_MEASURED_CLEAR_MIN_FRAC of the modeled RAW forecast; otherwise
-    the forecast over-predicted clearness (overcast reality) and training
-    would write weather error into the geometry. The modeled reference is the
-    gated RAW hourly total (what the engine issued), sliced to the day and
-    RESTRICTED to the metered planes (:func:`metered_modeled_hourly`) — an
-    unmetered plane would otherwise read as a permanent under-production and
-    reject every clear day. Returns False when the restriction is impossible
-    (no metered plane / legacy snapshot without the per-plane breakdown):
-    an unverifiable day trains nothing.
-    """
-    modeled_hourly = _filter_hourly_to_local_day(
-        snap.raw_hourly_wh or snap.corrected_hourly_wh, iso
-    )
-    metered_hourly = metered_modeled_hourly(
-        coord, snap, modeled_hourly, layer="raw"
-    )
-    if metered_hourly is None:
-        return False
-    modeled = sum(metered_hourly.values())
-    measured = 0.0
-    metered = {plane.name for plane in coord._site.planes if plane.actual_entity}
-    for channel in metered:
-        for hkey, wh in hourly_actuals.get(channel, {}).items():
-            if modeled <= 0.0:
-                # A physically dark RAW forecast can still carry ungated beam
-                # evidence. Require its hour to have a positive real DC label.
-                plane = snap.per_plane.get(channel)
-                if hkey not in modeled_hourly or plane is None or plane.beam_wh.get(hkey, 0.0) <= 0.0:
-                    continue
-            if _is_on_local_day(hkey, iso):
-                measured += float(wh)
-    return shademap_mod.day_energy_supports_geometry(modeled, measured)
-
-
-def train_channel(coord, state: ShademapState, channel: str, modeled: PlaneHourlyModeled,
-                  measured_by_hour: dict[str, float], *,
-                  censored_hours: set[str] | None = None) -> tuple[ShademapState, bool]:
-    """Production and replay share the identical issued beam-reference trainer."""
-    return learning_inputs.train_channel(
-        coord._site, state, channel, modeled, measured_by_hour, censored_hours=censored_hours,
-    )
-
-
-def store_hourly_actuals(coord, iso: str) -> dict[str, dict[str, float]] | None:
-    """Per-plane hourly measured energy for a day from the store ring."""
-    try:
-        return coord._store.get_hourly_actuals(iso)
-    except Exception:  # pragma: no cover - defensive
-        return None
-
-
-def is_collapse_day(
-    coord, iso: str, issued: dict | None, actuals: dict | None
-) -> bool:
-    """Total-dropout day: measured << forecast (snow / channel loss).
-
-    True when the modeled day is non-trivial (> COLLAPSE_FORECAST_MIN_WH)
-    yet the measured site energy is below COLLAPSE_MEASURED_MAX_FRAC of it
-    (SPEC §9.8). The modeled total is sliced to the training LOCAL day so an
-    old 4-day snapshot cannot inflate the threshold (FIX-2). Absent either
-    side, not a collapse (can't tell).
-    """
-    if not issued or not actuals or not actuals_match_metering(coord, iso):
-        return False
-    if not issue_time_zone_matches(coord, issued.get("issue_time_zone")):
-        return False
-    snap = IssuedSnapshot.from_dict(issued)
-    day = date.fromisoformat(iso)
-    fractional_day = has_fractional_utc_day_boundary(day)
-    if not fractional_day and has_daylight_weather_gap(coord, snap, day):
-        return False
-    raw_hourly = _filter_hourly_to_local_day(
-        snap.raw_hourly_wh or snap.corrected_hourly_wh, iso
-    )
-    metered_hourly = metered_modeled_hourly(
-        coord, snap, raw_hourly, layer="raw"
-    )
-    if metered_hourly is None:
-        return False
-    if snap.complete_weather_hours is not None:
-        hourly_actuals = coord._store_hourly_actuals(iso) or {}
-        measured_hourly = coord._site_measured_hourly(iso, hourly_actuals) or {}
-        expected = expected_production_hours(coord, day, metered_hourly, hourly_actuals)
-        if not expected.issubset(measured_hourly.keys() & metered_hourly.keys()):
-            return False
-    forecast_wh = sum(metered_hourly.values())
-    if fractional_day:
-        if not coord._store.has_verified_local_day_edges(iso):
-            return False
-        forecast_wh = metered_local_day_wh(coord, issued, snap, iso, layer="raw")
-        if forecast_wh is None:
-            return False
-    measured_wh = sum(
-        float(v) for v in actuals.values() if isinstance(v, (int, float))
-    )
-    return production_collapsed(forecast_wh, measured_wh)
-
-
-def _loss_streak(evidence: dict[str, dict[str, bool]], layer: str) -> tuple[int, date | None]:
-    """Return the latest streak and the start of the first qualifying run."""
-    previous = None
-    streak = 0
-    first_loss = None
-    for iso, legs in sorted(evidence.items()):
-        try:
-            day = date.fromisoformat(iso)
-        except ValueError:
-            continue
-        if previous is None or (day - previous).days != 1:
-            streak = 0
-        streak = streak + 1 if legs.get(layer) else 0
-        if first_loss is None and streak == DRIFT_LOSS_STREAK_DAYS:
-            first_loss = day - timedelta(days=streak - 1)
-        previous = day
-    return streak, first_loss
-
-
-def without_loss_evidence(evidence: dict[str, dict[str, bool]], layer: str) -> dict[str, dict[str, bool]]:
-    """Keep a sibling layer's verdicts when one model basis changes."""
-    return {
-        day: {name: lost for name, lost in legs.items() if name != layer}
-        for day, legs in evidence.items()
-        if any(name != layer for name in legs)
-    }
 
 
 def reconcile_drift_learning_basis(coord) -> None:
@@ -1392,9 +889,10 @@ def _discard_drift_days(coord, skipped: set[str], *, clear_freeze: bool = False)
 
 
 def _withdraw_if_confirmed_late(coord, iso: str, snap: IssuedSnapshot, day: date) -> None:
-    from ._scoreboard_glue import remember_confirmed_late_issue
+    from ._scoreboard_glue import discard_scoreboard_day, remember_confirmed_late_issue
 
     if remember_confirmed_late_issue(coord, snap, day):
+        discard_scoreboard_day(coord, iso)
         _discard_drift_day(coord, iso)
 
 
@@ -1438,187 +936,35 @@ def update_drift(
         return
     if not _issued_matches_learning_basis(coord, issued):
         return
-    measured_wh = sum(
-        float(v) for v in actuals.values() if isinstance(v, (int, float))
-    )
-    # Slice both curves to the training LOCAL day (FIX-2): an old 4-day
-    # snapshot would otherwise blow the MAE up to ~4x the true one-day error.
-    raw_hourly = _filter_hourly_to_local_day(
-        snap.raw_hourly_wh or snap.corrected_hourly_wh, iso)
-    corrected_hourly = _filter_hourly_to_local_day(
-        snap.corrected_hourly_wh or snap.raw_hourly_wh, iso)
-    raw_hourly = metered_modeled_hourly(
-        coord, snap, raw_hourly, layer="raw"
-    )
-    corrected_hourly = metered_modeled_hourly(
-        coord, snap, corrected_hourly, layer="corrected"
-    )
-    if raw_hourly is None or corrected_hourly is None:
+    measured_wh = daily_dc_wh(actuals)
+    if measured_wh is None:
         return
-    raw_total = sum(raw_hourly.values())
-    corrected_total = sum(corrected_hourly.values())
-    if raw_total <= 0.0 and corrected_total <= 0.0 and measured_wh <= 0.0:
-        return
-    # Slow-only curve (shademap ∘ physics, no day-ahead) sliced the SAME way.
-    # Empty on a legacy snapshot / slow-inactive day / failed compute: slow-only
-    # cannot be judged independently; only day-ahead-vs-raw remains attributable.
-    slow_site_hourly = _filter_hourly_to_local_day(
-        snap.slow_only_hourly_wh, iso
-    )
-    slow_hourly = (
-        metered_modeled_hourly(
-            coord, snap, slow_site_hourly, layer="slow"
-        )
-        if slow_site_hourly
-        else None
-    )
-    has_slow = bool(slow_hourly)
-    slow_total = sum(slow_hourly.values()) if has_slow else raw_total
-    fractional_day = has_fractional_utc_day_boundary(day)
+    decision = _evaluate_drift_day(coord, iso, issued, snap, day, measured_wh)
+    if decision is not None:
+        _apply_drift_decision(coord, decision)
 
-    hourly_actuals = coord._store_hourly_actuals(iso)
-    measured_hourly = coord._site_measured_hourly(iso, hourly_actuals)
-    if hourly_actuals and not measured_hourly:
-        # Hourly data exists but has no complete cross-channel hour. This is
-        # not a legacy daily-only store and must not silently downgrade to a
-        # coarser metric that can hide the recorder gap.
-        return
 
-    # Compare every layer on the same measured daylight hours. An absent
-    # modeled hour contributes its full measured error, while lack of a
-    # measurement gives no evidence about that target.
-    slow_curve = slow_hourly or raw_hourly
-    if measured_hourly:
-        pairs = {
-            hour: wh
-            for hour, wh in measured_hourly.items()
-            if snap.weather_hour_usable(hour)
-            and (snap.complete_weather_hours is None or all(
-                hour in curve for curve in (raw_hourly, slow_curve, corrected_hourly)
-            ))
-            and (
-                wh > 0.0 or any(
-                    curve.get(hour, 0.0) > 0.0
-                    for curve in (raw_hourly, slow_curve, corrected_hourly)
-                )
-            )
-        }
-        if not pairs:
-            return
-
-        def _mae(curve: dict[str, float]) -> float:
-            return sum(abs(curve.get(h, 0.0) - wh) for h, wh in pairs.items()) / len(pairs)
-
-        raw_mae = _mae(raw_hourly)
-        corrected_mae = _mae(corrected_hourly)
-        slow_mae = _mae(slow_curve)
-        hourly_basis = True
-    else:
-        # A legacy daily-only label cannot be restricted to covered hours.
-        if (snap.complete_weather_hours is not None
-                or fractional_day or has_daylight_weather_gap(coord, snap, day)):
-            return
-        raw_mae = abs(raw_total - measured_wh)
-        corrected_mae = abs(corrected_total - measured_wh)
-        slow_mae = abs(slow_total - measured_wh)
-        hourly_basis = False
-    baseline_mae = raw_mae  # pure physics is the baseline comparison here
-
-    entry = {
-        "raw": round(raw_mae, 2),
-        "corrected": round(corrected_mae, 2),
-        "baseline": round(baseline_mae, 2),
-        "hourly_basis": 1.0 if hourly_basis else 0.0,
-    }
-    whole_day = (
-        snap.weather_day_complete is True and coord._store.has_verified_local_day_edges(iso)
-        if fractional_day else not has_daylight_weather_gap(coord, snap, day)
-    )
-    if whole_day and snap.complete_weather_hours is not None:
-        expected = expected_production_hours(coord, day, corrected_hourly, hourly_actuals or {})
-        whole_day = expected.issubset(
-            (measured_hourly or {}).keys() & raw_hourly.keys() & corrected_hourly.keys() & slow_curve.keys()
-        ) and all(snap.weather_hour_usable(hour) for hour in expected)
-    if whole_day:
-        daily_raw = metered_local_day_wh(coord, issued, snap, iso, layer="raw") if fractional_day else raw_total
-        daily_corrected = (
-            metered_local_day_wh(coord, issued, snap, iso, layer="corrected")
-            if fractional_day else corrected_total
-        )
-        if daily_raw is not None and daily_corrected is not None:
-            entry.update(
-                raw_daily_abs=round(abs(daily_raw - measured_wh), 2),
-                corrected_daily_abs=round(abs(daily_corrected - measured_wh), 2),
-                corrected_daily_bias=round(daily_corrected - measured_wh, 2),
-            )
-    # Record the slow-only leg's MAE only when the snapshot carried a slow-only
-    # curve (keep the dict shape stable on legacy/slow-inactive days).
-    if has_slow:
-        entry["slow"] = round(slow_mae, 2)
-    daily = dict(coord._drift_state.daily_mae)
-    daily[iso] = entry
-    # Trim to the window (ISO date order == chronological).
-    for stale in sorted(daily)[:-DRIFT_WINDOW_DAYS]:
-        daily.pop(stale, None)
-
-    def _losing(challenger_mae: float, reference_mae: float) -> bool:
-        """A materially worse challenger: beats the reference by both the
-        relative margin AND the absolute Wh floor (SPEC §9.8)."""
-        return (
-            challenger_mae > reference_mae * (1.0 + DRIFT_LOSS_MARGIN)
-            and (challenger_mae - reference_mae) > DRIFT_LOSS_MIN_ABS_WH
-        )
-
-    day_ahead_on = (
-        coord._learner_config.day_ahead_enabled
-        and not coord._drift_state.day_ahead_disabled
-        and not coord._drift_state.fast_disabled
-    )
-    slow_on = coord._learner_config.slow_enabled and not coord._drift_state.slow_disabled
-    evidence = dict(coord._drift_state.loss_evidence)
-    # Keep enough evidence to join a delayed day at the oldest edge of the
-    # catch-up window with the preceding days. Display MAEs use a shorter ring.
-    max_evidence = DRIFT_WINDOW_DAYS + NIGHTLY_CATCHUP_MAX_DAYS - 1
-    verdict = {}
-    if day_ahead_on and whole_day:
-        verdict[LEARNER_LAYER_DAY_AHEAD] = _losing(corrected_mae, slow_mae)
-    if slow_on and has_slow and whole_day:
-        verdict[LEARNER_LAYER_SLOW] = _losing(slow_mae, raw_mae)
-    evidence[iso] = verdict
-    evidence = {day: evidence[day] for day in sorted(evidence)[-max_evidence:]}
-    day_ahead_streak, day_ahead_start = _loss_streak(evidence, LEARNER_LAYER_DAY_AHEAD)
-    slow_streak, slow_start = _loss_streak(evidence, LEARNER_LAYER_SLOW)
-
+def _apply_drift_decision(coord, decision: drift.DriftDecision) -> None:
+    """Roll back before resetting dependent learners and persisting the verdict."""
     day_ahead_disabled = (
         coord._drift_state.day_ahead_disabled
         or coord._drift_state.fast_disabled
     )
     slow_disabled = coord._drift_state.slow_disabled
-    day_ahead_just_disabled = False
-    slow_just_disabled = False
-    if day_ahead_on and day_ahead_start is not None:
+    if decision.day_ahead_start is not None:
         day_ahead_disabled = True
-        day_ahead_just_disabled = True
-        day_ahead_streak = 0
-        evidence = without_loss_evidence(evidence, LEARNER_LAYER_DAY_AHEAD)
-        coord._restore_layer_snapshot(LEARNER_LAYER_DAY_AHEAD, day_ahead_start)
+        coord._restore_layer_snapshot(LEARNER_LAYER_DAY_AHEAD, decision.day_ahead_start)
         coord._raise_repair_issue(ISSUE_FAST_LEARNER_DISABLED)
         _LOGGER.warning(
             "Day-ahead learner auto-disabled after %d losing days",
             DRIFT_LOSS_STREAK_DAYS,
         )
-    if slow_on and slow_start is not None:
+    if decision.slow_start is not None:
         slow_disabled = True
-        slow_just_disabled = True
-        slow_streak = 0
-        # Removing Slow also changes the Day-ahead reference curve.
-        evidence = {}
-        day_ahead_streak = 0
-        coord._restore_layer_snapshot(LEARNER_LAYER_SLOW, slow_start)
+        coord._restore_layer_snapshot(LEARNER_LAYER_SLOW, decision.slow_start)
         coord._raise_repair_issue(ISSUE_SLOW_LEARNER_DISABLED)
         _LOGGER.warning("Slow learner auto-disabled after %d losing days", DRIFT_LOSS_STREAK_DAYS)
 
-    if slow_just_disabled:
         # Day-ahead theta is fitted on Slow-only. Removing Slow changes that
         # feature basis immediately, so reopen RLS adaptation while retaining
         # theta as a bounded starting estimate.
@@ -1626,7 +972,7 @@ def update_drift(
             coord._bias_state, n_cap=DAY_AHEAD_BIAS_RESEED_N
         )
         coord._persist_bias_state()
-    if day_ahead_just_disabled or slow_just_disabled:
+    if decision.day_ahead_start is not None or decision.slow_start is not None:
         # Quantile residuals are relative to the issued corrected stack. Once a
         # layer is removed, the old population no longer describes served P50.
         coord._quantile_state = QuantileState()
@@ -1636,12 +982,12 @@ def update_drift(
     # reconstruct, so the FIX-5 transition memory + FIX-7 freeze survive).
     coord._drift_state = _replace_drift(
         coord._drift_state,
-        daily_mae=daily,
-        loss_evidence=evidence,
-        day_ahead_loss_streak=day_ahead_streak,
+        daily_mae=decision.daily,
+        loss_evidence=decision.evidence,
+        day_ahead_loss_streak=decision.day_ahead_streak,
         # Keep v1 aliases synchronized for old dashboards/store readers.
-        fast_loss_streak=day_ahead_streak,
-        slow_loss_streak=slow_streak,
+        fast_loss_streak=decision.day_ahead_streak,
+        slow_loss_streak=decision.slow_streak,
         day_ahead_disabled=day_ahead_disabled,
         fast_disabled=day_ahead_disabled,
         slow_disabled=slow_disabled,

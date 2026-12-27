@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+import unicodedata
 from dataclasses import replace
 from sys import float_info
 from typing import Any
@@ -174,14 +175,16 @@ def validate_site(raw: Any) -> SiteConfig:
             raise SiteValidationError("plane_dup_name", f"{path}.name")
         group = plane.get(CONF_SHADE_GROUP)
         plane_names[name] = group.strip() if group is not None else None
-        label = plane.get(CONF_PLANE_DISPLAY_NAME, name)
-        if CONF_PLANE_DISPLAY_NAME in plane and (
-            not isinstance(label, str) or not label.strip() or len(label.strip()) > 100 or any(ord(c) < 32 for c in label)
-        ):
-            raise SiteValidationError("bad_display_name", f"{path}.display_name")
-        label = label.strip() if CONF_PLANE_DISPLAY_NAME in plane else name
+        field = CONF_PLANE_DISPLAY_NAME if CONF_PLANE_DISPLAY_NAME in plane else CONF_PLANE_NAME
+        label = plane[field]
+        if not isinstance(label, str) or any(unicodedata.category(c) == "Cc" for c in label):
+            raise SiteValidationError("bad_display_name", f"{path}.{field}")
+        # Bare IDs are shown verbatim in the HA select, including surrounding spaces.
+        if field == CONF_PLANE_DISPLAY_NAME:
+            label = label.strip()
+        if not label or len(label) > 100:
+            raise SiteValidationError("bad_display_name", f"{path}.{field}")
         if label in labels:
-            field = CONF_PLANE_DISPLAY_NAME if CONF_PLANE_DISPLAY_NAME in plane else CONF_PLANE_NAME
             raise SiteValidationError("duplicate_display_name", f"{path}.{field}")
         labels.add(label)
         entity_path = f"{path}.actual_entity"

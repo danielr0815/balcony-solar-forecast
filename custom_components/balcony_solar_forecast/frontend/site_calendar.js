@@ -49,16 +49,22 @@ export class SiteCalendar {
     return new Date(hi);
   }
   dayAt(offset) { return this.start(this.shift(this.key(), offset)); }
+  end(start) { return this.start(this.shift(this.key(start), 1)); }
+  hasPartialEdges(start) {
+    return start.getTime() % HOUR_MS !== 0 || this.end(start).getTime() % HOUR_MS !== 0;
+  }
+  // Recorder and archived forecasts use whole UTC hours. A local midnight
+  // can cut through one of them. Neither neighbour owns that entire hour.
   hours(start) {
-    const end = this.start(this.shift(this.key(start), 1));
+    const end = this.end(start);
     const result = [];
-    for (let ms = start.getTime(); ms < end.getTime(); ms += HOUR_MS) result.push(new Date(ms));
+    for (let ms = Math.ceil(start / HOUR_MS) * HOUR_MS; ms + HOUR_MS <= end.getTime(); ms += HOUR_MS) result.push(new Date(ms));
     return result;
   }
   hourIndex(value, start) {
     const d = toDate(value);
-    if (!d || this.key(d) !== this.key(start)) return -1;
-    return Math.floor((d - start) / HOUR_MS);
+    if (!d || d.getTime() % HOUR_MS || d < start || d.getTime() + HOUR_MS > this.end(start)) return -1;
+    return d / HOUR_MS - Math.ceil(start / HOUR_MS);
   }
   hourLabel(value) {
     const p = this.parts(value);

@@ -298,11 +298,13 @@ def test_diffuse_split_conserves_dhi_when_low_sun():
     assert c["isotropic"] <= dhi
 
 
-def test_flat_plane_poa_matches_ghi_scale():
+@pytest.mark.parametrize(("dni", "dhi", "el"), [
+    (780.0, 90.0, 40.0), (0.0, 120.0, 20.0), (900.0, 0.0, 90.0), (0.0, 0.0, 3.0),
+])
+def test_flat_plane_poa_matches_ghi_scale(dni, dhi, el):
     # A horizontal plane (tilt 0) under clear sky: beam+circumsolar+isotropic
     # should reconstruct roughly GHI (ground term is 0 at tilt 0). This is the
     # interval-mean-vs-instant sanity check for a clear morning slot.
-    ghi, dni, dhi, el = 500.0, 780.0, 90.0, 40.0
     # For a consistent clear-sky slot GHI ~= DNI*sin(el) + DHI.
     ghi = dni * math.sin(math.radians(el)) + dhi
     c = hay_davies_poa(ghi, dni, dhi, 150.0, el, 0.0, 0.0, 0.2)

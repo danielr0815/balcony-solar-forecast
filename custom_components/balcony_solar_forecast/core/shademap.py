@@ -76,7 +76,7 @@ from ..const import (
 from .electrical import _clamp_eta
 from .intraday import CLIP_HEADROOM_FRACTION
 from .measurement_quality import dc_power
-from .types import InverterGroup, ShademapBin, ShademapState
+from .types import InverterGroup, PlaneConfig, ShademapBin, ShademapState
 
 __all__ = [
     "shademap_bin_key",
@@ -84,6 +84,7 @@ __all__ = [
     "is_quasi_clear",
     "update_bin",
     "effective_tau",
+    "build_shade_pool_map",
     "effective_tau_pooled",
     "pooled_bin_n",
     "beam_referenced_t",
@@ -514,8 +515,29 @@ def effective_tau(
     return _clamp_tau(blended)
 
 
+def build_shade_pool_map(
+    planes: tuple[PlaneConfig, ...], state: ShademapState,
+) -> dict[str, tuple[str, ...]]:
+    """Read each member and any distinct pre-v0.13 group channel once (SPEC §9.2)."""
+    channels = getattr(state, "channels", None) or {}
+    members: dict[str, list[str]] = {}
+    for p in planes:
+        members.setdefault(p.shade_channel, []).append(p.name)
+    pool_map: dict[str, tuple[str, ...]] = {}
+    for p in planes:
+        g = p.shade_channel
+        names = members[g]
+        pool = list(names)
+        # Legacy merged group channel: keep counting its evidence, but never
+        # when g is already one of the member plane names (no double count).
+        if g in channels and g not in names:
+            pool.append(g)
+        pool_map[p.name] = tuple(pool)
+    return pool_map
+
+
 def _pool_contributions(
-    state: ShademapState, key: str, channels: tuple[str, ...]
+    state: ShademapState, key: str, channels: tuple[str, ...], prior: float, channel: str | None,
 ) -> list[tuple[int, float]]:
     """Valid ``(n, tau)`` contributions for one bin key over several channels.
 
@@ -527,6 +549,12 @@ def _pool_contributions(
     tau or n, or ``n <= 0`` — no evidence) is skipped, never raised, so a corrupt
     state degrades gracefully rather than throwing.
     """
+    if prior == 0.0:
+        owner = channel or (channels[0] if len(channels) == 1 else None)
+        # A sibling's geometry cannot establish a gap in this plane's wall.
+        if owner is None or not _opaque_bin_open(state.channels.get(owner, {}).get(key)):
+            return []
+        channels = (owner,)
     contributions: list[tuple[int, float]] = []
     for channel in channels:
         bins = state.channels.get(channel)
@@ -581,16 +609,7 @@ def effective_tau_pooled(
     """
     prior = _clamp_tau(static_prior)
     key = shademap_bin_key(sun_az, sun_el, doy)
-    if prior == 0.0:
-        owner = channel or (channels[0] if len(channels) == 1 else None)
-        if owner is None:
-            return prior
-        # A sibling's geometry cannot establish a gap in this plane's wall.
-        cell = state.channels.get(owner, {}).get(key)
-        if not _opaque_bin_open(cell):
-            return prior
-        channels = (owner,)
-    contributions = _pool_contributions(state, key, channels)
+    contributions = _pool_contributions(state, key, channels, prior, channel)
     if not contributions:
         return prior
     n_pool = sum(n for n, _ in contributions)
@@ -616,6 +635,8 @@ def pooled_bin_n(
     sun_az: float,
     sun_el: float,
     doy: int,
+    static_prior: float = 1.0,
+    channel: str | None = None,
 ) -> int:
     """READ-TIME pooled sample count over several channels/one bin (SPEC §9.1).
 
@@ -630,7 +651,8 @@ def pooled_bin_n(
     (or 0). Never raises.
     """
     key = shademap_bin_key(sun_az, sun_el, doy)
-    return sum(n for n, _ in _pool_contributions(state, key, channels))
+    contributions = _pool_contributions(state, key, channels, _clamp_tau(static_prior), channel)
+    return sum(n for n, _ in contributions)
 
 
 def apply_shademap_to_beam(beam_w: float, *, tau: float) -> float:

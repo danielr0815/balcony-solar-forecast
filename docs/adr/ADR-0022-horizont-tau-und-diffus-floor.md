@@ -1,5 +1,7 @@
 # ADR-0022: Elevationsabhängiges Horizont-tau + Diffus-Floor/Wand-SVF
 
+**Anforderungen** REQ-GEO-0001 REQ-GEO-0002 REQ-CFG-0008 REQ-CFG-0037 REQ-CFG-0039 REQ-LRN-0008 REQ-BST-0008 REQ-UI-0003 REQ-PHY-0016 REQ-GEO-0003 REQ-GEO-0004 REQ-GEO-0005 REQ-GEO-0006 REQ-GEO-0007 REQ-GEO-0008 REQ-GEO-0009 REQ-GEO-0010 REQ-CFG-0028 REQ-CFG-0029 REQ-CFG-0030
+
 | | |
 |---|---|
 | **Status** | Accepted (0.22.0) |
@@ -9,9 +11,18 @@
 | **Evidenz** | 7-Tage-Morgen-Physik-Forensik (17.–24.07.2026, Offline-Reproduktion der Engine-Physik); Live-HA-Abzug 24.07. (Recorder-Stundenstatistiken); Begleit-Rechnung `ADR-0022-rechnungen-diffus-floor.md` (dieser Ordner) |
 | **Scope** | Ursprünglich Analyse + Design; in 0.22.0 umgesetzt (Thema 1 / H-A, Thema 2a / D2; D3 zurückgestellt). Zeilennummern bewusst vermieden; zitiert werden Module/Konzepte. |
 
+## Implementierungsstand am 27.12.2026
+
+H-A und D2 sind angenommen und umgesetzt. `core/horizon.py` wertet mit
+`transmittance_at` das Höhenprofil und mit `sky_view_factor` die diffuse
+Transmission aus (SPEC §5.2, §5.3 und §7.4). D3 bleibt zurückgestellt.
+Die [Begleitrechnung](ADR-0022-rechnungen-diffus-floor.md) ist ein
+Rechenanhang. `tests/core/test_horizon_diffuse_tau.py` trennt beide Pfade in
+`test_diffuse_tau_overrides_only_diffuse_not_beam_profile`.
+
 ---
 
-## 0. Executive Summary
+## 0. Executive Summary (Entwurf vom 24.07.2026)
 
 **Thema 1 (Horizont-tau):** Empfohlen wird **Option H-A** — ein optionales, pro
 Horizont-Zeile inline definiertes Elevationsprofil `tau_points: [[el, tau], …]`

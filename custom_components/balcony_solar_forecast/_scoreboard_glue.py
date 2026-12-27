@@ -27,7 +27,12 @@ from typing import Any
 from homeassistant.util import dt as dt_util
 
 from ._actuals import _daylight_hour_keys_in_local_day, _next_utc_hour_boundary
-from ._glue_util import _filter_hourly_to_local_day, _parse_aware_issue_stamp
+from ._glue_util import (
+    _effective_issue_time,
+    _filter_hourly_to_local_day,
+    _parse_aware_issue_stamp,
+    daily_dc_wh,
+)
 from ._nightly import (
     actuals_match_metering,
     daylight_weather_gaps,
@@ -75,11 +80,8 @@ async def score_scoreboard_day(coord, day: date) -> None:
     if not coord._scoreboard_enabled and iso not in coord._scoreboard_state.days:
         # A confirmed late issue may already have been withdrawn by the
         # nightly preflight. Keep that verdict for this exact issued version.
-        stamp = coord._store.confirmed_late_issued(iso)
-        if issued and stamp is not None:
-            effective = _effective_issue_time(IssuedSnapshot.from_dict(issued))
-            if effective is not None and effective.isoformat() == stamp:
-                return record_scoreboard_check(coord, iso, Exclusion.LATE_ISSUE)
+        if _has_publication_veto(coord, iso):
+            return discard_scoreboard_day(coord, iso)
         return record_scoreboard_check(coord, iso, Exclusion.DISABLED)
     actuals = coord._store.get_actuals(iso)
     # Need both the issued snapshot and the measured actuals to score a day;
@@ -203,14 +205,10 @@ async def score_scoreboard_day(coord, day: date) -> None:
         engine_wh = sum(corrected_hourly.values())
     engine_kwh = engine_wh / 1000.0
     # Measured site energy for the day = sum of the per-module actuals.
-    measured_kwh = (
-        sum(
-            float(v)
-            for v in actuals.values()
-            if isinstance(v, (int, float))
-        )
-        / 1000.0
-    )
+    measured_wh = daily_dc_wh(actuals)
+    if measured_wh is None:
+        return record_scoreboard_check(coord, iso, Exclusion.INVALID_DAY_ENERGY)
+    measured_kwh = measured_wh / 1000.0
     weather_class = coord._dominant_weather_class(snap, iso)
 
     # Engine hourly MAE: issued corrected hourly (Wh) vs measured hourly (Wh).
@@ -288,17 +286,20 @@ def discard_scoreboard_day(coord, iso: str) -> None:
         days = dict(state.days)
         del days[iso]
         state = replace(state, days=days)
+    if iso in state.ac_days:
+        # The publication veto also applies while AC scoring is paused.
+        state = replace(state, ac_days={day: score for day, score in state.ac_days.items() if day != iso})
     record_scoreboard_check(coord, iso, Exclusion.LATE_ISSUE, state=state)
 
 
-def _effective_issue_time(snap: IssuedSnapshot) -> datetime | None:
-    # Only the publication timestamp establishes that a forecast was issued.
-    # A recorded computation time is a lower bound on when this could happen.
-    issued = _parse_aware_issue_stamp(snap.issued_at)
-    if issued is None:
-        return None
-    computed = _parse_aware_issue_stamp(snap.computed_at)
-    return max(issued, computed) if computed is not None else issued
+def _has_publication_veto(coord, iso: str) -> bool:
+    """Older stores may retain a score alongside a confirmed veto."""
+    stamp = coord._store.confirmed_late_issued(iso)
+    if stamp is None:
+        return False
+    raw = coord._store.get_issued(iso)
+    effective = _effective_issue_time(IssuedSnapshot.from_dict(raw)) if raw else None
+    return effective is not None and effective.isoformat() == stamp
 
 
 class IssueTiming(Enum):
@@ -489,8 +490,13 @@ def scoreboard_summary(coord) -> dict[str, Any]:
                 valid_days[iso] = score
         except (TypeError, ValueError):
             continue
+    stored = coord._scoreboard_state
+    vetoed = {iso for iso in valid_days.keys() | stored.ac_days.keys() if _has_publication_veto(coord, iso)}
+    for iso in vetoed:
+        valid_days.pop(iso, None)
+    ac_days = {iso: score for iso, score in stored.ac_days.items() if iso not in vetoed}
     state = scoreboard_mod.trim_window(
-        replace(coord._scoreboard_state, days=valid_days), window_days=coord._scoreboard_window_days,
+        replace(stored, days=valid_days, ac_days=ac_days), window_days=coord._scoreboard_window_days,
     )
     summary = scoreboard_mod.scoreboard_summary(state, window_days=coord._scoreboard_window_days)
     summary["oldest_scored_date"] = min(state.days, default=None)

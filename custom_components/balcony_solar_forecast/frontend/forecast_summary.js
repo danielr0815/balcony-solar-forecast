@@ -71,7 +71,7 @@ function describe(display, get, language, zone) {
       timeZone: zone, hour: "2-digit", minute: "2-digit",
     }) ?? "—";
     return [
-      [de ? "Erwartet" : "Expected", sensor.state + " kWh"],
+      [de ? "Erwartet" : "Expected", sensor.state + " " + (a.unit_of_measurement || "kWh")],
       [de ? "Gemessen" : "Measured", wh(a.measured_wh)],
       [de ? "Geschätzte Lücke" : "Estimated gap", wh(a.estimated_gap_wh)],
       [de ? "Noch erwartet" : "Remaining", wh(a.remaining_wh)],
@@ -88,9 +88,22 @@ function describe(display, get, language, zone) {
     if (dc?.expected > 0) {
       rows.push([de ? "Belegte DC-Stunden" : "Verified DC hours", dc.n + " / " + dc.expected]);
       if (dc.mae_wh != null) rows.push([de ? "Mittlerer absoluter Fehler" : "Mean absolute error", wh(dc.mae_wh)]);
-      if (dc.latest === check?.date && dc.latest_quality === "sleep_consistent") {
-        rows.push([de ? "Randlücken passen zur Wechselrichter-Ruhezeit." : "Edge gaps match inverter sleep."]);
+      if (Number.isFinite(dc.nrmse_pct) && dc.nrmse_pct >= 0 &&
+          Number.isInteger(dc.nrmse_n) && dc.nrmse_n > 0 && dc.nrmse_n <= dc.n) {
+        rows.push([`DC nRMSE (${dc.nrmse_n} h)`, dc.nrmse_pct.toLocaleString(language) + " %"]);
       }
+    }
+    const quality = check?.date && dc?.latest === check.date ? dc.latest_quality : null;
+    if (quality === "sleep_consistent") {
+      rows.push([de ? "Randlücken passen zur Wechselrichter-Ruhezeit. Prüfe nur Ausfälle während der Produktion."
+                    : "Edge gaps match inverter sleep. Check only for outages during production."]);
+    } else if (["internal_gap", "low_coverage", "unverified_edges"].includes(quality) ||
+               ["incomplete_hourly_evidence", "low_coverage"].includes(check?.reason)) {
+      rows.push([de ? "Prüfe mit review_dc_day, welchen Modulen vollständige Stunden im Recorder fehlen."
+                    : "Use review_dc_day to see which modules lack complete hours in Recorder."]);
+    } else if (["dead_channel", "missing_actuals"].includes(check?.reason)) {
+      rows.push([de ? "Prüfe, ob der Recorder für diesen Tag DC-Leistung in W oder kW erfasst hat."
+                    : "Check whether Recorder logged DC power in W or kW for this day."]);
     }
     if (check?.date) rows.push([de ? "Letzte Prüfung" : "Last check", check.date]);
     if (check?.reason) rows.push([tr(scoreReasons[check.reason]) || (de ? "Tag nicht gewertet." : "Day not scored.")]);
@@ -119,6 +132,10 @@ class ForecastSummary extends HTMLElement {
   setConfig(config) {
     if (!Object.hasOwn(fields, config.display)) throw new Error("Missing summary display");
     this._config = { ...config };
+    // Hand-configured and older cards still discover both roles by default.
+    this._definitions = config.display === "health" && Array.isArray(config.measurement_roles)
+      ? fields.health.filter(([role]) => config.measurement_roles.includes(role))
+      : fields[config.display];
     this._last = null;
     if (this._hass) this.hass = this._hass;
   }
@@ -137,7 +154,7 @@ class ForecastSummary extends HTMLElement {
     this.shadowRoot.textContent = "";
   }
   _resolveIds(hass) {
-    return resolveEntities(this._config, this._registryList, hass, fields[this._config.display]);
+    return resolveEntities(this._config, this._registryList, hass, this._definitions);
   }
   set hass(hass) {
     this._hass = hass;

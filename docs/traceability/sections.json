@@ -1,0 +1,1679 @@
+{
+  "1": {
+    "requirement": "Die SPEC hält das geltende Verhalten mit dauerhaft zitierbaren Abschnitten und passender Versionsangabe fest.",
+    "symbols": [
+      "docs/SPEC.md",
+      "custom_components/balcony_solar_forecast/const.py::INTEGRATION_VERSION",
+      "scripts/release_guard.py::validate_versions"
+    ],
+    "adrs": [],
+    "id": "REQ-QUA-0026",
+    "case": "UC-0018"
+  },
+  "1.1": {
+    "requirement": "Der Vertragsstand entspricht der ausgelieferten Version und trennt heutiges Verhalten von der Historie.",
+    "symbols": [
+      "docs/SPEC.md",
+      "docs/HISTORIE.md",
+      "custom_components/balcony_solar_forecast/const.py::INTEGRATION_VERSION",
+      "scripts/release_guard.py::validate_versions"
+    ],
+    "adrs": [],
+    "gap": "Der Versionsvergleich allein belegt keine inhaltliche Prüfung.",
+    "id": "REQ-QUA-0027",
+    "case": "UC-0018"
+  },
+  "1.2": {
+    "requirement": "Der Wegweiser führt jeden nummerierten Hauptabschnitt auf.",
+    "symbols": [
+      "docs/SPEC.md"
+    ],
+    "adrs": [],
+    "id": "REQ-QUA-0028",
+    "case": "UC-0018"
+  },
+  "1.3": {
+    "requirement": "Verhaltensänderungen aktualisieren im selben PR den passenden Abschnitt und erhalten bestehende Nummern.",
+    "symbols": [
+      "docs/SPEC.md",
+      ".github/pull_request_template.md",
+      "scripts/trace_ids.py::build",
+      "scripts/trace_ids.py::read_catalog",
+      "scripts/trace_ids.py::check_ledger",
+      "scripts/trace_ids.py::read_links",
+      "scripts/trace_ids.py::export_graph"
+    ],
+    "adrs": [
+      "0028"
+    ],
+    "gap": "Die Tests prüfen Zitatziele und Version. Fachlich vollständige Änderungen im selben PR und die unveränderte Bedeutung alter Nummern erfordern Review.",
+    "id": "REQ-QUA-0029",
+    "case": "UC-0018"
+  },
+  "1.4": {
+    "requirement": "Automatische Prüfungen erkennen fehlende Verweise, undokumentierte Aktionen, Felder und Reparaturmeldungen sowie Versionsdrift.",
+    "symbols": [
+      "tests/test_spec_integrity.py",
+      "scripts/release_guard.py::validate_versions",
+      "scripts/check_traceability.py::check",
+      "scripts/trace_ids.py::build",
+      "scripts/trace_ids.py::read_catalog",
+      "scripts/trace_ids.py::check_ledger",
+      "scripts/trace_ids.py::read_links",
+      "scripts/trace_ids.py::export_graph",
+      "custom_components/balcony_solar_forecast/const.py::ISSUE_TRANSLATION_PLACEHOLDERS"
+    ],
+    "adrs": [
+      "0028"
+    ],
+    "id": "REQ-QUA-0030",
+    "case": "UC-0018"
+  },
+  "2": {
+    "requirement": "HA lädt je Anlage einen Coordinator, der Wetter und Lernstand bindet und nur vollständige Rechengenerationen veröffentlicht.",
+    "symbols": [
+      "custom_components/balcony_solar_forecast/_forecast_payload.py::ForecastWindow",
+      "custom_components/balcony_solar_forecast/_forecast_payload.py::dc_payload",
+      "custom_components/balcony_solar_forecast/_forecast_payload.py::ac_payload",
+      "custom_components/balcony_solar_forecast/__init__.py::async_setup_entry",
+      "custom_components/balcony_solar_forecast/coordinator.py::BalconySolarCoordinator._async_update_data",
+      "custom_components/balcony_solar_forecast/coordinator.py::BalconySolarCoordinator._compute",
+      "custom_components/balcony_solar_forecast/_generation.py::ForecastGeneration",
+      "custom_components/balcony_solar_forecast/_generation.py::freeze_result",
+      "scripts/check_core_imports.py::forbidden_imports",
+      "custom_components/balcony_solar_forecast/_glue_util.py::time_zone_state",
+      "custom_components/balcony_solar_forecast/__init__.py::async_setup",
+      "custom_components/balcony_solar_forecast/_generation.py::BoundHooks",
+      "custom_components/balcony_solar_forecast/coordinator.py::BalconySolarCoordinator.async_start_nightly_job"
+    ],
+    "adrs": [
+      "0027"
+    ],
+    "id": "REQ-SYS-0009",
+    "case": "UC-0007"
+  },
+  "3": {
+    "requirement": "Nur gültige Zeitreihen mit nutzbarem Nahintervall ersetzen den Wettercache, begrenzte Wiederholungen erhalten den Altersanker.",
+    "symbols": [
+      "custom_components/balcony_solar_forecast/fetcher.py::build_params",
+      "custom_components/balcony_solar_forecast/fetcher.py::validate_payload",
+      "custom_components/balcony_solar_forecast/fetcher.py::forecast_coverage",
+      "custom_components/balcony_solar_forecast/fetcher.py::parse_weather",
+      "custom_components/balcony_solar_forecast/fetcher.py::OpenMeteoFetcher._fetch_validated",
+      "custom_components/balcony_solar_forecast/_weather_cache.py::WeatherCache.restore",
+      "custom_components/balcony_solar_forecast/_weather_cache.py::WeatherCache.async_refresh",
+      "custom_components/balcony_solar_forecast/_weather_cache.py::WeatherCandidate",
+      "custom_components/balcony_solar_forecast/fetcher.py::OpenMeteoFetcher.async_fetch",
+      "custom_components/balcony_solar_forecast/fetcher.py::_parse_retry_after",
+      "custom_components/balcony_solar_forecast/fetcher.py::OpenMeteoFetcher._async_fetch_payload",
+      "custom_components/balcony_solar_forecast/_weather_cache.py::WeatherCache.weather",
+      "custom_components/balcony_solar_forecast/fetcher.py::radiation_coverage",
+      "custom_components/balcony_solar_forecast/fetcher.py::OpenMeteoFetcher._request_once"
+    ],
+    "adrs": [
+      "0026"
+    ],
+    "id": "REQ-WTH-0024",
+    "case": "UC-0003"
+  },
+  "4": {
+    "requirement": "Die Engine transponiert die Rohstrahlung für jede Ebene mit dem Sonnenstand zur Intervallmitte.",
+    "symbols": [
+      "custom_components/balcony_solar_forecast/core/engine.py::compute_forecast",
+      "custom_components/balcony_solar_forecast/core/solpos.py::sun_position",
+      "custom_components/balcony_solar_forecast/core/transpose.py::hay_davies_poa",
+      "custom_components/balcony_solar_forecast/core/plane_physics.py::poa_components"
+    ],
+    "adrs": [],
+    "id": "REQ-PHY-0019",
+    "case": "UC-0004"
+  },
+  "4.1": {
+    "requirement": "Der Sonnenstand bleibt nachts definiert und liefert zusammen mit der scheinbaren Sonnenzeit die astronomische Referenz.",
+    "symbols": [
+      "custom_components/balcony_solar_forecast/core/solpos.py::sun_position",
+      "custom_components/balcony_solar_forecast/core/solpos.py::hours_from_solar_noon",
+      "custom_components/balcony_solar_forecast/core/solpos.py::_refraction_correction"
+    ],
+    "adrs": [],
+    "id": "REQ-PHY-0020",
+    "case": "UC-0004"
+  },
+  "4.2": {
+    "requirement": "Der Haurwitz-Klarhimmel normiert gemessene Strahlung für Klassifikation und Lernfreigabe.",
+    "symbols": [
+      "custom_components/balcony_solar_forecast/core/clearsky.py::haurwitz_ghi",
+      "custom_components/balcony_solar_forecast/core/clearsky.py::clear_sky_index",
+      "custom_components/balcony_solar_forecast/core/clearsky.py::hourly_kc",
+      "custom_components/balcony_solar_forecast/core/bias.py::classify_forecast_slot",
+      "custom_components/balcony_solar_forecast/core/bootstrap_build.py::reconstruct_plane_hour"
+    ],
+    "adrs": [],
+    "id": "REQ-PHY-0021",
+    "case": "UC-0004"
+  },
+  "4.3": {
+    "requirement": "Hay-Davies berücksichtigt die Sonnendistanz, begrenzt R_b auf zehn und ordnet bei weniger als 3° den Diffusanteil der isotropen Komponente zu.",
+    "symbols": [
+      "custom_components/balcony_solar_forecast/core/transpose.py::_cos_incidence",
+      "custom_components/balcony_solar_forecast/core/transpose.py::hay_davies_poa",
+      "custom_components/balcony_solar_forecast/core/plane_physics.py::poa_components"
+    ],
+    "adrs": [],
+    "id": "REQ-PHY-0022",
+    "case": "UC-0004"
+  },
+  "4.4": {
+    "requirement": "Der ASHRAE-Faktor korrigiert Beam und Zirkumsolar vor Ermittlung der unverschatteten Lernreferenz.",
+    "symbols": [
+      "custom_components/balcony_solar_forecast/core/transpose.py::ashrae_iam",
+      "custom_components/balcony_solar_forecast/core/plane_physics.py::poa_components"
+    ],
+    "adrs": [],
+    "id": "REQ-PHY-0023",
+    "case": "UC-0004"
+  },
+  "4.5": {
+    "requirement": "Der optionale bifaziale Faktor von 1,0 bis 1,3 skaliert nur Beam und Zirkumsolar vor dem Horizont.",
+    "symbols": [
+      "custom_components/balcony_solar_forecast/core/plane_physics.py::poa_components",
+      "custom_components/balcony_solar_forecast/core/types.py::SiteConfig.from_dict",
+      "custom_components/balcony_solar_forecast/_site_validation.py::validate_site"
+    ],
+    "adrs": [],
+    "id": "REQ-PHY-0024",
+    "case": "UC-0004"
+  },
+  "4.6": {
+    "requirement": "Für den Bodenreflex ersetzt eine Schneedecke die konfigurierte oder voreingestellte Albedo.",
+    "symbols": [
+      "custom_components/balcony_solar_forecast/core/engine.py::_slot_albedo",
+      "custom_components/balcony_solar_forecast/core/transpose.py::hay_davies_poa",
+      "custom_components/balcony_solar_forecast/core/types.py::default_albedo"
+    ],
+    "adrs": [],
+    "id": "REQ-PHY-0025",
+    "case": "UC-0004"
+  },
+  "4.7": {
+    "requirement": "Strahlungswerte beschreiben Intervallmittel, der Sonnenstand gehört zur Slotmitte und die Energie zur Intervalllänge.",
+    "symbols": [
+      "custom_components/balcony_solar_forecast/fetcher.py::parse_weather",
+      "custom_components/balcony_solar_forecast/core/types.py::WeatherSlot.midpoint",
+      "custom_components/balcony_solar_forecast/core/engine.py::compute_forecast",
+      "custom_components/balcony_solar_forecast/core/curves.py::EnergyTotals.add"
+    ],
+    "adrs": [],
+    "id": "REQ-PHY-0026",
+    "case": "UC-0004"
+  },
+  "5": {
+    "requirement": "Der Horizont jeder Ebene beeinflusst den Direktstrahl über die Transmission und die diffuse Himmelsstrahlung über den Sichtfaktor.",
+    "symbols": [
+      "custom_components/balcony_solar_forecast/core/horizon.py::transmittance_at",
+      "custom_components/balcony_solar_forecast/core/horizon.py::sky_view_factor",
+      "custom_components/balcony_solar_forecast/core/plane_physics.py::static_beam_tau",
+      "custom_components/balcony_solar_forecast/core/plane_physics.py::poa_components",
+      "custom_components/balcony_solar_forecast/core/plane_physics.py::gate_split"
+    ],
+    "adrs": [
+      "0022",
+      "0024"
+    ],
+    "id": "REQ-GEO-0014",
+    "case": "UC-0005"
+  },
+  "5.1": {
+    "requirement": "Horizontzeilen prüfen Winkel, saisonale Werte, ansteigende Profilhöhen und den zulässigen Bereich der effektiven Diffusradianz.",
+    "symbols": [
+      "custom_components/balcony_solar_forecast/_site_validation.py::_validate_horizon",
+      "custom_components/balcony_solar_forecast/_site_validation.py::_validate_tau_point",
+      "custom_components/balcony_solar_forecast/_site_validation.py::_validate_tau_points",
+      "custom_components/balcony_solar_forecast/core/types.py::HorizonRow.from_dict",
+      "custom_components/balcony_solar_forecast/core/types.py::HorizonRow.to_dict"
+    ],
+    "adrs": [
+      "0022"
+    ],
+    "id": "REQ-GEO-0015",
+    "case": "UC-0005"
+  },
+  "5.2": {
+    "requirement": "Je Nachbarzeile wird zuerst das saisonale Höhenprofil ausgewertet und danach über den Azimut einschließlich Norddurchgang interpoliert.",
+    "symbols": [
+      "custom_components/balcony_solar_forecast/core/horizon.py::_azimuth_bracket",
+      "custom_components/balcony_solar_forecast/core/horizon.py::interp_elevation",
+      "custom_components/balcony_solar_forecast/core/horizon.py::foliage_fraction",
+      "custom_components/balcony_solar_forecast/core/horizon.py::_row_tau_at",
+      "custom_components/balcony_solar_forecast/core/horizon.py::transmittance_at",
+      "custom_components/balcony_solar_forecast/core/learning_inputs.py::hour_crosses_horizon"
+    ],
+    "adrs": [
+      "0022"
+    ],
+    "id": "REQ-GEO-0016",
+    "case": "UC-0005"
+  },
+  "5.3": {
+    "requirement": "Der Sichtfaktor integriert positive Einfallsgewichte, ersetzt das Strahlprofil bei gesetztem diffuse_tau und nutzt gleiche Geometrien erneut.",
+    "symbols": [
+      "custom_components/balcony_solar_forecast/core/horizon.py::_inner_elevation_integral",
+      "custom_components/balcony_solar_forecast/core/horizon.py::_resolved_diffuse_profile",
+      "custom_components/balcony_solar_forecast/core/horizon.py::_diffuse_view_integral",
+      "custom_components/balcony_solar_forecast/core/horizon.py::_sky_view_factor_cached",
+      "custom_components/balcony_solar_forecast/core/horizon.py::sky_view_factor"
+    ],
+    "adrs": [
+      "0022",
+      "0024"
+    ],
+    "id": "REQ-GEO-0017",
+    "case": "UC-0005"
+  },
+  "5.4": {
+    "requirement": "Unter der Horizontkante dämpft τ Beam und Zirkumsolar, während diffuse_tau ausschließlich auf den isotropen Anteil wirkt.",
+    "symbols": [
+      "custom_components/balcony_solar_forecast/core/plane_physics.py::static_beam_tau",
+      "custom_components/balcony_solar_forecast/core/plane_physics.py::poa_components",
+      "custom_components/balcony_solar_forecast/core/plane_physics.py::gate_split",
+      "custom_components/balcony_solar_forecast/core/horizon.py::sky_view_factor"
+    ],
+    "adrs": [
+      "0022"
+    ],
+    "gap": "Eine externe Versionierung privater Horizonttabellen ist betrieblich zu prüfen.",
+    "id": "REQ-GEO-0018",
+    "case": "UC-0005"
+  },
+  "6": {
+    "requirement": "Die Engine berechnet DC-Leistung aus Zelltemperatur und Modulwirkungsgrad und begrenzt die AC-Ausgabe je Wechselrichter.",
+    "symbols": [
+      "custom_components/balcony_solar_forecast/core/electrical.py::dc_power",
+      "custom_components/balcony_solar_forecast/core/electrical.py::clamp_groups",
+      "custom_components/balcony_solar_forecast/core/electrical.py::clamp_groups_ac",
+      "custom_components/balcony_solar_forecast/core/electrical.py::correct_groups",
+      "custom_components/balcony_solar_forecast/core/engine.py::compute_forecast"
+    ],
+    "adrs": [
+      "0024"
+    ],
+    "id": "REQ-ELE-0010",
+    "case": "UC-0004"
+  },
+  "6.1": {
+    "requirement": "Die Ross-Zelltemperatur berücksichtigt den pro Modul wählbaren Montagekoeffizienten.",
+    "symbols": [
+      "custom_components/balcony_solar_forecast/core/electrical.py::dc_power",
+      "custom_components/balcony_solar_forecast/core/plane_physics.py::dc_split",
+      "custom_components/balcony_solar_forecast/const.py::ROSS_COEFF"
+    ],
+    "adrs": [],
+    "id": "REQ-ELE-0011",
+    "case": "UC-0004"
+  },
+  "6.2": {
+    "requirement": "Der DC-Systemwirkungsgrad multipliziert die physikalische Modulleistung einmal.",
+    "symbols": [
+      "custom_components/balcony_solar_forecast/core/electrical.py::dc_power",
+      "custom_components/balcony_solar_forecast/core/types.py::PlaneConfig.from_dict"
+    ],
+    "adrs": [],
+    "id": "REQ-ELE-0012",
+    "case": "UC-0004"
+  },
+  "6.3": {
+    "requirement": "Nach dem nominellen DC-Clip wird AC aus dem tatsächlich servierten DC mit dem wirksamen Gruppenwirkungsgrad und der AC-Grenze gebildet.",
+    "symbols": [
+      "custom_components/balcony_solar_forecast/core/electrical.py::clamp_groups",
+      "custom_components/balcony_solar_forecast/core/electrical.py::clamp_groups_ac",
+      "custom_components/balcony_solar_forecast/core/electrical.py::correct_groups",
+      "custom_components/balcony_solar_forecast/core/engine.py::compute_forecast"
+    ],
+    "adrs": [
+      "0024"
+    ],
+    "id": "REQ-ELE-0013",
+    "case": "UC-0004"
+  },
+  "6.4": {
+    "requirement": "Korrekturen durchlaufen eine zweite anteilige Gruppenbegrenzung und auch die Bänder beachten die Leistungsgrenzen.",
+    "symbols": [
+      "custom_components/balcony_solar_forecast/core/electrical.py::clamp_groups",
+      "custom_components/balcony_solar_forecast/core/electrical.py::correct_groups",
+      "custom_components/balcony_solar_forecast/core/engine.py::compute_forecast",
+      "custom_components/balcony_solar_forecast/core/quantiles.py::band_curve_from_corrected"
+    ],
+    "adrs": [
+      "0024"
+    ],
+    "id": "REQ-ELE-0014",
+    "case": "UC-0004"
+  },
+  "6.5": {
+    "requirement": "Hauptsensoren liefern AC, während DC als eigene Mess-, Lern- und Diagnosebasis erhalten bleibt.",
+    "symbols": [
+      "custom_components/balcony_solar_forecast/_sensor_forecast.py::EnergyProductionSensor.native_value",
+      "custom_components/balcony_solar_forecast/_sensor_forecast.py::PowerNowSensor.native_value",
+      "custom_components/balcony_solar_forecast/_sensor_forecast.py::PowerNowDcSensor.native_value",
+      "custom_components/balcony_solar_forecast/_sensor_forecast.py::EnergyProductionDcSensor.native_value",
+      "custom_components/balcony_solar_forecast/core/engine.py::compute_forecast"
+    ],
+    "adrs": [
+      "0024"
+    ],
+    "id": "REQ-ELE-0015",
+    "case": "UC-0004"
+  },
+  "7": {
+    "requirement": "Setup und Rekonfiguration prüfen Standort, Module, Horizonte und Wechselrichter und unterscheiden Modell- von Anzeigeänderungen.",
+    "symbols": [
+      "custom_components/balcony_solar_forecast/config_flow.py::BalconySolarForecastConfigFlow.async_step_advanced",
+      "custom_components/balcony_solar_forecast/config_flow.py::BalconySolarForecastConfigFlow.async_step_guided_review",
+      "custom_components/balcony_solar_forecast/config_flow.py::BalconySolarForecastConfigFlow.async_step_reconfigure",
+      "custom_components/balcony_solar_forecast/_site_validation.py::validate_site",
+      "custom_components/balcony_solar_forecast/core/config_changes.py::site_changes"
+    ],
+    "adrs": [
+      "0022",
+      "0023",
+      "0025"
+    ],
+    "id": "REQ-CFG-0046",
+    "case": "UC-0001"
+  },
+  "7.1": {
+    "requirement": "Geführter und erweiterter Einstieg erstellen denselben Standortdatensatz, strukturelle Änderungen bleiben in entry.data.",
+    "symbols": [
+      "custom_components/balcony_solar_forecast/config_flow.py::BalconySolarForecastConfigFlow.async_step_user",
+      "custom_components/balcony_solar_forecast/config_flow.py::BalconySolarForecastConfigFlow.async_step_advanced",
+      "custom_components/balcony_solar_forecast/config_flow.py::BalconySolarForecastConfigFlow.async_step_guided",
+      "custom_components/balcony_solar_forecast/config_flow.py::BalconySolarForecastConfigFlow.async_step_guided_review",
+      "custom_components/balcony_solar_forecast/config_flow.py::BalconySolarForecastConfigFlow.async_step_reconfigure",
+      "custom_components/balcony_solar_forecast/config_flow.py::BalconySolarForecastConfigFlow.async_step_confirm_changes",
+      "custom_components/balcony_solar_forecast/config_flow.py::BalconySolarForecastOptionsFlow.async_step_init",
+      "custom_components/balcony_solar_forecast/config_flow.py::_current_values",
+      "custom_components/balcony_solar_forecast/config_flow.py::_options_schema",
+      "custom_components/balcony_solar_forecast/config_flow.py::_user_schema",
+      "custom_components/balcony_solar_forecast/config_flow.py::BalconySolarForecastConfigFlow.async_step_guided_panel",
+      "custom_components/balcony_solar_forecast/config_flow.py::BalconySolarForecastConfigFlow.async_step_guided_group",
+      "custom_components/balcony_solar_forecast/config_flow.py::BalconySolarForecastOptionsFlow"
+    ],
+    "adrs": [
+      "0023"
+    ],
+    "id": "REQ-CFG-0047",
+    "case": "UC-0001"
+  },
+  "7.2": {
+    "requirement": "Der Standort enthält Koordinaten und Module, optionale Strahlungsparameter und eine getrennt validierte AC-Messquelle.",
+    "symbols": [
+      "custom_components/balcony_solar_forecast/core/types.py::SiteConfig.from_dict",
+      "custom_components/balcony_solar_forecast/core/types.py::SiteConfig.to_dict",
+      "custom_components/balcony_solar_forecast/_site_validation.py::validate_site",
+      "custom_components/balcony_solar_forecast/config_flow.py::_validate_measurement_sources",
+      "custom_components/balcony_solar_forecast/config_flow.py::_validate_measurement_source"
+    ],
+    "adrs": [
+      "0023"
+    ],
+    "id": "REQ-CFG-0048",
+    "case": "UC-0001"
+  },
+  "7.3": {
+    "requirement": "Stabile Modul-IDs behalten ihre Lernzuordnung, Anzeigenamen bleiben eindeutig und DC-Messquellen dürfen nicht doppelt zählen.",
+    "symbols": [
+      "custom_components/balcony_solar_forecast/core/types.py::PlaneConfig.label",
+      "custom_components/balcony_solar_forecast/core/types.py::PlaneConfig.from_dict",
+      "custom_components/balcony_solar_forecast/core/types.py::PlaneConfig.to_dict",
+      "custom_components/balcony_solar_forecast/_site_validation.py::validate_site",
+      "custom_components/balcony_solar_forecast/_meter_bindings.py::conflicting_meters",
+      "custom_components/balcony_solar_forecast/select.py::ShadeProfileModuleSelect"
+    ],
+    "adrs": [
+      "0023",
+      "0025"
+    ],
+    "id": "REQ-CFG-0049",
+    "case": "UC-0001"
+  },
+  "7.4": {
+    "requirement": "Je Modul sind höchstens 64 Horizontzeilen mit gültigen Winkeln, Profilen und optionaler Diffusradianz zulässig.",
+    "symbols": [
+      "custom_components/balcony_solar_forecast/_site_validation.py::_validate_horizon",
+      "custom_components/balcony_solar_forecast/_site_validation.py::_validate_tau_points",
+      "custom_components/balcony_solar_forecast/core/types.py::HorizonRow.from_dict",
+      "custom_components/balcony_solar_forecast/core/types.py::HorizonRow.to_dict"
+    ],
+    "adrs": [
+      "0022"
+    ],
+    "id": "REQ-CFG-0050",
+    "case": "UC-0001"
+  },
+  "7.5": {
+    "requirement": "Eine Wechselrichtergruppe hat eine eindeutige Bezeichnung, gültige Grenzen und exklusiv zugeordnete Module.",
+    "symbols": [
+      "custom_components/balcony_solar_forecast/_site_validation.py::_validate_groups",
+      "custom_components/balcony_solar_forecast/core/types.py::InverterGroup.from_dict",
+      "custom_components/balcony_solar_forecast/core/types.py::InverterGroup.to_dict",
+      "custom_components/balcony_solar_forecast/core/electrical.py::clamp_groups",
+      "custom_components/balcony_solar_forecast/_site_validation.py::validate_site"
+    ],
+    "adrs": [
+      "0023",
+      "0024"
+    ],
+    "id": "REQ-CFG-0051",
+    "case": "UC-0001"
+  },
+  "7.6": {
+    "requirement": "Optionale Konfigurationsfelder werden nur bei Belegung gespeichert, kurvenwirksame Felder fließen in den Fingerprint ein.",
+    "symbols": [
+      "custom_components/balcony_solar_forecast/core/types.py::HorizonRow.to_dict",
+      "custom_components/balcony_solar_forecast/core/types.py::PlaneConfig.to_dict",
+      "custom_components/balcony_solar_forecast/core/types.py::InverterGroup.to_dict",
+      "custom_components/balcony_solar_forecast/core/types.py::SiteConfig.to_dict",
+      "custom_components/balcony_solar_forecast/core/config_fingerprint.py::site_fingerprint"
+    ],
+    "adrs": [
+      "0022",
+      "0025"
+    ],
+    "id": "REQ-CFG-0052",
+    "case": "UC-0018"
+  },
+  "7.7": {
+    "requirement": "Modelländerungen öffnen die Bias-Kovarianz bei erhaltenem θ und erneuern die abhängige Evidenz unter Schutz alter Archive.",
+    "symbols": [
+      "custom_components/balcony_solar_forecast/core/config_fingerprint.py::reset_drift_evidence",
+      "custom_components/balcony_solar_forecast/core/config_fingerprint.py::site_fingerprint",
+      "custom_components/balcony_solar_forecast/core/config_changes.py::site_changes",
+      "custom_components/balcony_solar_forecast/coordinator.py::BalconySolarCoordinator._reconcile_config_fingerprint",
+      "custom_components/balcony_solar_forecast/core/bias.py::reseed_day_ahead_bias",
+      "custom_components/balcony_solar_forecast/config_flow.py::BalconySolarForecastConfigFlow.async_step_confirm_changes"
+    ],
+    "adrs": [
+      "0022",
+      "0025"
+    ],
+    "id": "REQ-CFG-0053",
+    "case": "UC-0002"
+  },
+  "7.8": {
+    "requirement": "Die Beispielanlage ist ausdrücklich wählbar, neue Einträge beginnen neutral am HA-Standort mit einem ungemessenen Modul.",
+    "symbols": [
+      "custom_components/balcony_solar_forecast/const.py::DEFAULT_SITE",
+      "custom_components/balcony_solar_forecast/config_flow.py::_current_values",
+      "scripts/backfill.py::resolve_site_arg"
+    ],
+    "adrs": [
+      "0023"
+    ],
+    "gap": "Die Referenzkonfiguration erlaubt keine Aussage über den aktuellen Zustand einer Betreiberanlage.",
+    "id": "REQ-CFG-0054",
+    "case": "UC-0001"
+  },
+  "8": {
+    "requirement": "Wetterklasse und solarer Tagesabschnitt bilden gemeinsame Lernzellen, bei einer neuen Klassifizierung wird der vorige Stand zuerst gesichert.",
+    "symbols": [
+      "custom_components/balcony_solar_forecast/core/bias.py::classify_cloud",
+      "custom_components/balcony_solar_forecast/core/bias.py::classify_forecast_slot",
+      "custom_components/balcony_solar_forecast/core/bias.py::day_part_for_solar",
+      "custom_components/balcony_solar_forecast/core/bias.py::day_ahead_factor_solar",
+      "custom_components/balcony_solar_forecast/core/solpos.py::hours_from_solar_noon",
+      "custom_components/balcony_solar_forecast/coordinator.py::BalconySolarCoordinator._reconcile_config_fingerprint",
+      "custom_components/balcony_solar_forecast/coordinator.py::BalconySolarCoordinator._cloud_class_by_hour",
+      "custom_components/balcony_solar_forecast/coordinator.py::BalconySolarCoordinator._day_part_for_hourkey",
+      "custom_components/balcony_solar_forecast/_nightly_inputs.py::cloud_class_by_hour",
+      "custom_components/balcony_solar_forecast/_nightly_inputs.py::day_part_for_hourkey",
+      "custom_components/balcony_solar_forecast/core/bias.py::day_part_for_hour"
+    ],
+    "adrs": [],
+    "id": "REQ-WTH-0025",
+    "case": "UC-0010"
+  },
+  "9": {
+    "requirement": "Die Lernschichten verwenden jeweils ihre eigene Referenz und lassen sich bei ungenügender Evidenz zurückhalten.",
+    "symbols": [
+      "custom_components/balcony_solar_forecast/coordinator.py::BalconySolarCoordinator._build_learner_hooks",
+      "custom_components/balcony_solar_forecast/_nightly.py::train_and_guard",
+      "custom_components/balcony_solar_forecast/_nightly.py::train_inverter_cal",
+      "custom_components/balcony_solar_forecast/core/training_plan.py::plan_training",
+      "custom_components/balcony_solar_forecast/config_flow.py::_options_schema",
+      "custom_components/balcony_solar_forecast/core/engine.py::compute_forecast",
+      "custom_components/balcony_solar_forecast/core/engine.py::LearnerHooks"
+    ],
+    "adrs": [
+      "0024"
+    ],
+    "id": "REQ-LRN-0074",
+    "case": "UC-0010"
+  },
+  "9.1": {
+    "requirement": "Pro Modul und Sonnenstand lernt die Schattenkarte die begrenzte Transmission gegen den ungedämpften Strahl und verwirft ungeeignete Lernstunden.",
+    "symbols": [
+      "custom_components/balcony_solar_forecast/core/plane_physics.py::dc_shade_reference",
+      "custom_components/balcony_solar_forecast/core/learning_inputs.py::hour_crosses_horizon",
+      "custom_components/balcony_solar_forecast/core/learning_inputs.py::train_channel",
+      "custom_components/balcony_solar_forecast/core/shademap.py::is_quasi_clear",
+      "custom_components/balcony_solar_forecast/core/shademap.py::geometry_transmittance",
+      "custom_components/balcony_solar_forecast/core/shademap.py::update_bin",
+      "custom_components/balcony_solar_forecast/core/shademap.py::effective_tau",
+      "custom_components/balcony_solar_forecast/_nightly.py::train_shademap",
+      "custom_components/balcony_solar_forecast/coordinator.py::BalconySolarCoordinator._day_is_measured_clear",
+      "custom_components/balcony_solar_forecast/coordinator.py::BalconySolarCoordinator._slow_active",
+      "custom_components/balcony_solar_forecast/coordinator.py::BalconySolarCoordinator._bind_beam_tau",
+      "custom_components/balcony_solar_forecast/_nightly_quality.py::day_is_measured_clear",
+      "custom_components/balcony_solar_forecast/core/shademap.py::dump_polar_table",
+      "custom_components/balcony_solar_forecast/core/shademap.py::beam_referenced_t"
+    ],
+    "adrs": [
+      "0022"
+    ],
+    "id": "REQ-LRN-0075",
+    "case": "UC-0010"
+  },
+  "9.2": {
+    "requirement": "Module bewahren getrennte Verläufe und bündeln geeignete Beiträge derselben Verschattungsgruppe erst beim Lesen nach Stichprobenzahl.",
+    "symbols": [
+      "custom_components/balcony_solar_forecast/core/types.py::PlaneConfig.shade_channel",
+      "custom_components/balcony_solar_forecast/coordinator.py::BalconySolarCoordinator._build_shade_pool_map",
+      "custom_components/balcony_solar_forecast/coordinator.py::BalconySolarCoordinator._bind_beam_tau",
+      "custom_components/balcony_solar_forecast/core/shademap.py::_pool_contributions",
+      "custom_components/balcony_solar_forecast/core/shademap.py::effective_tau_pooled",
+      "custom_components/balcony_solar_forecast/core/shademap.py::pooled_bin_n"
+    ],
+    "adrs": [],
+    "id": "REQ-LRN-0076",
+    "case": "UC-0010"
+  },
+  "9.3": {
+    "requirement": "Der Gruppenvorschlag vergleicht gemeinsame Bins gewichtet und vereint Gruppen nur bei hinreichender Ähnlichkeit aller Kreuzpaare.",
+    "symbols": [
+      "custom_components/balcony_solar_forecast/core/shademap.py::channel_similarity",
+      "custom_components/balcony_solar_forecast/core/shademap.py::suggest_shade_groups",
+      "custom_components/balcony_solar_forecast/_services.py::_handle_suggest_shade_groups"
+    ],
+    "adrs": [],
+    "id": "REQ-LRN-0077",
+    "case": "UC-0010"
+  },
+  "9.4": {
+    "requirement": "Der transiente Intraday-Faktor bewertet aktuelle Messungen gegen die bereits langsam korrigierte Kurve und schließt Sättigung sowie ungeeignete Randstunden aus.",
+    "symbols": [
+      "custom_components/balcony_solar_forecast/core/bias.py::compute_intraday_scalar",
+      "custom_components/balcony_solar_forecast/core/intraday.py::reference_power",
+      "custom_components/balcony_solar_forecast/core/intraday.py::censored_sample",
+      "custom_components/balcony_solar_forecast/coordinator.py::BalconySolarCoordinator._advance_intraday_tick",
+      "custom_components/balcony_solar_forecast/coordinator.py::BalconySolarCoordinator._build_intraday_sample",
+      "custom_components/balcony_solar_forecast/coordinator.py::BalconySolarCoordinator._intraday_reference",
+      "custom_components/balcony_solar_forecast/coordinator.py::BalconySolarCoordinator._async_rearm_intraday_ring",
+      "custom_components/balcony_solar_forecast/core/engine.py::compute_forecast",
+      "custom_components/balcony_solar_forecast/_intraday.py::IntradayTick",
+      "custom_components/balcony_solar_forecast/_intraday.py::advance",
+      "custom_components/balcony_solar_forecast/_intraday.py::SamplingBasis.reference",
+      "custom_components/balcony_solar_forecast/_intraday.py::SamplingBasis.live_sample",
+      "custom_components/balcony_solar_forecast/_intraday.py::SamplingBasis.recorder_samples",
+      "custom_components/balcony_solar_forecast/_intraday.py::read_port_stats",
+      "custom_components/balcony_solar_forecast/core/bias.py::apply_intraday_scalar"
+    ],
+    "adrs": [
+      "0024"
+    ],
+    "id": "REQ-LRN-0078",
+    "case": "UC-0009"
+  },
+  "9.5": {
+    "requirement": "θ lernt je eindeutiger Wetter- und Sonnenzeitzelle gegen die gemessene Teilmenge der Slow-only-Kurve und wirkt erst nach ausreichendem Training.",
+    "symbols": [
+      "custom_components/balcony_solar_forecast/core/bias.py::day_ahead_factor_solar",
+      "custom_components/balcony_solar_forecast/core/bias.py::_rls_step",
+      "custom_components/balcony_solar_forecast/core/bias.py::train_day_ahead_bias",
+      "custom_components/balcony_solar_forecast/core/learning_inputs.py::hourly_learning_weather",
+      "custom_components/balcony_solar_forecast/core/learning_inputs.py::day_ahead_samples",
+      "custom_components/balcony_solar_forecast/_nightly.py::train_day_ahead",
+      "custom_components/balcony_solar_forecast/core/types.py::BiasState.get_bias",
+      "custom_components/balcony_solar_forecast/coordinator.py::BalconySolarCoordinator._build_learner_hooks",
+      "custom_components/balcony_solar_forecast/coordinator.py::BalconySolarCoordinator._day_ahead_active",
+      "custom_components/balcony_solar_forecast/coordinator.py::BalconySolarCoordinator.async_reset_day_ahead_bias",
+      "custom_components/balcony_solar_forecast/core/bias.py::apply_day_ahead_bias"
+    ],
+    "adrs": [
+      "0024"
+    ],
+    "id": "REQ-LRN-0079",
+    "case": "UC-0010"
+  },
+  "9.6": {
+    "requirement": "Die an den AC-Zähler gebundene η-Kalibrierung verwendet vollständige AC/DC-Messpaare ab 100 W DC mit ausreichendem Abstand zur Gruppengrenze.",
+    "symbols": [
+      "custom_components/balcony_solar_forecast/_nightly.py::train_inverter_cal",
+      "custom_components/balcony_solar_forecast/core/inverter_cal.py::eligible_ratio",
+      "custom_components/balcony_solar_forecast/core/inverter_cal.py::update",
+      "custom_components/balcony_solar_forecast/core/inverter_cal.py::effective_eta",
+      "custom_components/balcony_solar_forecast/coordinator.py::BalconySolarCoordinator._inverter_cal_source",
+      "custom_components/balcony_solar_forecast/coordinator.py::BalconySolarCoordinator._trusted_inverter_eta",
+      "custom_components/balcony_solar_forecast/_nightly.py::snapshot_issued",
+      "custom_components/balcony_solar_forecast/_curve_audit.py::summary",
+      "custom_components/balcony_solar_forecast/_issued_response.py::_IssuedHours.ac_curve"
+    ],
+    "adrs": [
+      "0024"
+    ],
+    "id": "REQ-LRN-0080",
+    "case": "UC-0010"
+  },
+  "9.7": {
+    "requirement": "Der Nachtlauf verarbeitet abgeschlossene Ortstage in Reihenfolge und trennt Nachmessung und Bewertung vom jeweils einmaligen Lernen.",
+    "symbols": [
+      "custom_components/balcony_solar_forecast/_nightly.py::async_nightly_job",
+      "custom_components/balcony_solar_forecast/_nightly.py::_train_and_score_day",
+      "custom_components/balcony_solar_forecast/_nightly.py::catchup_days",
+      "custom_components/balcony_solar_forecast/_nightly.py::snapshot_issued",
+      "custom_components/balcony_solar_forecast/_nightly.py::train_and_guard",
+      "custom_components/balcony_solar_forecast/_nightly.py::train_inverter_cal",
+      "custom_components/balcony_solar_forecast/_actuals.py::_complete_hourly_rows",
+      "custom_components/balcony_solar_forecast/_actuals.py::_actuals_from_stats",
+      "custom_components/balcony_solar_forecast/_actuals.py::_stat_row_hour_key",
+      "custom_components/balcony_solar_forecast/_dc_review.py::_lost_history",
+      "custom_components/balcony_solar_forecast/coordinator.py::BalconySolarCoordinator._async_read_actuals",
+      "custom_components/balcony_solar_forecast/coordinator.py::BalconySolarCoordinator._async_read_daily_actuals",
+      "custom_components/balcony_solar_forecast/coordinator.py::BalconySolarCoordinator._train_shademap",
+      "custom_components/balcony_solar_forecast/coordinator.py::BalconySolarCoordinator._train_day_ahead",
+      "custom_components/balcony_solar_forecast/coordinator.py::BalconySolarCoordinator.async_startup_catchup",
+      "custom_components/balcony_solar_forecast/core/learning_inputs.py::day_ahead_samples",
+      "custom_components/balcony_solar_forecast/core/learning_inputs.py::train_channel",
+      "custom_components/balcony_solar_forecast/_glue_util.py::time_zone_state",
+      "custom_components/balcony_solar_forecast/_glue_util.py::issue_time_zone_matches",
+      "custom_components/balcony_solar_forecast/_nightly.py::_withdraw_if_confirmed_late",
+      "custom_components/balcony_solar_forecast/core/learning_inputs.py::solar_hour_part",
+      "custom_components/balcony_solar_forecast/_actuals.py::DCRead",
+      "custom_components/balcony_solar_forecast/_actuals.py::_EdgeBucket",
+      "custom_components/balcony_solar_forecast/_actuals.py::_daylight_hours_in_local_day",
+      "custom_components/balcony_solar_forecast/_nightly_measurements.py::archived_day_matches_time_zone",
+      "custom_components/balcony_solar_forecast/_nightly_measurements.py::store_hourly_actuals",
+      "custom_components/balcony_solar_forecast/_nightly_quality.py::learning_basis_digest",
+      "custom_components/balcony_solar_forecast/_nightly_inputs.py::day_ahead_training_samples",
+      "custom_components/balcony_solar_forecast/_nightly_inputs.py::shademap_inputs"
+    ],
+    "adrs": [
+      "0026"
+    ],
+    "id": "REQ-LRN-0081",
+    "case": "UC-0010"
+  },
+  "9.8": {
+    "requirement": "Unplausible Messungen und Produktionsausfall sperren das Training, anhaltende Drift kann die betroffene Schicht abschalten und zurücksetzen.",
+    "symbols": [
+      "custom_components/balcony_solar_forecast/core/measurement_quality.py::frozen_hourly",
+      "custom_components/balcony_solar_forecast/core/measurement_quality.py::production_collapsed",
+      "custom_components/balcony_solar_forecast/core/training_plan.py::plan_training",
+      "custom_components/balcony_solar_forecast/_nightly_quality.py::is_collapse_day",
+      "custom_components/balcony_solar_forecast/_nightly.py::update_drift",
+      "custom_components/balcony_solar_forecast/core/drift.py::daylight_errors",
+      "custom_components/balcony_solar_forecast/core/drift.py::evaluate_day",
+      "custom_components/balcony_solar_forecast/_nightly.py::_apply_drift_decision",
+      "custom_components/balcony_solar_forecast/_nightly.py::restore_layer_snapshot",
+      "custom_components/balcony_solar_forecast/_nightly.py::maybe_push_rollback_snapshot",
+      "custom_components/balcony_solar_forecast/coordinator.py::BalconySolarCoordinator.async_rollback_learners",
+      "custom_components/balcony_solar_forecast/core/daylight.py::daylight_hour_keys",
+      "custom_components/balcony_solar_forecast/core/types.py::LearnerSnapshot.to_dict",
+      "custom_components/balcony_solar_forecast/core/types.py::LearnerSnapshot.from_dict",
+      "custom_components/balcony_solar_forecast/coordinator.py::BalconySolarCoordinator.rebuild_learner_config",
+      "custom_components/balcony_solar_forecast/coordinator.py::BalconySolarCoordinator._set_collapse_frozen_date",
+      "custom_components/balcony_solar_forecast/coordinator.py::BalconySolarCoordinator._latest_drift_mae",
+      "custom_components/balcony_solar_forecast/coordinator.py::BalconySolarCoordinator._load_learner_states",
+      "custom_components/balcony_solar_forecast/core/bootstrap_build.py::accumulate_days",
+      "custom_components/balcony_solar_forecast/core/learner_config.py::plan_transition",
+      "custom_components/balcony_solar_forecast/_nightly_quality.py::_evaluate_drift_day",
+      "custom_components/balcony_solar_forecast/_glue_util.py::_usable_power",
+      "custom_components/balcony_solar_forecast/_services.py::_handle_rollback_learners"
+    ],
+    "adrs": [],
+    "id": "REQ-LRN-0082",
+    "case": "UC-0010"
+  },
+  "10": {
+    "requirement": "Fehlende Kanäle, wiederholte Verwürfe und unplausible η-Verhältnisse werden ursachenbezogen gemeldet, ohne Anlauf- oder Nachholeffekte doppelt zu zählen.",
+    "symbols": [
+      "custom_components/balcony_solar_forecast/_channel_health.py::missing_actual_entities",
+      "custom_components/balcony_solar_forecast/_channel_health.py::check_actual_channels",
+      "custom_components/balcony_solar_forecast/_channel_health.py::_record_actuals_outcome",
+      "custom_components/balcony_solar_forecast/_channel_health.py::_day_was_ours",
+      "custom_components/balcony_solar_forecast/_channel_health.py::_reconcile_eta_source",
+      "custom_components/balcony_solar_forecast/_channel_health.py::_record_eta_calibration_outcome",
+      "custom_components/balcony_solar_forecast/_channel_health.py::learning_health_summary",
+      "custom_components/balcony_solar_forecast/_actuals.py::_actuals_from_stats",
+      "custom_components/balcony_solar_forecast/_channel_health.py::record_actuals_outcome"
+    ],
+    "adrs": [],
+    "id": "REQ-DIA-0025",
+    "case": "UC-0014"
+  },
+  "11": {
+    "requirement": "Historische Fehler bilden Quantilbänder, die optionale Ensembleprognose darf nur die äußeren Grenzen erweitern.",
+    "symbols": [
+      "custom_components/balcony_solar_forecast/core/quantiles.py::bands_for_bin",
+      "custom_components/balcony_solar_forecast/core/quantiles.py::train_quantiles",
+      "custom_components/balcony_solar_forecast/core/ensembleband.py::ensemble_band_factors",
+      "custom_components/balcony_solar_forecast/core/ensembleband.py::fuse_bands",
+      "custom_components/balcony_solar_forecast/coordinator.py::BalconySolarCoordinator._build_learner_hooks",
+      "custom_components/balcony_solar_forecast/core/quantiles.py::band_curve_from_corrected"
+    ],
+    "adrs": [],
+    "id": "REQ-UNC-0014",
+    "case": "UC-0011"
+  },
+  "11.1": {
+    "requirement": "Je Zelle liefern datumsgefensterte Verhältnisse von Messung zu ausgegebener Korrektur erst bei genügend Stichproben und Tagen eine empirische Spreizung.",
+    "symbols": [
+      "custom_components/balcony_solar_forecast/core/quantiles.py::windowed_samples",
+      "custom_components/balcony_solar_forecast/core/quantiles.py::empirical_percentile",
+      "custom_components/balcony_solar_forecast/core/quantiles.py::bands_for_bin",
+      "custom_components/balcony_solar_forecast/core/quantiles.py::train_quantiles",
+      "custom_components/balcony_solar_forecast/_nightly.py::train_quantiles_day",
+      "custom_components/balcony_solar_forecast/_nightly_inputs.py::quantile_samples",
+      "custom_components/balcony_solar_forecast/core/quantile_readiness.py::dated_evidence_days"
+    ],
+    "adrs": [],
+    "id": "REQ-UNC-0015",
+    "case": "UC-0011"
+  },
+  "11.2": {
+    "requirement": "DC- und AC-Bänder beachten getrennte Obergrenzen, die AC-Punktprognose bleibt eigenständig und der Tageswert P10 entfernt positive Intraday-Verstärkung.",
+    "symbols": [
+      "custom_components/balcony_solar_forecast/core/engine.py::compute_forecast",
+      "custom_components/balcony_solar_forecast/_dayahead.py::DayAhead._slot_strips",
+      "custom_components/balcony_solar_forecast/_dayahead.py::DayAhead.ac_p10_kwh",
+      "custom_components/balcony_solar_forecast/_forecast_payload.py::quantile_curves",
+      "custom_components/balcony_solar_forecast/_forecast_payload.py::_quantile_curves_ac",
+      "custom_components/balcony_solar_forecast/_forecast_presenter.py::_band_blocks",
+      "custom_components/balcony_solar_forecast/_forecast_presenter.py::_hourly_from_slots",
+      "custom_components/balcony_solar_forecast/_sensor_forecast.py::EnergyBandSensor.native_value",
+      "custom_components/balcony_solar_forecast/_sensor_forecast.py::EnergyProductionSensor.extra_state_attributes",
+      "custom_components/balcony_solar_forecast/core/quantiles.py::band_curve_from_corrected"
+    ],
+    "adrs": [
+      "0024"
+    ],
+    "id": "REQ-UNC-0016",
+    "case": "UC-0011"
+  },
+  "11.3": {
+    "requirement": "Das optionale Wetterensemble erweitert die äußeren Quantile per Hüllkurve und lässt den Median und die Verfügbarkeit unverändert.",
+    "symbols": [
+      "custom_components/balcony_solar_forecast/fetcher.py::build_ensemble_params",
+      "custom_components/balcony_solar_forecast/fetcher.py::validate_ensemble",
+      "custom_components/balcony_solar_forecast/fetcher.py::parse_ensemble",
+      "custom_components/balcony_solar_forecast/core/ensembleband.py::ensemble_band_factors",
+      "custom_components/balcony_solar_forecast/core/ensembleband.py::fuse_bands",
+      "custom_components/balcony_solar_forecast/coordinator.py::BalconySolarCoordinator._async_update_ensemble",
+      "custom_components/balcony_solar_forecast/coordinator.py::BalconySolarCoordinator._det_ghi_by_hour",
+      "custom_components/balcony_solar_forecast/_sensor_forecast.py::EnergyBandSensor.extra_state_attributes",
+      "custom_components/balcony_solar_forecast/fetcher.py::OpenMeteoFetcher.async_fetch_ensemble_raw"
+    ],
+    "adrs": [],
+    "id": "REQ-UNC-0017",
+    "case": "UC-0011"
+  },
+  "11.4": {
+    "requirement": "P50 dient als Planungshilfe, P10 als konservative Reserve und P90 als Hinweis zur Lastverschiebung.",
+    "symbols": [
+      "docs/SPEC.md"
+    ],
+    "adrs": [],
+    "gap": "Anwendungsempfehlung für externe Verbraucher. Die Integration gibt kein eigenständiges AC-P50 aus und steuert keine Lasten.",
+    "id": "REQ-UNC-0018",
+    "case": "UC-0011"
+  },
+  "12": {
+    "requirement": "Bootstrap rekonstruiert Lernzustände aus historischer Strahlung und Messwerten, prüft deren Herkunft und erlaubt eine Vorschau vor Übernahme.",
+    "symbols": [
+      "custom_components/balcony_solar_forecast/_bootstrap.py::async_run_bootstrap",
+      "custom_components/balcony_solar_forecast/_bootstrap.py::_run_locked",
+      "custom_components/balcony_solar_forecast/core/bootstrap_build.py::accumulate_days",
+      "custom_components/balcony_solar_forecast/core/bootstrap_build.py::build_bootstrap_json",
+      "custom_components/balcony_solar_forecast/store.py::ForecastStore.plan_bootstrap",
+      "custom_components/balcony_solar_forecast/store.py::ForecastStore.async_apply_bootstrap"
+    ],
+    "adrs": [],
+    "id": "REQ-BST-0017",
+    "case": "UC-0012"
+  },
+  "12.1": {
+    "requirement": "Vortagswetter hat Vorrang, eingeschränkte Herkunft darf bei erfüllten Schutzregeln nur das Geometrietraining stützen.",
+    "symbols": [
+      "custom_components/balcony_solar_forecast/core/openmeteo_backfill.py::parse_hourly_payload",
+      "custom_components/balcony_solar_forecast/core/openmeteo_backfill.py::fetch_weather_range",
+      "custom_components/balcony_solar_forecast/core/openmeteo_backfill.py::_get_json",
+      "custom_components/balcony_solar_forecast/core/bootstrap_build.py::weather_provenance",
+      "custom_components/balcony_solar_forecast/core/bootstrap_build.py::_process_day_impl",
+      "custom_components/balcony_solar_forecast/core/openmeteo_backfill.py::_UnsupportedRequest",
+      "custom_components/balcony_solar_forecast/core/openmeteo_backfill.py::_num"
+    ],
+    "adrs": [],
+    "id": "REQ-BST-0018",
+    "case": "UC-0012"
+  },
+  "12.2": {
+    "requirement": "run_bootstrap verwendet die aktuelle Anlage und den Recorder, sperrt parallele Läufe und importiert erst bei ausdrücklich deaktivierter Vorschau.",
+    "symbols": [
+      "custom_components/balcony_solar_forecast/_bootstrap.py::async_run_bootstrap",
+      "custom_components/balcony_solar_forecast/_bootstrap.py::_run_locked",
+      "custom_components/balcony_solar_forecast/_bootstrap.py::_resolve_range",
+      "custom_components/balcony_solar_forecast/_bootstrap.py::_fetch_weather",
+      "custom_components/balcony_solar_forecast/_bootstrap.py::_read_hourly_actuals",
+      "custom_components/balcony_solar_forecast/_bootstrap.py::_build_accumulator",
+      "custom_components/balcony_solar_forecast/_operations.py::LearnerOperations.work",
+      "custom_components/balcony_solar_forecast/_operations.py::LearnerOperations.close",
+      "custom_components/balcony_solar_forecast/coordinator.py::BalconySolarCoordinator.async_import_bootstrap",
+      "custom_components/balcony_solar_forecast/_bootstrap.py::_check_zone",
+      "custom_components/balcony_solar_forecast/_bootstrap.py::_date_windows"
+    ],
+    "adrs": [
+      "0023"
+    ],
+    "id": "REQ-BST-0019",
+    "case": "UC-0012"
+  },
+  "12.3": {
+    "requirement": "Der CLI-Backfill verlangt eine Standortdatei oder eine ausdrückliche Beispielwahl und gibt der Datei Vorrang.",
+    "symbols": [
+      "scripts/backfill.py::resolve_site_arg",
+      "scripts/backfill.py::fetch_lts_hourly",
+      "scripts/backfill.py::main",
+      "scripts/backfill.py::_lts_windows"
+    ],
+    "adrs": [
+      "0023"
+    ],
+    "id": "REQ-BST-0020",
+    "case": "UC-0012"
+  },
+  "12.4": {
+    "requirement": "HA und CLI rekonstruieren lokale Tage mit gleicher Physik und verwenden für jeden Tag nur den zuvor bekannten Lernstand.",
+    "symbols": [
+      "custom_components/balcony_solar_forecast/core/openmeteo_backfill.py::parse_hourly_payload",
+      "custom_components/balcony_solar_forecast/core/bootstrap_build.py::reconstruct_plane_hour",
+      "custom_components/balcony_solar_forecast/core/bootstrap_build.py::_process_day_impl",
+      "custom_components/balcony_solar_forecast/core/bootstrap_build.py::accumulate_days",
+      "custom_components/balcony_solar_forecast/core/daylight.py::daylight_hour_keys",
+      "custom_components/balcony_solar_forecast/core/plane_physics.py::poa_components",
+      "custom_components/balcony_solar_forecast/core/plane_physics.py::dc_split",
+      "custom_components/balcony_solar_forecast/core/bootstrap_build.py::build_bootstrap_json",
+      "custom_components/balcony_solar_forecast/core/openmeteo_backfill.py::_get_json",
+      "custom_components/balcony_solar_forecast/core/learning_inputs.py::solar_hour_part",
+      "custom_components/balcony_solar_forecast/core/bootstrap_build.py::HourlyWeather",
+      "custom_components/balcony_solar_forecast/core/bootstrap_build.py::PlaneHourReconstruction",
+      "custom_components/balcony_solar_forecast/core/bootstrap_build.py::_resolve_hourly_measured",
+      "custom_components/balcony_solar_forecast/core/bootstrap_build.py::_filter_actuals_for_day"
+    ],
+    "adrs": [
+      "0022",
+      "0024",
+      "0026"
+    ],
+    "id": "REQ-BST-0021",
+    "case": "UC-0012"
+  },
+  "12.5": {
+    "requirement": "Ein Import prüft Ziel, Signatur, Herkunft und Speicherbarkeit und ersetzt erst nach bestätigter Sicherung die zugelassenen Lernbereiche.",
+    "symbols": [
+      "custom_components/balcony_solar_forecast/_services.py::_handle_import_bootstrap",
+      "custom_components/balcony_solar_forecast/_services.py::_bootstrap_target",
+      "custom_components/balcony_solar_forecast/coordinator.py::BalconySolarCoordinator.async_import_bootstrap",
+      "custom_components/balcony_solar_forecast/core/bootstrap_build.py::site_signature",
+      "custom_components/balcony_solar_forecast/_store_bootstrap.py::_validate_bootstrap_training",
+      "custom_components/balcony_solar_forecast/store.py::ForecastStore.plan_bootstrap",
+      "custom_components/balcony_solar_forecast/store.py::ForecastStore.async_apply_bootstrap",
+      "custom_components/balcony_solar_forecast/_store_bootstrap.py::ingest_bootstrap",
+      "custom_components/balcony_solar_forecast/_store_provenance.py::_coerce_bootstrap_provenance",
+      "custom_components/balcony_solar_forecast/core/shademap.py::ingest_bootstrap_shademap",
+      "custom_components/balcony_solar_forecast/core/bootstrap_build.py::build_bootstrap_json"
+    ],
+    "adrs": [
+      "0025"
+    ],
+    "id": "REQ-BST-0022",
+    "case": "UC-0012"
+  },
+  "12.6": {
+    "requirement": "Historische Quantile verwenden die erneut begrenzte Vorabprognose der gemessenen Module und dieselben Tages- und Fenstergrenzen wie der Nachtlauf.",
+    "symbols": [
+      "custom_components/balcony_solar_forecast/core/bootstrap_build.py::_process_day_impl",
+      "custom_components/balcony_solar_forecast/core/bootstrap_build.py::accumulate_days",
+      "custom_components/balcony_solar_forecast/core/bootstrap_build.py::build_bootstrap_json",
+      "custom_components/balcony_solar_forecast/core/quantiles.py::train_quantiles",
+      "custom_components/balcony_solar_forecast/core/electrical.py::correct_groups"
+    ],
+    "adrs": [
+      "0024"
+    ],
+    "id": "REQ-BST-0023",
+    "case": "UC-0012"
+  },
+  "13": {
+    "requirement": "Mit zunehmendem Wetteralter wechselt die Ausgabe von frisch über Cache und reine Physik zu nicht verfügbar und weist den Zustand sichtbar aus.",
+    "symbols": [
+      "custom_components/balcony_solar_forecast/_weather_cache.py::WeatherCache.age",
+      "custom_components/balcony_solar_forecast/_weather_cache.py::WeatherCache.status_for_age",
+      "custom_components/balcony_solar_forecast/_weather_cache.py::WeatherCache.async_refresh",
+      "custom_components/balcony_solar_forecast/coordinator.py::BalconySolarCoordinator._async_update_data",
+      "custom_components/balcony_solar_forecast/coordinator.py::BalconySolarCoordinator._build_learner_hooks",
+      "custom_components/balcony_solar_forecast/coordinator.py::BalconySolarCoordinator._status_for_age",
+      "custom_components/balcony_solar_forecast/binary_sensor.py::DegradedSensor.is_on",
+      "custom_components/balcony_solar_forecast/_generation.py::BoundHooks"
+    ],
+    "adrs": [
+      "0027"
+    ],
+    "id": "REQ-SYS-0010",
+    "case": "UC-0014"
+  },
+  "14": {
+    "requirement": "HA liefert getrennte AC- und DC-Prognosen, Messwerte, Zeitreihen und Diagnosen mit erkennbarem Ausgabestatus.",
+    "symbols": [
+      "custom_components/balcony_solar_forecast/sensor.py::async_setup_entry",
+      "custom_components/balcony_solar_forecast/_forecast_presenter.py::_build_forecast_response",
+      "custom_components/balcony_solar_forecast/energy.py::async_get_solar_forecast",
+      "custom_components/balcony_solar_forecast/diagnostics.py::async_get_config_entry_diagnostics",
+      "custom_components/balcony_solar_forecast/_sensor_base.py::BalconyForecastEntity",
+      "custom_components/balcony_solar_forecast/_sensor_base.py::_DiagnosticSensor.available"
+    ],
+    "adrs": [
+      "0024"
+    ],
+    "id": "REQ-API-0017",
+    "case": "UC-0007"
+  },
+  "14.1": {
+    "requirement": "Die AC-Tagesprognose erfordert vollständige Ortstage und entfernt für heute den Intraday-Faktor, die optionale Projektion ergänzt die Messung zeitanteilig.",
+    "symbols": [
+      "custom_components/balcony_solar_forecast/_sensor_forecast.py::EnergyProductionSensor.native_value",
+      "custom_components/balcony_solar_forecast/_sensor_forecast.py::PowerNowSensor.native_value",
+      "custom_components/balcony_solar_forecast/_sensor_forecast.py::DayProjectionSensor.native_value",
+      "custom_components/balcony_solar_forecast/_dayahead.py::DayAhead.ac_kwh",
+      "custom_components/balcony_solar_forecast/_forecast_payload.py::ForecastWindow.from_result",
+      "custom_components/balcony_solar_forecast/_forecast_payload.py::dc_payload",
+      "custom_components/balcony_solar_forecast/_forecast_payload.py::ac_payload",
+      "custom_components/balcony_solar_forecast/_dayahead.py::DayAhead._slot_strips",
+      "custom_components/balcony_solar_forecast/_day_projection.py::prefix",
+      "custom_components/balcony_solar_forecast/_day_projection.py::project",
+      "custom_components/balcony_solar_forecast/_glue_util.py::_complete_local_days",
+      "custom_components/balcony_solar_forecast/_glue_util.py::_daily_kwh_from_hourly",
+      "custom_components/balcony_solar_forecast/_glue_util.py::_power_at",
+      "custom_components/balcony_solar_forecast/_glue_util.py::_power_now_ac"
+    ],
+    "adrs": [
+      "0024"
+    ],
+    "id": "REQ-FCT-0007",
+    "case": "UC-0006"
+  },
+  "14.2": {
+    "requirement": "Separate Diagnosewerte zeigen die DC-Punktleistung und die DC-Tagesenergie, die AC-Umrechnung weist ihre η-Quelle aus.",
+    "symbols": [
+      "custom_components/balcony_solar_forecast/_dayahead.py::DayAhead.dc_kwh",
+      "custom_components/balcony_solar_forecast/_sensor_forecast.py::PowerNowDcSensor.native_value",
+      "custom_components/balcony_solar_forecast/_sensor_forecast.py::EnergyProductionDcSensor.native_value",
+      "custom_components/balcony_solar_forecast/_sensor_forecast.py::PowerNowSensor.extra_state_attributes",
+      "custom_components/balcony_solar_forecast/coordinator.py::BalconySolarCoordinator.inverter_efficiency_learned",
+      "custom_components/balcony_solar_forecast/_glue_util.py::_power_at",
+      "custom_components/balcony_solar_forecast/_glue_util.py::_power_now",
+      "custom_components/balcony_solar_forecast/_glue_util.py::_raw_power_now"
+    ],
+    "adrs": [
+      "0024"
+    ],
+    "id": "REQ-DIA-0026",
+    "case": "UC-0014"
+  },
+  "14.3": {
+    "requirement": "Ereignisgesteuerte Sensoren normieren gültige W- und kW-Leistungsquellen, summieren DC und berücksichtigen das konfigurierte AC-Vorzeichen.",
+    "symbols": [
+      "custom_components/balcony_solar_forecast/_sensor_measurements.py::MeasuredDcTotalSensor.async_added_to_hass",
+      "custom_components/balcony_solar_forecast/_sensor_measurements.py::MeasuredDcTotalSensor._recompute",
+      "custom_components/balcony_solar_forecast/_sensor_measurements.py::MeasuredAcPowerSensor._recompute",
+      "custom_components/balcony_solar_forecast/_sensor_measurements.py::_numeric_state",
+      "custom_components/balcony_solar_forecast/core/measurement_quality.py::power_watts",
+      "custom_components/balcony_solar_forecast/core/measurement_quality.py::dc_power",
+      "custom_components/balcony_solar_forecast/_actuals.py::power_statistics",
+      "custom_components/balcony_solar_forecast/coordinator.py::BalconySolarCoordinator._read_live_actuals",
+      "custom_components/balcony_solar_forecast/coordinator.py::BalconySolarCoordinator._async_read_ac_actuals",
+      "custom_components/balcony_solar_forecast/coordinator.py::BalconySolarCoordinator._site_measured_hourly",
+      "custom_components/balcony_solar_forecast/_actuals.py::_daylight_hour_keys_in_local_day",
+      "custom_components/balcony_solar_forecast/_sensor_measurements.py::_measured_sources",
+      "custom_components/balcony_solar_forecast/sensor.py::async_setup_entry",
+      "custom_components/balcony_solar_forecast/_sensor_measurements.py::MeasuredDcTotalSensor.extra_state_attributes",
+      "custom_components/balcony_solar_forecast/_actuals.py::DCRead",
+      "custom_components/balcony_solar_forecast/_actuals.py::_EdgeBucket",
+      "custom_components/balcony_solar_forecast/_actuals.py::_daylight_hours_in_local_day",
+      "custom_components/balcony_solar_forecast/_intraday.py::read_live_actuals",
+      "custom_components/balcony_solar_forecast/_nightly_measurements.py::site_measured_hourly",
+      "custom_components/balcony_solar_forecast/_sensor_measurements.py::MeasuredAcPowerSensor",
+      "custom_components/balcony_solar_forecast/_sensor_measurements.py::MeasuredDcTotalSensor"
+    ],
+    "adrs": [],
+    "id": "REQ-MSR-0015",
+    "case": "UC-0008"
+  },
+  "14.4": {
+    "requirement": "Kurven und Metadaten gehören zur veröffentlichten Generation, AC und DC sind getrennt und Revisionen werden pro Zieltag gezählt.",
+    "symbols": [
+      "custom_components/balcony_solar_forecast/_forecast_presenter.py::_build_forecast_response",
+      "custom_components/balcony_solar_forecast/_forecast_presenter.py::_band_blocks",
+      "custom_components/balcony_solar_forecast/_sensor_forecast.py::EnergyProductionSensor.extra_state_attributes",
+      "custom_components/balcony_solar_forecast/recorder.py::exclude_attributes",
+      "custom_components/balcony_solar_forecast/_curve_audit.py::stage_revisions",
+      "custom_components/balcony_solar_forecast/coordinator.py::BalconySolarCoordinator._prepare_curve_audit",
+      "custom_components/balcony_solar_forecast/coordinator.py::BalconySolarCoordinator._commit_curve_audit",
+      "custom_components/balcony_solar_forecast/_sensor_forecast.py::EnergyProductionSensor",
+      "custom_components/balcony_solar_forecast/coordinator.py::BalconySolarCoordinator._build_data"
+    ],
+    "adrs": [
+      "0024"
+    ],
+    "id": "REQ-API-0018",
+    "case": "UC-0007"
+  },
+  "14.5": {
+    "requirement": "Das Energy-Dashboard erhält ausschließlich aktuelle vollständige AC-Stunden in Wh oder bei fehlender Prognose keine Kurve.",
+    "symbols": [
+      "custom_components/balcony_solar_forecast/energy.py::async_get_solar_forecast",
+      "custom_components/balcony_solar_forecast/_forecast_access.py::current_forecast",
+      "custom_components/balcony_solar_forecast/core/time_axis.py::complete_utc_hours"
+    ],
+    "adrs": [
+      "0024"
+    ],
+    "id": "REQ-API-0019",
+    "case": "UC-0007"
+  },
+  "14.6": {
+    "requirement": "Der redigierte Diagnosedownload dokumentiert Lernstand, Bandbereitschaft und den nur beobachtenden Panelindikator aus dem passenden Rechenstand.",
+    "symbols": [
+      "custom_components/balcony_solar_forecast/diagnostics.py::async_get_config_entry_diagnostics",
+      "custom_components/balcony_solar_forecast/diagnostics.py::_forecast_summary",
+      "custom_components/balcony_solar_forecast/diagnostics.py::_learner_summary",
+      "custom_components/balcony_solar_forecast/diagnostics.py::_quantile_summary",
+      "custom_components/balcony_solar_forecast/diagnostics.py::_store_stats",
+      "custom_components/balcony_solar_forecast/core/quantile_readiness.py::positive_slot_readiness",
+      "custom_components/balcony_solar_forecast/_panel_weather.py::PanelWeatherObserver.sample",
+      "custom_components/balcony_solar_forecast/core/panel_weather.py::PanelWeatherMonitor.observe",
+      "custom_components/balcony_solar_forecast/coordinator.py::BalconySolarCoordinator.store_stats",
+      "custom_components/balcony_solar_forecast/core/panel_weather.py::orientation_cohorts",
+      "custom_components/balcony_solar_forecast/_panel_weather.py::PanelWeatherObserver"
+    ],
+    "adrs": [],
+    "id": "REQ-DIA-0027",
+    "case": "UC-0014"
+  },
+  "14.7": {
+    "requirement": "Lernstatus, angewandte Faktoren und Bandquelle unterscheiden wirksame, kalte, gesperrte und unbekannte Zustände.",
+    "symbols": [
+      "custom_components/balcony_solar_forecast/coordinator.py::BalconySolarCoordinator._correction_diagnostics",
+      "custom_components/balcony_solar_forecast/coordinator.py::BalconySolarCoordinator._learner_status",
+      "custom_components/balcony_solar_forecast/coordinator.py::BalconySolarCoordinator._bias_cells_summary",
+      "custom_components/balcony_solar_forecast/_sensor_diagnostics.py::LearnerStatusSensor.native_value",
+      "custom_components/balcony_solar_forecast/_sensor_diagnostics.py::LearnerStatusSensor.extra_state_attributes",
+      "custom_components/balcony_solar_forecast/_sensor_forecast.py::EnergyBandSensor.extra_state_attributes",
+      "custom_components/balcony_solar_forecast/_sensor_diagnostics.py::SourceStatusSensor.extra_state_attributes",
+      "custom_components/balcony_solar_forecast/_sensor_diagnostics.py::IntradayScalarSensor.native_value",
+      "custom_components/balcony_solar_forecast/binary_sensor.py::LearnerActiveSensor.is_on"
+    ],
+    "adrs": [],
+    "id": "REQ-DIA-0028",
+    "case": "UC-0014"
+  },
+  "15": {
+    "requirement": "Das Scoreboard bewertet archivierte Ausgaben auf der dazugehörigen Messbasis und weist AC, DC und ergänzende Vergleiche getrennt aus.",
+    "symbols": [
+      "custom_components/balcony_solar_forecast/core/scoreboard.py::score_day",
+      "custom_components/balcony_solar_forecast/core/scoreboard.py::hourly_mae",
+      "custom_components/balcony_solar_forecast/core/scoreboard.py::ac_daily_summary",
+      "custom_components/balcony_solar_forecast/core/scoreboard.py::scoreboard_summary",
+      "custom_components/balcony_solar_forecast/_scoreboard_glue.py::score_scoreboard_day",
+      "custom_components/balcony_solar_forecast/_scoreboard_glue.py::issue_timing",
+      "custom_components/balcony_solar_forecast/_ac_score.py::assess_ac_day",
+      "custom_components/balcony_solar_forecast/_dc_review.py::nightly"
+    ],
+    "adrs": [
+      "0024"
+    ],
+    "id": "REQ-EVA-0031",
+    "case": "UC-0013"
+  },
+  "15.1": {
+    "requirement": "Tages-MAE und Stunden-MAE bewerten Energiefehler. Der DC-nRMSE gewichtet belegte Stunden gleich und bezieht den quadratischen Mittelwert der Fehler auf die installierte Leistung der gemessenen Module für eine Stunde.",
+    "symbols": [
+      "custom_components/balcony_solar_forecast/core/scoreboard.py::score_day",
+      "custom_components/balcony_solar_forecast/core/scoreboard.py::hourly_mae",
+      "custom_components/balcony_solar_forecast/core/scoreboard.py::engine_daily_kwh_mae",
+      "custom_components/balcony_solar_forecast/core/scoreboard.py::engine_hourly_mae",
+      "custom_components/balcony_solar_forecast/core/scoreboard.py::stratified_breakdown",
+      "custom_components/balcony_solar_forecast/core/scoreboard.py::normalized_hourly_error",
+      "custom_components/balcony_solar_forecast/_scoreboard_glue.py::dominant_weather_class"
+    ],
+    "adrs": [],
+    "gap": "Die Zielkorridore erfordern eine gesonderte Auswertung auf realen Messdaten.",
+    "id": "REQ-EVA-0032",
+    "case": "UC-0013"
+  },
+  "15.2": {
+    "requirement": "Zeitgerechte Ausgaben, passende Quellen und belegte Intervalle entscheiden einzeln über DC- und AC-Wertung, Randzeiten, Parallel- und Zählervergleiche.",
+    "symbols": [
+      "custom_components/balcony_solar_forecast/_scoreboard_glue.py::score_scoreboard_day",
+      "custom_components/balcony_solar_forecast/_scoreboard_glue.py::publication_timing",
+      "custom_components/balcony_solar_forecast/_scoreboard_glue.py::remember_confirmed_late_issue",
+      "custom_components/balcony_solar_forecast/_scoreboard_glue.py::issue_timing",
+      "custom_components/balcony_solar_forecast/_ac_score.py::assess_ac_day",
+      "custom_components/balcony_solar_forecast/_dc_review.py::nightly",
+      "custom_components/balcony_solar_forecast/_dc_review.py::historical",
+      "custom_components/balcony_solar_forecast/_dc_edges.py::async_edge_evidence",
+      "custom_components/balcony_solar_forecast/_shadow_trial.py::phase_review",
+      "custom_components/balcony_solar_forecast/_shadow_trial.py::assess",
+      "custom_components/balcony_solar_forecast/_shadow_trial.py::check_counters",
+      "custom_components/balcony_solar_forecast/_shadow_trial.py::assess_daily",
+      "custom_components/balcony_solar_forecast/_dc_counters.py::measure",
+      "custom_components/balcony_solar_forecast/_glue_util.py::_effective_issue_time",
+      "custom_components/balcony_solar_forecast/core/shadow_trial.py::calculate",
+      "custom_components/balcony_solar_forecast/core/shadow_trial.py::calculate_curves",
+      "custom_components/balcony_solar_forecast/coordinator.py::BalconySolarCoordinator._dominant_weather_class",
+      "custom_components/balcony_solar_forecast/_dc_review.py::_capacity_basis",
+      "custom_components/balcony_solar_forecast/_dc_review.py::_issued_capacity",
+      "custom_components/balcony_solar_forecast/_dc_review.py::_build",
+      "custom_components/balcony_solar_forecast/_dc_review.py::_normalized_summary",
+      "custom_components/balcony_solar_forecast/_dc_review.py::_lost_history",
+      "custom_components/balcony_solar_forecast/core/shadow_trial_phases.py::capture",
+      "custom_components/balcony_solar_forecast/core/shadow_trial_phases.py::archive",
+      "custom_components/balcony_solar_forecast/core/shadow_trial_phases.py::timing",
+      "custom_components/balcony_solar_forecast/core/shadow_trial_phases.py::evidence",
+      "custom_components/balcony_solar_forecast/core/shadow_trial_phases.py::summary",
+      "custom_components/balcony_solar_forecast/frontend/forecast_summary.js::describe",
+      "custom_components/balcony_solar_forecast/_glue_util.py::time_zone_state",
+      "custom_components/balcony_solar_forecast/_dc_review.py::_interval_masks",
+      "custom_components/balcony_solar_forecast/_dc_edges.py::_Port",
+      "custom_components/balcony_solar_forecast/_dc_edges.py::_PowerSpan",
+      "custom_components/balcony_solar_forecast/_scoreboard_glue.py::IssueTiming",
+      "custom_components/balcony_solar_forecast/_nightly_measurements.py::needs_power_verification"
+    ],
+    "adrs": [
+      "0024",
+      "0026"
+    ],
+    "id": "REQ-EVA-0033",
+    "case": "UC-0013"
+  },
+  "15.5": {
+    "requirement": "Die Fehleranzeigen trennen jüngste Wertung und letzte Prüfung, kennzeichnen Rückstand und dünne Wetterklassen und lassen fehlende Werte offen.",
+    "symbols": [
+      "custom_components/balcony_solar_forecast/_sensor_diagnostics.py::EngineDailyKwhMaeSensor.native_value",
+      "custom_components/balcony_solar_forecast/_sensor_diagnostics.py::EngineDailyKwhMaeSensor.extra_state_attributes",
+      "custom_components/balcony_solar_forecast/_sensor_diagnostics.py::EngineHourlyMaeSensor.native_value",
+      "custom_components/balcony_solar_forecast/_sensor_diagnostics.py::EngineHourlyMaeSensor.extra_state_attributes",
+      "custom_components/balcony_solar_forecast/_scoreboard_glue.py::record_scoreboard_check",
+      "custom_components/balcony_solar_forecast/_scoreboard_glue.py::scoreboard_summary",
+      "custom_components/balcony_solar_forecast/core/scoreboard.py::stratified_breakdown",
+      "custom_components/balcony_solar_forecast/core/scoreboard.py::ac_daily_summary",
+      "custom_components/balcony_solar_forecast/core/scoreboard.py::scoreboard_summary",
+      "custom_components/balcony_solar_forecast/diagnostics.py::_scoreboard_summary",
+      "custom_components/balcony_solar_forecast/sensor.py::async_setup_entry",
+      "custom_components/balcony_solar_forecast/_dc_review.py::_normalized_summary",
+      "custom_components/balcony_solar_forecast/_dc_review.py::summary",
+      "custom_components/balcony_solar_forecast/frontend/forecast_summary.js::describe"
+    ],
+    "adrs": [],
+    "id": "REQ-DIA-0029",
+    "case": "UC-0013"
+  },
+  "16": {
+    "requirement": "Ein Store je Anlage hält begrenzte Archive und Lernstände, migriert additiv und bestätigt kritische Schreibvorgänge.",
+    "symbols": [
+      "custom_components/balcony_solar_forecast/_store_migration.py::validate_state",
+      "custom_components/balcony_solar_forecast/_store_migration.py::_migrate_v2_to_v3",
+      "custom_components/balcony_solar_forecast/store.py::ForecastStore.async_load",
+      "custom_components/balcony_solar_forecast/store.py::ForecastStore.async_checkpoint",
+      "custom_components/balcony_solar_forecast/store.py::ForecastStore._async_save_confirmed",
+      "custom_components/balcony_solar_forecast/store.py::ForecastStore.record_issued",
+      "custom_components/balcony_solar_forecast/store.py::ForecastStore.push_snapshot"
+    ],
+    "adrs": [],
+    "id": "REQ-STO-0019",
+    "case": "UC-0015"
+  },
+  "16.1": {
+    "requirement": "Bei äußerer Store-Version 1 übernimmt das innere v3-Schema gültige v2-Lerner und ergänzt fehlende Bereiche mit neutralen Werten.",
+    "symbols": [
+      "custom_components/balcony_solar_forecast/_store_state.py::_empty_state",
+      "custom_components/balcony_solar_forecast/_store_migration.py::validate_state",
+      "custom_components/balcony_solar_forecast/_store_migration.py::_migrate_v1_to_v2",
+      "custom_components/balcony_solar_forecast/_store_migration.py::_migrate_v2_to_v3",
+      "custom_components/balcony_solar_forecast/_store_state.py::_validate_v3",
+      "custom_components/balcony_solar_forecast/store.py::ForecastStore.async_load",
+      "custom_components/balcony_solar_forecast/_store_state.py::_coerce_comparison_ring",
+      "custom_components/balcony_solar_forecast/store.py::ForecastStore.get_scoreboard_state",
+      "custom_components/balcony_solar_forecast/store.py::ForecastStore.get_config_fingerprint",
+      "custom_components/balcony_solar_forecast/store.py::ForecastStore.get_inverter_cal_state"
+    ],
+    "adrs": [],
+    "id": "REQ-STO-0020",
+    "case": "UC-0015"
+  },
+  "16.2": {
+    "requirement": "Begrenzte Ringe halten die ursprüngliche RAW-, Slow-only-, korrigierte DC- und AC-Ausgabe samt Herkunft sowie Messungen und Rücksetzpunkte getrennt fest.",
+    "symbols": [
+      "custom_components/balcony_solar_forecast/_nightly.py::snapshot_issued",
+      "custom_components/balcony_solar_forecast/core/archive_types.py::IssuedSnapshot.from_dict",
+      "custom_components/balcony_solar_forecast/core/archive_types.py::IssuedSnapshot.to_dict",
+      "custom_components/balcony_solar_forecast/core/provenance.py::bounded_provenance",
+      "custom_components/balcony_solar_forecast/store.py::ForecastStore.record_issued",
+      "custom_components/balcony_solar_forecast/store.py::ForecastStore.record_verified_actuals",
+      "custom_components/balcony_solar_forecast/store.py::ForecastStore.record_inverter_training",
+      "custom_components/balcony_solar_forecast/store.py::ForecastStore.push_snapshot",
+      "custom_components/balcony_solar_forecast/_forecast_history.py::record",
+      "custom_components/balcony_solar_forecast/_glue_util.py::_effective_issue_time",
+      "custom_components/balcony_solar_forecast/coordinator.py::BalconySolarCoordinator._per_plane_modeled",
+      "custom_components/balcony_solar_forecast/_store_state.py::_trim_ring",
+      "custom_components/balcony_solar_forecast/store.py::ForecastStore.record_actuals",
+      "custom_components/balcony_solar_forecast/store.py::ForecastStore.latest_snapshot",
+      "custom_components/balcony_solar_forecast/store.py::ForecastStore.mark_day_trained",
+      "custom_components/balcony_solar_forecast/_glue_util.py::time_zone_state",
+      "custom_components/balcony_solar_forecast/_glue_util.py::issue_time_zone_matches",
+      "custom_components/balcony_solar_forecast/_dc_review.py::_interval_masks",
+      "custom_components/balcony_solar_forecast/_dc_review.py::_lost_history",
+      "custom_components/balcony_solar_forecast/_nightly_inputs.py::per_plane_modeled",
+      "custom_components/balcony_solar_forecast/_store_state.py::_validate_learner_sections",
+      "custom_components/balcony_solar_forecast/core/types.py::LearnerSnapshot.to_dict",
+      "custom_components/balcony_solar_forecast/core/archive_types.py::IssuedSnapshot",
+      "custom_components/balcony_solar_forecast/core/provenance.py::digest",
+      "custom_components/balcony_solar_forecast/_store_migration.py::validate_state"
+    ],
+    "adrs": [
+      "0024",
+      "0026"
+    ],
+    "id": "REQ-STO-0021",
+    "case": "UC-0015"
+  },
+  "16.3": {
+    "requirement": "Der Store bündelt Routineänderungen, wartet laufende Schreibvorgänge ab und trennt Pflichtsicherungen sowie Wiederholungen von der regulären Kadenz.",
+    "symbols": [
+      "custom_components/balcony_solar_forecast/store.py::ForecastStore._schedule_save",
+      "custom_components/balcony_solar_forecast/store.py::ForecastStore._routine_snapshot",
+      "custom_components/balcony_solar_forecast/store.py::ForecastStore.async_close",
+      "custom_components/balcony_solar_forecast/store.py::ForecastStore.async_checkpoint",
+      "custom_components/balcony_solar_forecast/store.py::ForecastStore.async_flush",
+      "custom_components/balcony_solar_forecast/store.py::ForecastStore._async_save_confirmed",
+      "custom_components/balcony_solar_forecast/_operations.py::LearnerOperations.close",
+      "custom_components/balcony_solar_forecast/coordinator.py::BalconySolarCoordinator.async_stop",
+      "custom_components/balcony_solar_forecast/coordinator.py::BalconySolarCoordinator._persist_bias_state",
+      "custom_components/balcony_solar_forecast/store.py::_CheckpointAttempt",
+      "custom_components/balcony_solar_forecast/store.py::_CheckpointWriteError",
+      "custom_components/balcony_solar_forecast/__init__.py::async_unload_entry",
+      "custom_components/balcony_solar_forecast/_scoreboard_glue.py::record_scoreboard_check",
+      "custom_components/balcony_solar_forecast/_forecast_history.py::record"
+    ],
+    "adrs": [
+      "0027"
+    ],
+    "id": "REQ-PER-0004",
+    "case": "UC-0015"
+  },
+  "16.4": {
+    "requirement": "Fehlerhafte Einzelwerte und Zeitangaben werden beim Laden lokal verworfen oder begrenzt, gültige Nachbarbereiche bleiben lesbar.",
+    "symbols": [
+      "custom_components/balcony_solar_forecast/_store_state.py::_coerce_last_payload",
+      "custom_components/balcony_solar_forecast/_store_state.py::_coerce_issued_ring",
+      "custom_components/balcony_solar_forecast/_store_state.py::_coerce_actuals_ring",
+      "custom_components/balcony_solar_forecast/_store_state.py::_coerce_hourly_actuals",
+      "custom_components/balcony_solar_forecast/_store_migration.py::validate_state",
+      "custom_components/balcony_solar_forecast/_store_state.py::_validate_learner_sections",
+      "custom_components/balcony_solar_forecast/_store_state.py::_validate_v3",
+      "custom_components/balcony_solar_forecast/core/types.py::ScoreboardState.from_dict",
+      "custom_components/balcony_solar_forecast/_store_state.py::_coerce_curve_audit",
+      "custom_components/balcony_solar_forecast/store.py::ForecastStore.mark_day_trained",
+      "custom_components/balcony_solar_forecast/core/types.py::InverterCalState.from_dict",
+      "custom_components/balcony_solar_forecast/store.py::ForecastStore.get_bias_state",
+      "custom_components/balcony_solar_forecast/core/types.py::BiasState.from_dict",
+      "custom_components/balcony_solar_forecast/core/types.py::QuantileState.from_dict",
+      "custom_components/balcony_solar_forecast/coordinator.py::BalconySolarCoordinator._load_learner_states"
+    ],
+    "adrs": [
+      "0027"
+    ],
+    "id": "REQ-STO-0022",
+    "case": "UC-0015"
+  },
+  "16.5": {
+    "requirement": "Beim Entfernen einer Anlage werden ihr Speicher und ihre eigenen Reparaturmeldungen gelöscht, globale Kartenressourcen bleiben registriert.",
+    "symbols": [
+      "custom_components/balcony_solar_forecast/__init__.py::async_remove_entry",
+      "custom_components/balcony_solar_forecast/store.py::ForecastStore.async_remove",
+      "custom_components/balcony_solar_forecast/coordinator.py::BalconySolarCoordinator._issue_id_for"
+    ],
+    "adrs": [],
+    "id": "REQ-STO-0023",
+    "case": "UC-0017"
+  },
+  "17": {
+    "requirement": "Das Verschattungsprofil verbindet Sonnenbahn, wirksame Transmission und Horizontlinien für ein Modul und ein lokales Datum.",
+    "symbols": [
+      "custom_components/balcony_solar_forecast/core/shadeprofile.py::effective_tau_at",
+      "custom_components/balcony_solar_forecast/core/shadeprofile.py::shade_horizon_at",
+      "custom_components/balcony_solar_forecast/core/shadeprofile.py::compute_shade_profile",
+      "custom_components/balcony_solar_forecast/coordinator.py::BalconySolarCoordinator.build_shade_profile",
+      "custom_components/balcony_solar_forecast/coordinator.py::BalconySolarCoordinator.build_shade_profile_for",
+      "custom_components/balcony_solar_forecast/_sensor_shade.py::ShadeProfileSensor.extra_state_attributes"
+    ],
+    "adrs": [
+      "0022",
+      "0025"
+    ],
+    "id": "REQ-UI-0016",
+    "case": "UC-0005"
+  },
+  "17.1": {
+    "requirement": "Die Auswahl stellt die stabile Modul-ID wieder her, das Datum beginnt heute und der Sensor meldet Profil, Evidenz und Schattenanteil.",
+    "symbols": [
+      "custom_components/balcony_solar_forecast/select.py::ShadeProfileModuleSelect.extra_state_attributes",
+      "custom_components/balcony_solar_forecast/select.py::ShadeProfileModuleSelect.async_select_option",
+      "custom_components/balcony_solar_forecast/select.py::ShadeProfileModuleSelect.async_added_to_hass",
+      "custom_components/balcony_solar_forecast/date.py::ShadeProfileDate.native_value",
+      "custom_components/balcony_solar_forecast/date.py::ShadeProfileDate.async_set_value",
+      "custom_components/balcony_solar_forecast/_sensor_shade.py::ShadeProfileSensor.native_value",
+      "custom_components/balcony_solar_forecast/_sensor_shade.py::ShadeProfileSensor.extra_state_attributes",
+      "custom_components/balcony_solar_forecast/core/shadeprofile.py::default_module",
+      "custom_components/balcony_solar_forecast/core/shadeprofile.py::compute_shade_profile",
+      "custom_components/balcony_solar_forecast/coordinator.py::BalconySolarCoordinator.set_shade_profile_date",
+      "custom_components/balcony_solar_forecast/coordinator.py::BalconySolarCoordinator.set_shade_profile_module",
+      "custom_components/balcony_solar_forecast/_sensor_shade.py::ShadeProfileSensor"
+    ],
+    "adrs": [
+      "0025"
+    ],
+    "id": "REQ-UI-0017",
+    "case": "UC-0005"
+  },
+  "17.2": {
+    "requirement": "Das Profil folgt der freigegebenen Schattenkarte der veröffentlichten Generation und verwendet bei Ausfall die statische Geometrie.",
+    "symbols": [
+      "custom_components/balcony_solar_forecast/coordinator.py::BalconySolarCoordinator._profile_shademap",
+      "custom_components/balcony_solar_forecast/coordinator.py::BalconySolarCoordinator.build_shade_profile",
+      "custom_components/balcony_solar_forecast/coordinator.py::BalconySolarCoordinator.build_shade_profile_for",
+      "custom_components/balcony_solar_forecast/coordinator.py::BalconySolarCoordinator._compute_shade_profile",
+      "custom_components/balcony_solar_forecast/core/shadeprofile.py::effective_tau_at",
+      "custom_components/balcony_solar_forecast/core/shademap.py::effective_tau_pooled"
+    ],
+    "adrs": [
+      "0022"
+    ],
+    "id": "REQ-PHY-0027",
+    "case": "UC-0005"
+  },
+  "17.3": {
+    "requirement": "Der Kern berechnet Tageslichtpunkte in lokaler Zeit und scannt je Azimut die oberste wirksame Verschattung.",
+    "symbols": [
+      "custom_components/balcony_solar_forecast/core/shadeprofile.py::shade_horizon_at",
+      "custom_components/balcony_solar_forecast/core/shadeprofile.py::_local_midnight",
+      "custom_components/balcony_solar_forecast/core/shadeprofile.py::axis_azimuth_domain",
+      "custom_components/balcony_solar_forecast/core/shadeprofile.py::compute_shade_profile",
+      "custom_components/balcony_solar_forecast/core/solpos.py::sun_position",
+      "custom_components/balcony_solar_forecast/coordinator.py::BalconySolarCoordinator.build_shade_profile",
+      "custom_components/balcony_solar_forecast/coordinator.py::BalconySolarCoordinator.build_shade_profile_for"
+    ],
+    "adrs": [],
+    "id": "REQ-PHY-0028",
+    "case": "UC-0005"
+  },
+  "18": {
+    "requirement": "Die Integration liefert eine Standardvorlage und ein anlagenspezifisches Dashboard mit registrierten interaktiven Karten.",
+    "symbols": [
+      "dashboards/balcony_solar_forecast.yaml",
+      "custom_components/balcony_solar_forecast/_dashboard.py::build_dashboard_config",
+      "custom_components/balcony_solar_forecast/_frontend.py::async_register_frontend",
+      "custom_components/balcony_solar_forecast/_services.py::_handle_install_dashboard"
+    ],
+    "adrs": [],
+    "id": "REQ-UI-0018",
+    "case": "UC-0016"
+  },
+  "18.1": {
+    "requirement": "Die YAML-Vorlage vergleicht DC mit DC über HA-Bordmittel, das generierte Dashboard vergleicht nur passende Mess- und Prognoseumfänge.",
+    "symbols": [
+      "dashboards/balcony_solar_forecast.yaml",
+      "custom_components/balcony_solar_forecast/_dashboard.py::_add_forecast_history",
+      "custom_components/balcony_solar_forecast/_dashboard.py::_add_measured_power"
+    ],
+    "adrs": [],
+    "id": "REQ-UI-0019",
+    "case": "UC-0016"
+  },
+  "18.2": {
+    "requirement": "Der Admin-Installer schreibt vier lokalisierte Ansichten in ein vorhandenes Storage-Dashboard und schützt fremde Inhalte ohne ausdrückliches Überschreiben.",
+    "symbols": [
+      "custom_components/balcony_solar_forecast/_services.py::_handle_install_dashboard",
+      "custom_components/balcony_solar_forecast/_services.py::_resolve_storage_dashboard",
+      "custom_components/balcony_solar_forecast/_dashboard.py::collect_entity_map",
+      "custom_components/balcony_solar_forecast/_dashboard.py::config_is_empty",
+      "custom_components/balcony_solar_forecast/_dashboard.py::is_managed",
+      "custom_components/balcony_solar_forecast/_dashboard.py::build_dashboard_config",
+      "custom_components/balcony_solar_forecast/frontend/forecast_summary.js::describe",
+      "custom_components/balcony_solar_forecast/frontend/forecast_summary.js::ForecastSummary.setConfig",
+      "custom_components/balcony_solar_forecast/const.py::SENSOR_SOURCE_STATUS",
+      "custom_components/balcony_solar_forecast/const.py::SENSOR_LAST_FETCH_AGE",
+      "custom_components/balcony_solar_forecast/const.py::SENSOR_LEARNER_STATUS_FAST",
+      "custom_components/balcony_solar_forecast/const.py::SENSOR_LEARNER_STATUS_SLOW",
+      "custom_components/balcony_solar_forecast/const.py::SENSOR_LEARNER_STATUS_DAY_AHEAD",
+      "custom_components/balcony_solar_forecast/const.py::SENSOR_DAY_PROJECTION",
+      "custom_components/balcony_solar_forecast/_services.py::async_register_services"
+    ],
+    "adrs": [],
+    "id": "REQ-UI-0020",
+    "case": "UC-0016"
+  },
+  "18.3": {
+    "requirement": "Die Profilkarte zeigt Gruppen- und Einzelwerte samt Evidenz, bestätigt die gemeinsame Auswahl und hält den lokalen Datumsvergleich davon getrennt.",
+    "symbols": [
+      "custom_components/balcony_solar_forecast/frontend/shade_profile_card.js::BalconyShadeProfileCard._confirmSelections",
+      "custom_components/balcony_solar_forecast/frontend/shade_profile_card.js::BalconyShadeProfileCard._profileView",
+      "custom_components/balcony_solar_forecast/frontend/shade_profile_card.js::BalconyShadeProfileCard._loadCompare",
+      "custom_components/balcony_solar_forecast/frontend/shade_profile_card.js::BalconyShadeProfileCard._table",
+      "custom_components/balcony_solar_forecast/frontend/shade_profile_card.js::BalconyShadeProfileCard._plot",
+      "custom_components/balcony_solar_forecast/frontend/card_data.js::ensureRegistry",
+      "custom_components/balcony_solar_forecast/frontend/card_data.js::callEntryService",
+      "custom_components/balcony_solar_forecast/_services.py::_handle_get_shade_profile",
+      "custom_components/balcony_solar_forecast/frontend/card_ui.js::preserveUiState",
+      "custom_components/balcony_solar_forecast/frontend/card_ui.js::inspectChart",
+      "custom_components/balcony_solar_forecast/frontend/card_ui.js::dataTable",
+      "custom_components/balcony_solar_forecast/frontend/shade_profile_card.js",
+      "custom_components/balcony_solar_forecast/frontend/card_data.js::resolveEntities",
+      "custom_components/balcony_solar_forecast/frontend/shade_profile_card.js::BalconyShadeProfileCard._renderContent",
+      "custom_components/balcony_solar_forecast/frontend/power_history_card.js::BalconyPowerHistoryCard._renderContent"
+    ],
+    "adrs": [
+      "0025"
+    ],
+    "id": "REQ-UI-0021",
+    "case": "UC-0016"
+  },
+  "18.4": {
+    "requirement": "Die Verlaufskarte vergleicht zugelassene Messreihen mit zeitlich passenden Live- oder Archivwerten und zeigt Teilabdeckung und Abruffehler an.",
+    "symbols": [
+      "custom_components/balcony_solar_forecast/frontend/power_history_card.js::BalconyPowerHistoryCard._readHistory",
+      "custom_components/balcony_solar_forecast/frontend/power_history_card.js::BalconyPowerHistoryCard._fetchDay",
+      "custom_components/balcony_solar_forecast/frontend/power_history_card.js::BalconyPowerHistoryCard._fetchWeek",
+      "custom_components/balcony_solar_forecast/frontend/power_history_card.js::BalconyPowerHistoryCard._fetchIssued",
+      "custom_components/balcony_solar_forecast/frontend/site_calendar.js::SiteCalendar.hours",
+      "custom_components/balcony_solar_forecast/_services.py::_websocket_measurement_sources",
+      "custom_components/balcony_solar_forecast/_services.py::_websocket_measurement_history",
+      "custom_components/balcony_solar_forecast/_services.py::_handle_get_issued_forecast",
+      "custom_components/balcony_solar_forecast/_issued_response.py::issued_forecast_response",
+      "custom_components/balcony_solar_forecast/frontend/card_ui.js::preserveUiState",
+      "custom_components/balcony_solar_forecast/frontend/card_ui.js::inspectChart",
+      "custom_components/balcony_solar_forecast/frontend/card_ui.js::dataTable",
+      "custom_components/balcony_solar_forecast/frontend/power_history_card.js::BalconyPowerHistoryCard._needsRollover",
+      "custom_components/balcony_solar_forecast/frontend/power_history_card.js::BalconyPowerHistoryCard._resetWindow",
+      "custom_components/balcony_solar_forecast/_forecast_history.py::record",
+      "custom_components/balcony_solar_forecast/frontend/power_history_card.js::BalconyPowerHistoryCard._recomputeForecast",
+      "custom_components/balcony_solar_forecast/frontend/power_history_card.js::BalconyPowerHistoryCard._resolveIds"
+    ],
+    "adrs": [
+      "0024",
+      "0025"
+    ],
+    "id": "REQ-UI-0022",
+    "case": "UC-0016"
+  },
+  "18.5": {
+    "requirement": "HA erhält versionierte lokale Kartenressourcen im Storage-Modus und im YAML-Modus einen Hinweis zur manuellen Registrierung.",
+    "symbols": [
+      "custom_components/balcony_solar_forecast/_frontend.py::_versioned_url",
+      "custom_components/balcony_solar_forecast/_frontend.py::async_register_frontend",
+      "custom_components/balcony_solar_forecast/_frontend.py::_async_register_static_paths",
+      "custom_components/balcony_solar_forecast/_frontend.py::_async_register_resources_impl",
+      "custom_components/balcony_solar_forecast/_frontend.py::_sync_one_resource",
+      "custom_components/balcony_solar_forecast/__init__.py::async_setup",
+      "custom_components/balcony_solar_forecast/frontend/power_history_card.js"
+    ],
+    "adrs": [],
+    "id": "REQ-REL-0011",
+    "case": "UC-0016"
+  },
+  "19": {
+    "requirement": "HA registriert die Aktionen einmal und prüft je Aufruf Einzelziel oder Anlagenfilter, Antwortmodus und erforderliche Adminrechte vor Zugriff.",
+    "symbols": [
+      "custom_components/balcony_solar_forecast/__init__.py::async_setup",
+      "custom_components/balcony_solar_forecast/_services.py::async_register_services",
+      "custom_components/balcony_solar_forecast/_services.py::_handle_review_dc_day",
+      "custom_components/balcony_solar_forecast/_services.py::_resolve_single_coordinator",
+      "custom_components/balcony_solar_forecast/_services.py::_handle_import_bootstrap",
+      "custom_components/balcony_solar_forecast/_services.py::_handle_install_dashboard",
+      "custom_components/balcony_solar_forecast/_services.py::_handle_dump_shademap",
+      "custom_components/balcony_solar_forecast/_services.py::_handle_get_issued_forecast",
+      "custom_components/balcony_solar_forecast/_issued_response.py::issued_forecast_response",
+      "custom_components/balcony_solar_forecast/_forecast_presenter.py::_build_forecast_response",
+      "custom_components/balcony_solar_forecast/coordinator.py::BalconySolarCoordinator.async_reset_day_ahead_bias",
+      "custom_components/balcony_solar_forecast/_glue_util.py::issue_time_zone_matches",
+      "custom_components/balcony_solar_forecast/services.yaml",
+      "custom_components/balcony_solar_forecast/_services.py::build_polar_table",
+      "custom_components/balcony_solar_forecast/_services.py::_handle_get_shade_profile",
+      "custom_components/balcony_solar_forecast/_services.py::_load_bootstrap_data"
+    ],
+    "adrs": [
+      "0026"
+    ],
+    "id": "REQ-API-0020",
+    "case": "UC-0007"
+  },
+  "20": {
+    "requirement": "Konfigurierte Ebenen verwenden einheitliche Winkel und werden bei der Inbetriebnahme an einem klaren Tag geprüft.",
+    "symbols": [
+      "custom_components/balcony_solar_forecast/_site_validation.py::validate_site",
+      "custom_components/balcony_solar_forecast/core/solpos.py::sun_position",
+      "custom_components/balcony_solar_forecast/core/transpose.py::_cos_incidence",
+      "docs/SPEC.md"
+    ],
+    "adrs": [],
+    "gap": "Die Winkel sind automatisiert geprüft. Den realen Standort betrifft die manuelle Abnahme aus §20.3.",
+    "id": "REQ-CFG-0055",
+    "case": "UC-0019"
+  },
+  "20.1": {
+    "requirement": "Azimut zählt intern ab Nord im Uhrzeigersinn und bleibt bei der Interpolation über den Norddurchgang konsistent.",
+    "symbols": [
+      "custom_components/balcony_solar_forecast/core/solpos.py::sun_position",
+      "custom_components/balcony_solar_forecast/core/transpose.py::_cos_incidence",
+      "custom_components/balcony_solar_forecast/core/horizon.py::_azimuth_bracket",
+      "custom_components/balcony_solar_forecast/core/horizon.py::interp_elevation",
+      "custom_components/balcony_solar_forecast/_site_validation.py::validate_site"
+    ],
+    "adrs": [],
+    "id": "REQ-GEO-0019",
+    "case": "UC-0019"
+  },
+  "20.2": {
+    "requirement": "Die Neigung zählt von der Horizontalen bei 0° bis zur senkrechten Fassade bei 90°.",
+    "symbols": [
+      "custom_components/balcony_solar_forecast/core/transpose.py::_cos_incidence",
+      "custom_components/balcony_solar_forecast/core/transpose.py::hay_davies_poa",
+      "custom_components/balcony_solar_forecast/_site_validation.py::validate_site"
+    ],
+    "adrs": [],
+    "id": "REQ-GEO-0020",
+    "case": "UC-0019"
+  },
+  "20.3": {
+    "requirement": "Nach Erstaufbau oder Geometrieänderung prüft der Betreiber Peak-Reihenfolge, Abschattung, Nachtwerte und an zwei bis drei Sonnenständen höchstens 20 % Kanalabweichung.",
+    "symbols": [
+      "docs/SPEC.md"
+    ],
+    "adrs": [],
+    "gap": "Manuelle Anlagenabnahme an einem klaren Tag. Es liegen hierfür keine standortbezogenen Messungen oder automatisierten Abnahmebelege vor.",
+    "id": "REQ-QUA-0031",
+    "case": "UC-0019"
+  },
+  "21": {
+    "requirement": "Getrennte Testtage, vergleichbare Messintervalle, Referenzvektoren und Vertragswächter sichern die Bewertung ab. Die Werkzeugtests prüfen Installation, isolierten Browserstart, Freigabe am validierten Stand und Abweichungen von der Typfehler-Baseline.",
+    "symbols": [
+      "scripts/validation/replay_benchmark.py::metrics",
+      "scripts/validation/replay_benchmark.py::_restrict_to_declared_plan",
+      "scripts/validation/replay_benchmark.py::compare",
+      "scripts/validation/comparison_decision.py::paired_day_decision",
+      "scripts/generate_reference_vectors.py::generate",
+      "scripts/check_core_imports.py::forbidden_imports",
+      "scripts/mutation_smoke.py::semantic_failure",
+      "tests/core/reference_vectors.json",
+      "scripts/check_traceability.py::check",
+      "scripts/check_traceability.py::inventory",
+      "scripts/validation/physical_learning_replay.py::replay_physical_days",
+      "scripts/validation/shadow_sampling.py::sampled_forecast",
+      "scripts/setup-env.ps1",
+      "scripts/setup_env.py::main",
+      "scripts/playwright-mcp.sh",
+      "scripts/release_guard.py::validate_runs",
+      "scripts/release_guard.py::release_notes",
+      "scripts/release_guard.py::validate_versions",
+      "scripts/check_mypy_baseline.py::compare",
+      "scripts/check_mypy_baseline.py::symbol_at",
+      "scripts/check_mypy_baseline.py::diagnostics",
+      "scripts/validation/bsf_checks.py::check_c5",
+      "scripts/validation/bsf_checks.py::check_c6",
+      "scripts/validation/bsf_checks.py::run_all",
+      "scripts/validation/validate.py::main",
+      "scripts/validation/capture_lead_time.py::forecast_capture",
+      "scripts/validation/capture_lead_time.py::actual_capture",
+      "scripts/validation/capture_lead_time.py::export_bundle",
+      "scripts/validation/experiment_candidates.py::evaluate_persistence",
+      "scripts/validation/experiment_candidates.py::evaluate_daily_bands",
+      "scripts/validation/learning_replay.py::replay",
+      "scripts/validation/shade_phases.py::compare_shade_phases",
+      "scripts/validation/shadow_gate.py::evaluate_shadow_gate",
+      "scripts/trace_ids.py::build",
+      "scripts/trace_ids.py::read_catalog",
+      "scripts/trace_ids.py::check_ledger",
+      "scripts/trace_ids.py::read_links",
+      "scripts/trace_ids.py::export_graph",
+      ".github/workflows/validate.yml",
+      "tests/core/test_engine_split_equivalence.py::_assert_result_bit_equal",
+      "custom_components/balcony_solar_forecast/store.py::ForecastStore",
+      "tests/harness/card_dom.mjs",
+      "scripts/validation/bsf_fetch.py::_OriginRedirect.redirect_request",
+      "scripts/validation/bsf_fetch.py::resolve_sources",
+      "scripts/validation/bsf_data.py::load_bundle",
+      "scripts/validation/replay_benchmark.py::load_verified",
+      "scripts/validation/experiment_candidates.py::persistence_candidate",
+      "scripts/validation/experiment_candidates.py::daily_band_candidate",
+      "scripts/validation/experiment_candidates.py::reference_mask",
+      "scripts/validation/replay_benchmark.py::strata",
+      "scripts/validation/replay_benchmark.py::_previous_day_reference",
+      "scripts/trace_ids.py::mutation_targets",
+      "scripts/trace_ids.py::check_evidence"
+    ],
+    "adrs": [
+      "0028"
+    ],
+    "gap": "Eine vorab festgelegte Testperiode und die fachliche Freigabe auf realen Wetterlagen müssen je Untersuchung separat belegt werden.",
+    "id": "REQ-QUA-0032",
+    "case": "UC-0018"
+  }
+}

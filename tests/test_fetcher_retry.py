@@ -360,11 +360,56 @@ async def test_loop_wellformed_success_returns_payload(
     assert recorded_sleeps == []
 
 
-async def test_loop_retries_if_entire_near_term_is_unusable(monkeypatch, recorded_sleeps):
+@pytest.mark.parametrize("all_missing", [True, False])
+async def test_loop_retries_if_entire_near_term_is_unusable(monkeypatch, recorded_sleeps, all_missing):
     fetcher = _fetcher_for(None)
     bad, good = _good_payload(), _good_payload()
-    bad["minutely_15"]["diffuse_radiation"] = [None] * 4
+    for field in bad["minutely_15"]:
+        if field == "diffuse_radiation" or (all_missing and field != "time"):
+            bad["minutely_15"][field] = [None] * 4
     script = _patch_once(monkeypatch, fetcher, [bad, good])
     result = await fetcher.async_fetch_raw(1, 2, 3, now=datetime(2026, 7, 5, tzinfo=UTC))
     assert result is good
     assert script.calls == 2 and len(recorded_sleeps) == 1
+
+
+async def test_retry_uses_the_original_forecast_reference(monkeypatch, recorded_sleeps):
+    """REQ-WTH-0007 · advancing wall time must not shift a retry's horizon."""
+    reference = datetime(2026, 7, 5, tzinfo=UTC)
+    clock = [reference, reference + timedelta(days=2)]
+
+    class Clock(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return clock.pop(0)
+
+    fetcher = _fetcher_for(None)
+    bad, good = _good_payload(), _good_payload()
+    bad["minutely_15"]["diffuse_radiation"] = [None] * 4
+    script = _patch_once(monkeypatch, fetcher, [bad, good])
+    monkeypatch.setattr(fetcher_module, "datetime", Clock)
+    assert await fetcher._async_fetch_payload(1, 2, 3) is good
+    assert script.calls == 2 and len(recorded_sleeps) == 1
+
+
+@pytest.mark.parametrize("outcome", ["exhausted", "last_success", "first_success"])
+async def test_retry_limit_is_inclusive(monkeypatch, recorded_sleeps, outcome):
+    monkeypatch.setattr(fetcher_module, "MAX_TRIES", 2)
+    fetcher = _fetcher_for(None)
+    good = _good_payload()
+    attempts = [FetchError("temporary", retryable=True)] * 2
+    if outcome == "first_success":
+        attempts[0] = good
+    elif outcome == "last_success":
+        attempts[1] = good
+    # A third request would spuriously turn the exhausted case into success.
+    script = _patch_once(monkeypatch, fetcher, [*attempts, good])
+    request = fetcher.async_fetch_raw(1, 2, 3, now=datetime(2026, 7, 5, tzinfo=UTC))
+    if outcome == "exhausted":
+        with pytest.raises(FetchError):
+            await request
+    else:
+        assert await request is good
+    expected = 1 if outcome == "first_success" else 2
+    assert script.calls == expected
+    assert len(recorded_sleeps) == expected - 1

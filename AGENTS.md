@@ -66,7 +66,7 @@ uv run --no-sync pytest tests/core -p no:homeassistant   # nur der HA-freie Kern
 das PHACC-Plugin (pytest-homeassistant-custom-component) zieht autouse-Fixtures
 mit `asyncio.get_event_loop()` (wirft ab Python 3.12 für sync-Tests) und
 POSIX-only `fcntl` — kein Test benutzt es, es würde die Suite nur brechen.
-pytest-asyncio (via PHACC installiert) treibt die async Tests weiterhin.
+`pytest-asyncio` ist eine direkte Dev-Abhängigkeit und führt die asynchronen Tests aus.
 Kein zweites `-q` auf der Kommandozeile: `pyproject.toml` setzt bereits
 `addopts = "-q"`, ein weiteres verschluckt die Ergebniszeile.
 
@@ -94,10 +94,10 @@ uv run --no-sync mypy             # Baseline: prüft core/, siehe [tool.mypy]
   eigene Änderung braucht.
 - Dev-Versionen sind **Mindestversionen** (`>=`) in pyproject
   `[dependency-groups]`; die exakten stehen im `uv.lock` — Updates via
-  Dependabot oder `uv lock --upgrade` (im PR prüfen). Einzige Ausnahme mit
-  Voll-Pin: `pytest-homeassistant-custom-component`, weil es homeassistant
-  selbst exakt pinnt und damit die HA-Kopplung führt (Begründung im
-  pyproject-Kommentar).
+  Dependabot oder `uv lock --upgrade` (im PR prüfen). Auch `homeassistant`
+  steht direkt in der Dev-Gruppe. Für das Mindestprofil installiert der
+  CI-Job `tests-ha-min` nach dem Lock-Sync die in `hacs.json` angegebene
+  HA-Mindestversion.
 - Reguläres mypy bewacht die sauberen Kernmodule. Zusätzlich prüft
   `uv run --no-sync python scripts/check_mypy_baseline.py` den gesamten Kern
   und kritische HA-Grenzen ohne Modulunterdrückung gegen explizite Altfehler.

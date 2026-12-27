@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import json
 from datetime import date
+from unittest.mock import AsyncMock, Mock
 
 import pytest
 
@@ -188,13 +189,21 @@ async def test_import_bootstrap_from_path(tmp_path):
     assert coord.imported == payload
 
 
-async def test_import_bootstrap_rejects_disallowed_path(tmp_path):
+async def test_import_bootstrap_rejects_disallowed_path(tmp_path, monkeypatch):
     coord = _FakeCoordinator()
     hass = _FakeHass({"e1": coord}, allowed=False)
     f = tmp_path / "boot.json"
     f.write_text("{}", encoding="utf-8")
-    with pytest.raises(ServiceValidationError):
+    read_text = Mock(wraps=svc._read_text)
+    executor = AsyncMock(wraps=hass.async_add_executor_job)
+    monkeypatch.setattr(svc, "_read_text", read_text)
+    monkeypatch.setattr(hass, "async_add_executor_job", executor)
+
+    with pytest.raises(ServiceValidationError, match="Path is not inside an allowed directory"):
         await svc._handle_import_bootstrap(hass, _Call({"path": str(f)}))
+    executor.assert_not_called()
+    read_text.assert_not_called()
+    assert coord.imported is None
 
 
 async def test_import_bootstrap_requires_exactly_one_source():
@@ -944,7 +953,10 @@ def test_issued_history_is_opt_in_and_does_not_need_plane_curves():
     raw = {**_issued_snapshot().to_dict(), "issue_time_zone": "UTC", "issued_at": iso + "T01:00:00+00:00",
            "archived_at": iso + "T01:30:00+00:00",
            "intraday_history": {"time_zone": "UTC", "points": [{**point, "private": "excluded"}]}}
-    hass = _FakeHass({"e1": _IssuedCoordinator({iso: raw})})
+    coord = _IssuedCoordinator({iso: raw})
+    hass = coord.hass = _FakeHass({"e1": coord})
+    hass.config.time_zone = "UTC"
+
     def result(**options):
         request = svc.GET_ISSUED_FORECAST_SCHEMA({"date": iso, **options})
         return svc._handle_get_issued_forecast(hass, _Call(request))["result"]

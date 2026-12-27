@@ -58,3 +58,14 @@ def test_measured_source_uses_display_name_without_changing_entity():
     plane = PlaneConfig('M1',180,30,400,actual_entity='sensor.p')
     coord = SimpleNamespace(_site=SiteConfig(0,0,(replace(plane,display_name='South'),),()))
     assert _measured_sources(coord) == [('sensor.p','South',400)]
+
+
+@pytest.mark.parametrize("field,value", [
+    ("name", "a"*101), ("name", "a"*256), ("name", "a\nb"),
+    ("display_name", "a\x7f"), ("display_name", "a\x85b"),
+])
+def test_ui_label_limits(field, value):
+    plane = {"name": "P", "azimuth_deg": 180, "tilt_deg": 30, "wp": 400, field: value}
+    with pytest.raises(SiteValidationError, match="bad_display_name") as error:
+        validate_site({"latitude": 0, "longitude": 0, "planes": [plane], "groups": []})
+    assert error.value.path == f"site.planes[0].{field}"

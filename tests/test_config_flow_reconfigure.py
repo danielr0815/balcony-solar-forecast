@@ -383,3 +383,16 @@ async def test_case_only_legacy_ac_reconfigure_retains_calibration_identity(
     c._site = SiteConfig.from_dict(stored)
     assert (c._inverter_cal_source() == identity) is same_identity
     assert c._trusted_inverter_eta() == (pytest.approx(0.93) if same_identity else None)
+
+
+@pytest.mark.parametrize("move", [False, True])
+async def test_ui_interval_preview(monkeypatch, move):
+    entry = _entry(options={CONF_FETCH_INTERVAL: 1800, CONF_RECOMPUTE_INTERVAL: 900})
+    flow, captured = _flow(monkeypatch, entry)
+    await flow.async_step_reconfigure({**entry.data, CONF_FETCH_INTERVAL: 7200,
+                                       CONF_RECOMPUTE_INTERVAL: 1800, CONF_LATITUDE: 49 if move else 48})
+    preview = captured["form"]["description_placeholders"]
+    assert "1800 s → 7200 s" in preview["fields"]
+    assert "900 s → 1800 s" in preview["fields"]
+    assert ("latitude" in preview["fields"]) == move
+    assert ("retained" in preview["learning_effect"]) != move

@@ -2,7 +2,7 @@
 #
 #   make install     create ./.venv from uv.lock and install the dev tooling
 #                    (Home Assistant, pytest, pytest-cov,
-#                    pytest-homeassistant-custom-component, ruff, mypy) —
+#                    pytest-asyncio, ruff, mypy) —
 #                    uv.lock is the single source of truth, also used by CI
 #   make test        run the portable unit suite (HA layer included, PHACC plugin
 #                    disabled — see CONTRIBUTING.md §4)

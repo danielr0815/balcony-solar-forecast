@@ -20,7 +20,6 @@ import pytest
 pytest.importorskip("homeassistant")
 pytest.importorskip("voluptuous")
 
-import voluptuous_serialize  # noqa: E402
 from balcony_solar_forecast.config_flow import (  # noqa: E402
     BalconySolarForecastOptionsFlow,
     _current_values,
@@ -38,7 +37,8 @@ from balcony_solar_forecast.const import (  # noqa: E402
     FETCH_INTERVAL_SECONDS,
     RECOMPUTE_INTERVAL_SECONDS,
 )
-from homeassistant.helpers import config_validation as cv  # noqa: E402
+
+from tests.helpers.flow_fields import form_fields  # noqa: E402
 
 # The options key the removed external-comparison machinery used to persist.
 # Kept as a literal on purpose: the constant is gone from const.py (no reader
@@ -59,7 +59,7 @@ def _user_structural_schema():
 
 
 def _fields(schema):
-    return voluptuous_serialize.convert(schema, custom_serializer=cv.custom_serializer)
+    return form_fields(schema)
 
 
 def _field_names(schema):

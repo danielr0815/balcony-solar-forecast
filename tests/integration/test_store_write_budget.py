@@ -16,6 +16,7 @@ from homeassistant.util.json import SerializationError
 from custom_components.balcony_solar_forecast import store as store_module
 from custom_components.balcony_solar_forecast._operations import LearnerOperations
 from custom_components.balcony_solar_forecast.store import ForecastStore
+from tests.integration.helpers import intercept_atomic_write
 
 
 async def test_weather_audit_nightly_and_stop_share_one_routine_write_budget(tmp_path, monkeypatch):
@@ -38,7 +39,6 @@ async def test_weather_audit_nightly_and_stop_share_one_routine_write_budget(tmp
     deadlines = {}
     writes = []
     async_delay_save = Store.async_delay_save
-    write_prepared = Store._write_prepared_data
 
     def track_registration(storage, data_func, delay):
         if storage.key == backend.key:
@@ -46,13 +46,13 @@ async def test_weather_audit_nightly_and_stop_share_one_routine_write_budget(tmp
             deadlines[storage] = elapsed + delay
         async_delay_save(storage, data_func, delay)
 
-    def track_physical_write(storage, mode, json_data):
-        write_prepared(storage, mode, json_data)
-        if storage.key == backend.key:
+    def track_physical_write(path, json_data, persist):
+        persist()
+        if path == backend.path:
             writes.append((elapsed, json.loads(json_data)["data"]))
 
     monkeypatch.setattr(Store, "async_delay_save", track_registration)
-    monkeypatch.setattr(Store, "_write_prepared_data", track_physical_write)
+    intercept_atomic_write(monkeypatch, track_physical_write)
 
     # Advance only this entry's timer. HA still consumes its data factory and
     # writes its real storage envelope.
@@ -123,7 +123,7 @@ async def test_failed_ha_checkpoint_is_reported_and_remains_pending(tmp_path, mo
 
     store.mark_day_trained("2026-07-02")
     with monkeypatch.context() as fault:
-        fault.setattr(Store, "_write_prepared_data", fail)
+        intercept_atomic_write(fault, fail)
         with pytest.raises(HomeAssistantError, match="checkpoint"):
             await store.async_flush()
     assert json.loads(disk.read_text())["data"]["trained_days"] == ["2026-07-01"]
@@ -149,7 +149,7 @@ async def test_failed_background_write_can_be_retried(tmp_path, monkeypatch, at_
     disk = Path(store._store.path)
     store.mark_day_trained("2026-07-01")
     with monkeypatch.context() as fault:
-        fault.setattr(Store, "_write_prepared_data", fail)
+        intercept_atomic_write(fault, fail)
         if at_shutdown:
             hass.set_state(CoreState.stopping)
             assert await store.async_flush() is False
@@ -254,7 +254,6 @@ async def test_due_routine_write_cannot_persist_unconfirmed_import(tmp_path, mon
     hass = HomeAssistant(str(tmp_path))
     entered, finish = asyncio.Event(), asyncio.Event()
     async_save = Store.async_save
-    write_prepared = Store._write_prepared_data
 
     async def inline_executor(func, *args):
         return func(*args)
@@ -264,14 +263,14 @@ async def test_due_routine_write_cannot_persist_unconfirmed_import(tmp_path, mon
         await finish.wait()
         await async_save(storage, data)
 
-    def fail_checkpoint(storage, mode, json_data):
+    def fail_checkpoint(path, json_data, persist):
         if finish.is_set():
             raise WriteError("injected checkpoint failure")
-        write_prepared(storage, mode, json_data)
+        persist()
 
     monkeypatch.setattr(hass, "async_add_executor_job", inline_executor)
     monkeypatch.setattr(Store, "async_save", wait_before_registering_checkpoint)
-    monkeypatch.setattr(Store, "_write_prepared_data", fail_checkpoint)
+    intercept_atomic_write(monkeypatch, fail_checkpoint)
     store = ForecastStore(hass, "pending-routine-import")
     store.set_last_payload({"weather": "old"}, "before-import")
     task = asyncio.create_task(store.async_apply_bootstrap(_biased_import(store)))
@@ -298,10 +297,9 @@ async def test_twice_cancelled_import_joins_executor_before_entry_close(
     entered, finish = asyncio.Event(), asyncio.Event()
     physical_writes = []
     executor_jobs = []
-    write_prepared = Store._write_prepared_data
 
-    def record_write(storage, mode, json_data):
-        write_prepared(storage, mode, json_data)
+    def record_write(path, json_data, persist):
+        persist()
         physical_writes.append(json.loads(json_data)["data"])
 
     async def controlled_executor(func, *args):
@@ -320,7 +318,7 @@ async def test_twice_cancelled_import_joins_executor_before_entry_close(
         executor_jobs.append(job)
         return await asyncio.shield(job)
 
-    monkeypatch.setattr(Store, "_write_prepared_data", record_write)
+    intercept_atomic_write(monkeypatch, record_write)
     monkeypatch.setattr(hass, "async_add_executor_job", controlled_executor)
     store = ForecastStore(hass, "repeated-cancel-import")
     store.set_last_payload({"weather": "old"}, "before-import")

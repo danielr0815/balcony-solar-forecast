@@ -7,9 +7,7 @@ from datetime import date, datetime, tzinfo
 from types import MappingProxyType
 from typing import Any
 
-from homeassistant.util import dt as dt_util
-
-from ._glue_util import _iso
+from ._glue_util import _iso, time_zone_state
 from .const import (
     BAND_SLOT_BIN,
     BAND_SLOT_ENSEMBLE,
@@ -62,11 +60,6 @@ class ForecastGeneration:
     fetched_at: datetime | None
     last_error: str | None
     ac_meter_source: str | None
-
-
-def time_zone_state(coord: Any, at: datetime) -> tuple[str, tzinfo | None]:
-    """Bind the configured name and the timezone used by HA's local helpers."""
-    return coord.hass.config.time_zone, dt_util.as_local(at).tzinfo
 
 
 def has_current_time_zone(coord: Any, generation: ForecastGeneration) -> bool:

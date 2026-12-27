@@ -64,7 +64,7 @@ const PALETTE = [
   "#1abc9c",
   "#2ecc71",
   "#95a5a6",
-];
+].map(color => `color-mix(in srgb, ${color} 60%, var(--primary-text-color, CanvasText))`);
 
 // Measured-total sensor attribute names (must match the Python contract:
 // sensor.MeasuredDcTotalSensor.extra_state_attributes).
@@ -126,8 +126,11 @@ const I18N = {
     title: "Hourly production per module",
     total: "Total",
     forecast: "Forecast",
+    chooseSite: "Multiple sites found. Set entry_id in the card configuration to select a site.",
     noEntities:
       "No measured-power sensor found — is the Balcony Solar Forecast integration set up?",
+    partialEdges: "Only full UTC hours within the local day are shown. Days with partial hours at midnight have no weekly forecast marker.",
+    gapHelp: "For missing hours, check the module sensors and their Recorder statistics in Home Assistant.",
     noStats: "No hourly statistics yet",
     noStatsRange: "No statistics for this range",
     // Provenance caption above the plot when a forecast line IS drawn. Bars
@@ -179,8 +182,11 @@ const I18N = {
     title: "Stündliche Produktion je Modul",
     total: "Gesamt",
     forecast: "Prognose",
+    chooseSite: "Mehrere Anlagen gefunden. Wähle die Anlage mit entry_id in der Kartenkonfiguration aus.",
     noEntities:
       "Kein Messleistungs-Sensor gefunden — ist die Integration „Balcony Solar Forecast“ eingerichtet?",
+    partialEdges: "Nur volle UTC-Stunden innerhalb des Ortstags sind dargestellt. Bei angeschnittenen Randstunden entfällt der Prognosewert in der Woche.",
+    gapHelp: "Bei fehlenden Stunden die Modulsensoren und ihre Recorder-Statistiken in Home Assistant prüfen.",
     noStats: "Noch keine Stundenstatistik",
     noStatsRange: "Keine Statistikdaten für diesen Zeitraum",
     // Provenance caption above the plot when a forecast line IS drawn. Balken
@@ -283,9 +289,8 @@ class BalconyPowerHistoryCard extends HTMLElement {
     this._weekBars = {}; // stat_id -> number[7] daily Wh (week mode)
     this._dayForecast = null; // number[23/24/25] hourly Wh, or null (no line)
     this._weekForecast = null; // (number|null)[7] daily forecast Wh; null = gap
-    // Per-window issued-total cache {windowKey: {isoDate: wh|null}} so navigating
-    // back to an already-fetched week never refires its per-day service calls.
-    // Never cleared — a handful of numbers per visited window.
+    // Issued totals {windowKey: {isoDate: wh|null}} are reusable while the
+    // same window and authorized measurement sources remain active.
     this._weekForecastCache = {};
     // Forecast provenance for the day view: "live" (today's wh_period), "issued"
     // (a past day's archived curve), "missing" (a past day with no snapshot →
@@ -364,7 +369,7 @@ class BalconyPowerHistoryCard extends HTMLElement {
     // Start connection-scoped registry discovery; failed attempts may retry.
     this._ensureRegistry(hass);
     const ids = this._resolveIds(hass);
-    const accessIds = [ids.entry_id, ids.total_sensor];
+    const accessIds = [ids.entry_id, ids.total_sensor, hass.config?.time_zone];
     const switched = connectionKey(previous) !== connectionKey(hass) || previous?.user?.id !== hass.user?.id
       || this._accessIds?.some((id, i) => id !== accessIds[i]);
     this._accessIds = accessIds;
@@ -436,6 +441,12 @@ class BalconyPowerHistoryCard extends HTMLElement {
 
   /** A nav/toggle click refetches the new window and fully re-renders. */
   _reload() {
+    this._clearMeasurementHistory();
+    this._render();
+    this._fetch();
+  }
+
+  _resetWindow() {
     this._dayBars = {};
     this._weekBars = {};
     this._weekCoverage = {};
@@ -449,8 +460,6 @@ class BalconyPowerHistoryCard extends HTMLElement {
     this._weekForecast = null;
     this._forecastState = "none";
     this._forecastError = "";
-    this._render();
-    this._fetch();
   }
 
   // --- helpers ------------------------------------------------------------
@@ -541,19 +550,13 @@ class BalconyPowerHistoryCard extends HTMLElement {
     if (!this._hass || !this.isConnected) return;
     const { total_sensor: entityId } = this._resolveIds(this._hass);
     if (!this._hass.states[entityId]) return;
-    if (this._liveDayKey === undefined) {
-      this._liveDayKey = this._calendar().key();
-      this._fetch();
-      return;
-    }
-    // Day-roll handling applies ONLY to the live window; a past view is static.
-    if (this._isLive()) {
-      const day = this._calendar().key();
-      if (this._liveDayKey !== day) {
-        this._liveDayKey = day;
-        this._fetch();
-      }
-    }
+    if (this._liveDayKey === undefined || this._needsRollover()) this._fetch();
+  }
+
+  // A timer, resize or async response can be the first event after midnight.
+  // Never apply the old window to labels recomputed for the new site day.
+  _needsRollover() {
+    return this._isLive() && this._liveDayKey !== undefined && this._liveDayKey !== this._calendar().key();
   }
 
   _clearMeasurementHistory() {
@@ -562,13 +565,9 @@ class BalconyPowerHistoryCard extends HTMLElement {
     this._rejectedSources = {};
     this._fetchSeq += 1;
     this._liveDayKey = undefined;
-    this._dayBars = {};
-    this._weekBars = {};
-    this._weekCoverage = {};
+    this._resetWindow();
     this._modules = [];
     this._sourceLimits = {};
-    this._lastSuccess = null;
-    this._loadState = "loading";
     this._rendered = false;
   }
 
@@ -580,6 +579,7 @@ class BalconyPowerHistoryCard extends HTMLElement {
       && this._hass?.user?.id === hass.user?.id
       && this._resolveIds(this._hass).total_sensor === entityId;
     let reply;
+    this._pendingHistory = seq;
     try {
       reply = await hass.callWS({
         type: "balcony_solar_forecast/measurement_history", entity_id: entityId,
@@ -589,6 +589,7 @@ class BalconyPowerHistoryCard extends HTMLElement {
       if (!isArray(reply?.[A_SOURCES]) || !reply.statistics) throw new Error("Invalid measurement history");
     } catch (error) {
       if (current()) {
+        // Even if midnight passed, clear the scope before any later retry.
         // No fresh authorization is available. Discard the previous scope's
         // bindings and values, including a view kept open through a rights change.
         const code = error?.code;
@@ -603,6 +604,8 @@ class BalconyPowerHistoryCard extends HTMLElement {
         this._render();
       }
       return null;
+    } finally {
+      if (this._pendingHistory === seq) this._pendingHistory = undefined;
     }
     if (!current()) return null;
     this._historyError = null;
@@ -633,7 +636,12 @@ class BalconyPowerHistoryCard extends HTMLElement {
     const hass = this._hass;
     if (!hass || typeof hass.callWS !== "function") return;
     if (!hass.states[this._resolveIds(hass).total_sensor]) return;
-    if (this._isLive()) this._liveDayKey = this._calendar().key();
+    // A redraw or timer can supersede a pending authorization check before
+    // its denial arrives. Hide the previous scope until the new check passes.
+    const clearScope = this._needsRollover() || this._pendingHistory === this._fetchSeq;
+    if (clearScope) this._clearMeasurementHistory();
+    if (this._isLive() || this._liveDayKey === undefined) this._liveDayKey = this._calendar().key();
+    if (clearScope) this._render();
     const seq = ++this._fetchSeq; // any newer fetch/selection supersedes this one
     if (this._view === "week") await this._fetchWeek(hass, seq);
     else await this._fetchDay(hass, seq);
@@ -648,6 +656,7 @@ class BalconyPowerHistoryCard extends HTMLElement {
     // spans the whole local day.
     const result = await this._readHistory(hass, start, this._isLive() ? now : end, seq);
     if (!result || seq !== this._fetchSeq) return;
+    if (this._needsRollover()) return this._fetch();
     this._ingestDay(result.statistics, result.sources);
     this._issuedRequest = null;
     // Forecast line: TODAY uses the live wh_period curve; a PAST day reads the
@@ -680,6 +689,7 @@ class BalconyPowerHistoryCard extends HTMLElement {
     const end = this._isLive() ? new Date() : this._dayAt(1);
     const result = await this._readHistory(hass, start, end, seq);
     if (!result || seq !== this._fetchSeq) return;
+    if (this._needsRollover()) return this._fetch();
     this._ingestWeek(result.statistics, result.sources, days);
     this._weekForecast = null;
     this._weekForecastError = false;
@@ -698,8 +708,8 @@ class BalconyPowerHistoryCard extends HTMLElement {
    * get_issued_forecast call per not-yet-cached day; TODAY inside the window
    * uses the LIVE wh_period sum from the forecast sensor (never the service).
    * A day with no archived snapshot stays null → the overlay keeps an honest
-   * GAP there. Results are cached per window so navigating back to an
-   * already-fetched week never refires its service calls.
+   * GAP there. Refreshes can reuse confirmed results for the active window
+   * with unchanged access. Navigation rechecks sources and can refetch days.
    */
   async _fetchWeekForecast(hass, days, seq) {
     if (this._config.hours_forecast === false) {
@@ -713,7 +723,7 @@ class BalconyPowerHistoryCard extends HTMLElement {
     let failed = false;
     for (const d of days) {
       const iso = this._calendar().key(d);
-      if (iso === todayIso || iso in cached) continue;
+      if (this._calendar().hasPartialEdges(d) || iso === todayIso || iso in cached) continue;
       lookups.push(
         this._issuedTotal(hass, iso).then((result) => {
           if (result.status === "error") failed = true;
@@ -723,14 +733,16 @@ class BalconyPowerHistoryCard extends HTMLElement {
     }
     if (lookups.length) await Promise.all(lookups);
     if (seq !== this._fetchSeq) return;
+    if (this._needsRollover()) return this._fetch();
     this._weekForecastCache[key] = cached;
     this._weekForecastError = failed;
     const totals = new Array(7).fill(null);
     for (let i = 0; i < 7; i++) {
       const iso = this._calendar().key(days[i]);
-      if (iso === todayIso) {
+      if (this._calendar().hasPartialEdges(days[i])) continue;
+      if (iso === todayIso && iso === this._calendar().key()) {
         // Live value — recomputed on every (5-min) refresh, never cached.
-        totals[i] = this._liveForecastTotal(hass);
+        totals[i] = this._liveForecastTotal(this._hass);
       } else if (typeof cached[iso] === "number") {
         totals[i] = cached[iso];
       }
@@ -761,15 +773,17 @@ class BalconyPowerHistoryCard extends HTMLElement {
     const wh =
       forecast && forecast.attributes && forecast.attributes[A_WH_PERIOD];
     if (!wh || typeof wh !== "object") return null;
+    const calendar = this._calendar();
+    const start = calendar.dayAt(0);
+    const end = calendar.end(start);
+    const slots = new Map(Object.entries(wh).map(([iso, value]) => [Date.parse(iso), energyValue(value)]));
     let total = 0;
-    let any = false;
-    for (const iso in wh) {
-      const v = energyValue(wh[iso]);
-      if (v === null) continue;
-      total += v;
-      any = true;
+    for (let ms = start.getTime(); ms < end; ms += 15 * 60 * 1000) {
+      const value = slots.get(ms);
+      if (!Number.isFinite(value)) return null;
+      total += value;
     }
-    return any ? total : null;
+    return total;
   }
 
   /** Call the read-only get_issued_forecast action → the archived day line. */
@@ -791,6 +805,7 @@ class BalconyPowerHistoryCard extends HTMLElement {
       result = await callEntryService(this, hass, "get_issued_forecast", { date: iso });
     } catch (err) {
       if (!current()) return;
+      if (this._needsRollover()) return this._fetch();
       // The LOOKUP failed (websocket/service error) — NOT the same thing as
       // "no snapshot archived". Surface it as an explicit error note so the
       // operator never misreads a transport hiccup as a missing forecast.
@@ -800,6 +815,7 @@ class BalconyPowerHistoryCard extends HTMLElement {
       return;
     }
     if (!current()) return;
+    if (this._needsRollover()) return this._fetch();
     if (!result || typeof result !== "object" || result.available === false) {
       // No snapshot archived for that day → no line, explicit dated note
       // (plus "archive since <date>" when the service reports its oldest day).
@@ -871,7 +887,7 @@ class BalconyPowerHistoryCard extends HTMLElement {
       if (isArray(rows)) {
         for (const row of rows) {
           const i = index[this._calendar().key(row && row.start)];
-          if (i === undefined) continue;
+          if (i === undefined || this._calendar().hourIndex(row.start, days[i]) < 0) continue;
           const mean = energyValue(row?.mean);
           if (!this._validMean(id, mean)) continue;
           observed[i].add(String(row.start));
@@ -890,6 +906,7 @@ class BalconyPowerHistoryCard extends HTMLElement {
   // --- rendering ----------------------------------------------------------
 
   _render() {
+    if (this._needsRollover()) return this._fetch();
     return preserveUiState(this.shadowRoot, () => this._renderContent());
   }
 
@@ -912,7 +929,7 @@ class BalconyPowerHistoryCard extends HTMLElement {
     const hasTotal =
       this._hass && this._hass.states && this._hass.states[ids.total_sensor];
     if (!hasTotal) {
-      body.appendChild(this._message(t.noEntities));
+      body.appendChild(this._message(ids.ambiguous ? t.chooseSite : t.noEntities));
       return;
     }
 
@@ -933,6 +950,10 @@ class BalconyPowerHistoryCard extends HTMLElement {
     }
     if (this._siteComparable !== true) {
       body.appendChild(this._message(this._siteComparable === false ? t.partialSite : t.unknownSite));
+    }
+    const offsets = this._view === "week" ? [-6, -5, -4, -3, -2, -1, 0] : [0];
+    if (offsets.some(i => this._calendar().hasPartialEdges(this._dayAt(i)))) {
+      body.appendChild(this._message(t.partialEdges));
     }
     const readout = document.createElement("div");
     readout.className = "chart-readout";
@@ -991,6 +1012,7 @@ class BalconyPowerHistoryCard extends HTMLElement {
     const wrap = document.createElement("div");
     wrap.className = "coverage";
     if (week || closed.length) wrap.appendChild(this._message(week ? t.partialTotals : summary));
+    if (gaps.length) wrap.appendChild(this._message(t.gapHelp));
     if (gaps.length > 2) {
       const details = document.createElement("details");
       details.id = "power-coverage";
@@ -1035,16 +1057,21 @@ class BalconyPowerHistoryCard extends HTMLElement {
         timeZone: this._calendar().timeZone })}` : "");
   }
 
+  _partialDay(id, index, date) {
+    const calendar = this._calendar();
+    return calendar.hasPartialEdges(date) || (this._weekCoverage?.[id]?.[index] || 0) < calendar.hours(date).length;
+  }
+
   _table(t) {
     const week = this._view === "week";
     const bars = week ? this._weekBars : this._dayBars;
     const forecast = this._displayForecast(week);
-    const count = week ? 7 : this._dayHours().length;
-    const rows = () => Array.from({ length: count }, (_, i) => {
-      const date = week ? this._dayAt(-6 + i) : this._dayHours()[i];
+    // Rows are populated lazily, potentially after local midnight. Freeze
+    // their timestamps together with the values captured for this render.
+    const dates = week ? Array.from({ length: 7 }, (_, i) => this._dayAt(-6 + i)) : this._dayHours();
+    const rows = () => dates.map((date, i) => {
       const values = this._modules.map((m) => bars[m.id]?.[i] ?? null);
-      const expected = week ? this._calendar().hours(date).length : 1;
-      const partial = this._modules.map((mod) => week && (this._weekCoverage?.[mod.id]?.[i] || 0) < expected);
+      const partial = this._modules.map((mod) => week && this._partialDay(mod.id, i, date));
       const measured = values.some((v) => v == null) ? "—"
         : fmtVal(values.reduce((a, b) => a + b, 0)) + (partial.some(Boolean) ? " *" : "");
       return [week ? this._calendar().key(date) : this._calendar().hourLabel(date),
@@ -1181,6 +1208,7 @@ class BalconyPowerHistoryCard extends HTMLElement {
     if (mode === this._forecastMode || !this._isLive() || this._view !== "day" || this._siteComparable !== true) return;
     this._forecastMode = mode;
     this._issuedRequest = null;
+    if (this._needsRollover()) return this._fetch();
     const hass = this._hass;
     if (mode === "live") {
       this._recomputeForecast(hass.states[this._resolveIds(hass).forecast_sensor]);
@@ -1259,18 +1287,18 @@ class BalconyPowerHistoryCard extends HTMLElement {
         color: var(--secondary-text-color); font-size: 0.85rem;
       }
       .legend {
-        display: flex; flex-wrap: wrap; gap: 6px 14px;
-        padding: 10px 2px 0; justify-content: center;
+        display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr));
+        gap: 8px 16px; padding: 12px 2px;
       }
       .legend .item {
         display: inline-flex; align-items: center; gap: 6px;
-        min-width: 0; font-size: 0.8rem; color: var(--primary-text-color);
+        min-width: 0; font-size: 0.875rem; line-height: 1.35; color: var(--primary-text-color);
       }
       .legend .swatch {
         width: 12px; height: 12px; border-radius: 3px; flex: 0 0 auto;
       }
       .msg {
-        padding: 24px 8px; text-align: center;
+        padding: 8px 2px; line-height: 1.4;
         color: var(--secondary-text-color);
       }
     `;
@@ -1531,7 +1559,7 @@ class BalconyPowerHistoryCard extends HTMLElement {
       days,
       modules: this._modules,
       bars: this._weekBars,
-      partial: (id, index) => (this._weekCoverage?.[id]?.[index] || 0) < this._calendar().hours(days[index]).length,
+      partial: (id, index) => this._partialDay(id, index, days[index]),
       forecast,
       totalLabel: this._siteComparable === true ? t.total : t.capturedTotal,
       readout: this._plotReadout,
@@ -1564,11 +1592,15 @@ class BalconyPowerHistoryCard extends HTMLElement {
   _axes(X, Y, axis, unitKwh, m, plotW, plotH) {
     const group = plotAxes(m, plotW, plotH, axis.ticks, Y, (tick) => fmtTick(tick, unitKwh));
     const hours = this._dayHours();
-    const step = plotW / hours.length * 3 >= 32 ? 3 : 6;
+    const minSpacing = this._calendar().hasPartialEdges(this._dayAt()) ? 40 : 32;
+    const step = [3, 6, 12].find(n => plotW / hours.length * n >= minSpacing) || 24;
     const bottom = m.top + plotH;
     for (let h = 0; h <= hours.length; h += step) {
       const x = X(h);
-      if (h < hours.length) axisLabel(group, X(h + 0.5), bottom + 14, this._calendar().parts(hours[h]).hour);
+      if (h < hours.length) {
+        const { hour, minute } = this._calendar().parts(hours[h]);
+        axisLabel(group, X(h + 0.5), bottom + 14, minute === "00" ? hour : `${hour}:${minute}`);
+      }
       group.appendChild(svg("line", { x1: x, y1: bottom, x2: x, y2: bottom + 4, stroke: AXIS_COLOR }));
     }
     return group;

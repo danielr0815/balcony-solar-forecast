@@ -106,6 +106,51 @@ await check("multi-site service and entity scope", async () => {
   shade.setConfig({});
   assert.equal(shade._resolveIds(h).sensor, undefined, "ambiguous sites require a choice");
 });
+await check("ambiguous sites show the entry selector hint without querying a site", async () => {
+  for (const Class of [Shade, Power]) {
+    const messages = [];
+    const states = Object.fromEntries(registry.map(({ entity_id }) => [entity_id, { state: "1", attributes: {} }]));
+    let rows = registry, notify;
+    const connection = { subscribeEvents: async callback => { notify = callback; return () => {}; } };
+    const h = hass(async msg => { messages.push(msg.type); return rows; }, { states, connection });
+    const card = make(Class, true);
+    card.setConfig({});
+    card.hass = h;
+    await settle();
+    assert.match(card.shadowRoot.textContent, /mehrere Anlagen.*entry_id/i);
+    card.hass = { ...h, language: "en" };
+    assert.match(card.shadowRoot.textContent, /multiple sites.*entry_id/i);
+    assert.deepEqual(messages, ["config/entity_registry/list"]);
+    rows = [];
+    notify({});
+    await settle();
+    assert.doesNotMatch(card.shadowRoot.textContent, /multiple sites/i);
+    assert.match(card.shadowRoot.textContent, /integration set up/i);
+    assert.deepEqual(messages, ["config/entity_registry/list", "config/entity_registry/list"]);
+    card.disconnectedCallback();
+  }
+});
+await check("unrelated registry event keeps explicitly bound measurement history", async () => {
+  let notify;
+  const messages = [];
+  const connection = { subscribeEvents: async callback => { notify = callback; return () => {}; } };
+  const total = "sensor.second_deutsch_3", forecast = "sensor.second_deutsch_4";
+  const h = hass(async msg => {
+    messages.push(msg.type);
+    if (msg.type === "config/entity_registry/list") return registry;
+    return { sources: [], statistics: {}, site_comparable: false };
+  }, { connection, states: { [total]: { state: "1", attributes: {} } } });
+  const card = make(Power, true);
+  card.setConfig({ entry_id: "second", total_sensor: total, forecast_sensor: forecast });
+  card.hass = h;
+  await settle();
+  assert.ok(messages.includes("balcony_solar_forecast/measurement_history"));
+  messages.length = 0;
+  notify({});
+  await settle();
+  assert.deepEqual(messages, ["config/entity_registry/list"]);
+  card.disconnectedCallback();
+});
 await check("weekly service outage recovers without recreating card", async () => {
   let failing = true, calls = 0;
   const h = hass(async () => { calls++; if (failing) throw new Error("offline");
@@ -223,7 +268,7 @@ await check("shade colour thresholds agree with Python and confidence is observa
   const plot = card._plot({ state: "25", attributes: attrs }, card._t());
   const dots = elements(plot, (el) => el.tagName === "circle" && el.children.some((c) => c.tagName === "title"));
   assert.deepEqual(dots.map((dot) => dot.getAttribute("stroke") || dot.getAttribute("fill")),
-    ["#c0392b", "#e67e22", "#e67e22", "#2ecc71"]);
+    ["#c34b3f", "#b56712", "#b56712", "#238655"]);
   assert.equal(dots[0].getAttribute("fill"), "transparent");
   assert.ok(Number(dots[0].getAttribute("r")) < Number(dots[1].getAttribute("r")));
 });

@@ -299,3 +299,198 @@ async def test_partial_interval_late_veto_survives_reload_without_changing_train
     await site._store.async_load()
     assert (await _dc_review.historical(site, DAY))["status"] == "late"
     assert site._store.confirmed_late_issued(ISO) is None
+
+
+def _bind_capacity(site, raw):
+    from custom_components.balcony_solar_forecast.core.provenance import digest
+
+    raw["dc_source"] = _dc_review._binding(site)
+    raw["provenance"] = {"config_sha256": digest(site._config_fingerprint())}
+
+
+async def test_dc_nrmse_hour_weighting_sensor_and_diagnostics(site):
+    """SPEC §15.1, §15.2 and §15.5 — seven and five hours have different errors."""
+    from custom_components.balcony_solar_forecast import diagnostics
+    from custom_components.balcony_solar_forecast.const import DATA_KEY_SCOREBOARD
+    from custom_components.balcony_solar_forecast.sensor import EngineDailyKwhMaeSensor
+
+    raw = site._store.get_issued(ISO)
+    _bind_capacity(site, raw)
+    await site._async_nightly_job(START + timedelta(days=1, hours=2))
+    first = _dc_review.recent(site)[ISO]
+    assert first["mae_wh"] == 10 and first["n"] == 7
+    assert first.get("nrmse_pct") == 1.25  # 10 Wh / (370 + 430) Wh
+    assert first["squared_error_wh2"] == 700
+    assert first["nrmse_n"] == 7 and first["nrmse_wp"] == 800
+
+    tomorrow = DAY + timedelta(days=1)
+    start = START + timedelta(days=1)
+    curve = {(start + timedelta(hours=h)).isoformat(): 240.0 if 8 <= h <= 16 else 0.0 for h in range(24)}
+    second = {**raw, "issued_at": start.isoformat(), "raw_hourly_wh": curve,
+              "corrected_hourly_wh": curve, "complete_weather_hours": list(curve)}
+    site._store.record_issued(tomorrow.isoformat(), second)
+    site.samples = {k: [dict(_row(i), start=(start + timedelta(minutes=5*i)).timestamp())
+                        for i in range(120, 180)] for k in site.samples}
+    reading = await _actuals.read_dc_day(site.hass, site._site, tomorrow)
+    await _dc_review.nightly(site, tomorrow, reading)
+    report = _dc_review.recent(site)[tomorrow.isoformat()]
+    assert report["n"] == 5 and report["squared_error_wh2"] == 3 * 40**2 + 2 * 20**2
+    site.data = {DATA_KEY_SCOREBOARD: site._scoreboard_summary()}
+    attrs = EngineDailyKwhMaeSensor(site).extra_state_attributes["dc_observed_hours"]
+    assert attrs["nrmse_pct"] == 2.864  # sqrt((700 + 5600) / 12) / 800 * 100
+    assert attrs["nrmse_n"] == 12 and attrs["nrmse_wp"] == 800
+    assert diagnostics._scoreboard_summary(site, site.data)["dc_observed_hours"] == attrs
+
+    # A legacy day still counts towards MAE. Never borrow today's capacity for it.
+    raw.pop("provenance")
+    mixed = _dc_review.summary(site)
+    assert mixed["n"] == 12 and mixed["nrmse_n"] == 5
+    assert mixed["nrmse_pct"] == 4.183
+
+
+@pytest.mark.parametrize("offset, expected", [(0, 0), (37, 3.78)])
+async def test_dc_nrmse_uses_only_metered_capacity(site, offset, expected):
+    """SPEC §15.1 — the unmetered 430 Wp panel contributes neither energy nor capacity."""
+    m1, m2 = site._site.planes
+    site._site = replace(site._site, planes=(m1, replace(m2, actual_entity=None)))
+    raw = site._store.get_issued(ISO)
+    _bind_capacity(site, raw)
+    curve = {key: (100 + 10 * (datetime.fromisoformat(key).hour % 2)) if value else 0
+             for key, value in raw["corrected_hourly_wh"].items()}
+    curve[START.replace(hour=10).isoformat()] += offset
+    raw["per_plane"]["M1"] = {"raw_wh": curve, "corrected_wh": curve}
+    report = await _dc_review.historical(site, DAY)
+    assert report["n"] == 7
+    assert report.get("nrmse_pct") == expected
+    assert report["nrmse_wp"] == 370 and report["nrmse_n"] == 7
+
+
+async def test_dc_nrmse_never_reinterprets_capacity(site):
+    """SPEC §15.2 — no fabricated denominator for legacy or incompatible archives."""
+    raw = site._store.get_issued(ISO)
+    legacy = await _dc_review.historical(site, DAY)
+    assert "nrmse_pct" not in legacy and legacy["mae_wh"] == 10
+    _bind_capacity(site, raw)
+    await site._async_nightly_job(START + timedelta(days=1, hours=2))
+    assert _dc_review.summary(site).get("nrmse_pct") == 1.25
+    m1, m2 = site._site.planes
+    site._site = replace(site._site, planes=(replace(m1, wp=480), m2))
+    changed = _dc_review.summary(site)
+    assert changed["n"] == 7 and changed["mae_wh"] == 10
+    assert "nrmse_pct" not in changed
+    assert "nrmse_pct" not in await _dc_review.historical(site, DAY)
+
+
+@pytest.mark.parametrize("revision", ["expired", "one_missing", "zero", "duplicate"])
+async def test_dc_collapse_requires_retained_measurements(site, monkeypatch, revision):
+    """SPEC §9.7, §9.8 and §15.2 — 75 % coverage alone cannot disprove earlier production."""
+    from custom_components.balcony_solar_forecast import _shadow_trial
+
+    site.samples = {k: [_row(i) if 96 <= i < 108 else dict(_row(i), min=0, mean=0, max=0)
+                        for i in range(288)] for k in site.samples}
+    now = START + timedelta(days=1, hours=2)
+    await site._async_nightly_job(now)
+    initial = deepcopy(_dc_review.recent(site)[ISO])
+    assert initial["n"] == 9 and initial["observed_wh"] == 200
+    assert site._store.has_verified_power(ISO)
+    if revision == "expired":
+        site.samples = {k: rows[108:] for k, rows in site.samples.items()}
+    else:
+        for rows in site.samples.values():
+            for sample in rows[96:108]:
+                sample.update(min=0, mean=0, max=0)
+        if revision == "one_missing":
+            site.samples["sensor.m1"].pop(96)
+        if revision == "duplicate":
+            site.samples["sensor.m1"].append(site.samples["sensor.m1"][96])
+    verdicts = []
+
+    def assess(*args, before_refresh=False, collapse=None, **kwargs):
+        if not before_refresh:
+            verdicts.append(collapse)
+
+    monkeypatch.setattr(_shadow_trial, "assess", assess)
+    await site._async_nightly_job(now + timedelta(days=1))
+    if revision in ("expired", "one_missing"):
+        assert _dc_review.recent(site).get(ISO) == initial
+        assert _dc_review.exclusions(site) == {}
+        assert verdicts == [None]
+        fresh = await _dc_review.historical(site, DAY)
+        assert fresh["status"] == "available" and fresh["n"] == 8
+    else:
+        assert _dc_review.exclusions(site) == {ISO: "production_collapse"}
+        assert verdicts == [True]
+
+
+@pytest.mark.parametrize("revision", ["leading", "trailing", "asymmetric", "moved_gap", "zero"])
+async def test_dc_collapse_checks_partial_hours_per_module(site, revision):
+    """SPEC §9.7, §9.8 and §15.2 — partial intervals contribute to observed DC energy."""
+    trailing = revision == "trailing"
+    first = 192 if trailing else 96
+    site.samples = {k: [_row(i) if first <= i < first + 12 else dict(_row(i), min=0, mean=0, max=0)
+                        for i in range(288)] for k in site.samples}
+    if trailing:
+        site.samples = {k: rows[:201] for k, rows in site.samples.items()}
+    elif revision == "asymmetric":
+        del site.samples["sensor.m2"][:102]
+    elif revision == "moved_gap":
+        site.samples["sensor.m1"].pop(99)
+    else:
+        site.samples = {k: rows[99:] for k, rows in site.samples.items()}
+    now = START + timedelta(days=1, hours=2)
+    await site._async_nightly_job(now)
+    initial = deepcopy(_dc_review.recent(site)[ISO])
+    assert initial["n"] == 8
+    if revision != "moved_gap":
+        assert initial["observed_wh"] == 150
+    if trailing:
+        site.samples = {k: rows[:192] for k, rows in site.samples.items()}
+    elif revision == "leading":
+        site.samples = {k: rows[9:] for k, rows in site.samples.items()}
+    elif revision == "asymmetric":
+        del site.samples["sensor.m1"][:108]  # 50 Wh still present on M2, below 5 % alone.
+    else:
+        if revision == "moved_gap":
+            site.samples["sensor.m1"].insert(99, _row(99))
+            site.samples["sensor.m1"].pop(100)
+        for rows in site.samples.values():
+            for sample in rows:
+                sample.update(min=0, mean=0, max=0)
+    await site._async_nightly_job(now + timedelta(days=1))
+    if revision == "zero":
+        assert _dc_review.exclusions(site) == {ISO: "production_collapse"}
+    else:
+        assert _dc_review.recent(site).get(ISO) == initial
+        assert _dc_review.exclusions(site) == {}
+
+
+@pytest.mark.parametrize("evidence", ["intact", "legacy", "bad_checksum", "invalid_mask"])
+async def test_dc_gap_evidence_survives_reload_and_recovers(site, evidence):
+    """SPEC §9.7, §15.2 and §16.4 — a missing optional index is not evidence of zero."""
+    from custom_components.balcony_solar_forecast.core.provenance import digest
+
+    site.samples = {k: [_row(i) if 96 <= i < 108 else dict(_row(i), min=0, mean=0, max=0)
+                        for i in range(288) if i != 99] for k in site.samples}
+    now = START + timedelta(days=1, hours=2)
+    await site._async_nightly_job(now)
+    initial = deepcopy(_dc_review.recent(site)[ISO])
+    assert initial["n"] == 8 and initial["quality"] == "internal_gap"
+    assert "interval_masks" not in initial
+    saved = site._store.dc_reviews()[ISO]
+    if evidence == "legacy":
+        del saved["interval_masks"], saved["mask_checksum"]
+    elif evidence == "bad_checksum":
+        saved["mask_checksum"] = "damaged"
+    elif evidence == "invalid_mask":
+        saved["interval_masks"]["M1"] = "not-hex"
+        saved["mask_checksum"] = digest([saved["checksum"], saved["interval_masks"]])
+    site._store = ForecastStore(None, "e1", store=FakeStore(deepcopy(site._store._data)))
+    await site._store.async_load()
+    site.samples = {k: [dict(_row(i), min=0, mean=0, max=0) for i in range(288) if i != 100]
+                    for k in site.samples}
+    await site._async_nightly_job(now + timedelta(days=1))
+    assert _dc_review.recent(site).get(ISO) == initial
+    for rows in site.samples.values():
+        rows.insert(100, dict(_row(100), min=0, mean=0, max=0))
+    await site._async_nightly_job(now + timedelta(days=2))
+    assert _dc_review.exclusions(site) == {ISO: "production_collapse"}

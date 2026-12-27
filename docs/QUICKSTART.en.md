@@ -30,7 +30,12 @@ If the AC meter reports −350 W while generating 350 W, enable
 sign inversion during setup (`ac_actual_invert`). Leave it off for +350 W.
 Forecasts start after the first usable weather response. Allow at least
 one completed hour for Recorder statistics and a nightly run for the first
-archived forecast. Open **Today** for the expected AC yield, **History**
+archived forecast.
+
+To install the dashboard, create an empty storage dashboard with the URL path
+`balcony-solar`, then run `balcony_solar_forecast.install_dashboard` under
+**Developer tools → Actions**. See [Dashboard §1a](DASHBOARD.md#1a-one-click-the-install_dashboard-action-recommended)
+for other paths and multiple installations. Open **Today** for the expected AC yield, **History**
 to check measurements, **Modules** to inspect shading and **Diagnostics**
 to investigate missing readings.
 

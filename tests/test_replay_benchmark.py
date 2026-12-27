@@ -109,3 +109,18 @@ def test_strata_expose_regression_and_do_not_infer_observed_clouds():
     strata = compare(data)['strata']['test']
     assert 'overcast' not in strata['forecast_weather']
     assert strata['forecast_weather']['clear']['raw']['n'] == 1
+
+
+def test_error_metrics_preserve_real_zero_and_signed_bias():
+    from scripts.validation.replay_benchmark import metrics
+
+    # +30 and -10 Wh. The measured zero still counts in MAE and bias.
+    scores = metrics([(30, 0), (90, 100)])
+    assert scores["n"] == 2
+    assert scores["mae_wh"] == 20
+    assert scores["bias_wh"] == 10
+    assert scores["wape"] == .4
+    night = metrics([(30, 0), (0, 0)])
+    assert night["wape"] is None
+    assert night["mae_wh"] == 15
+    assert metrics([])["mae_wh"] is None
