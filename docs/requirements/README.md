@@ -338,7 +338,7 @@ Zuordnungen zeigen den fachlichen Bezug. Die Testzahl ist kein Nachweis bestande
 | [REQ-EVA-0053](EVA.md#req-eva-0053) | Getrennte Schattenphasen | 21 | 1 | 3 |  |
 | [REQ-EVA-0054](EVA.md#req-eva-0054) | Eindeutige Sonneneinstrahlung für Schattenversuche | 21 | 1 | 1 |  |
 | [REQ-EVA-0055](EVA.md#req-eva-0055) | Zeitachsenintegrität des Parallelversuchs | 15.2 | 1 | 2 |  |
-| [REQ-EVA-0056](EVA.md#req-eva-0056) | AC-Leistung bei Dunkelheit | 15.2 | 3 | 3 |  |
+| [REQ-EVA-0056](EVA.md#req-eva-0056) | AC-Leistung bei Dunkelheit | 15.2 | 3 | 3 | [ADR-0029](../../docs/adr/ADR-0029-ac-messung-bei-dunkelheit.md) |
 | [REQ-EVA-0057](EVA.md#req-eva-0057) | Korrekturen je Wetterklasse | 15.2 | 1 | 1 |  |
 | [REQ-EVA-0058](EVA.md#req-eva-0058) | Zählerbasis und Leistungsintegral | 15.2 | 2 | 1 |  |
 | [REQ-FCT-0001](FCT.md#req-fct-0001) | Solarer Tagesabschnitt | 8 | 2 | 2 |  |
@@ -346,7 +346,7 @@ Zuordnungen zeigen den fachlichen Bezug. Die Testzahl ist kein Nachweis bestande
 | [REQ-FCT-0003](FCT.md#req-fct-0003) | Abklingende Anwendung | 9.4 | 1 | 5 |  |
 | [REQ-FCT-0004](FCT.md#req-fct-0004) | Vollständige AC-Kalendertage | 14.1 | 9 | 5 | [ADR-0024](../../docs/adr/ADR-0024-postclip-korrekturen-und-positive-himmelsintegration.md) |
 | [REQ-FCT-0005](FCT.md#req-fct-0005) | Skalarfreie Heute-Headline | 14.1 | 2 | 8 |  |
-| [REQ-FCT-0006](FCT.md#req-fct-0006) | Zeitanteilige Tagesprojektion | 14.1 | 4 | 6 |  |
+| [REQ-FCT-0006](FCT.md#req-fct-0006) | Zeitanteilige Tagesprojektion | 14.1 | 4 | 6 | [ADR-0029](../../docs/adr/ADR-0029-ac-messung-bei-dunkelheit.md) |
 | [REQ-GEO-0001](GEO.md#req-geo-0001) | Ebenenbezogener Horizont | 5 | 5 | 3 | [ADR-0022](../../docs/adr/ADR-0022-horizont-tau-und-diffus-floor.md) [ADR-0024](../../docs/adr/ADR-0024-postclip-korrekturen-und-positive-himmelsintegration.md) |
 | [REQ-GEO-0002](GEO.md#req-geo-0002) | Horizontstützpunkt | 5.1 | 2 | 4 | [ADR-0022](../../docs/adr/ADR-0022-horizont-tau-und-diffus-floor.md) |
 | [REQ-GEO-0003](GEO.md#req-geo-0003) | Interpolierte Horizontkante | 5.2 | 3 | 6 | [ADR-0022](../../docs/adr/ADR-0022-horizont-tau-und-diffus-floor.md) |
@@ -399,7 +399,7 @@ Zuordnungen zeigen den fachlichen Bezug. Die Testzahl ist kein Nachweis bestande
 | [REQ-LRN-0031](LRN.md#req-lrn-0031) | Vor-Intraday-Referenz | 9.4 | 3 | 7 |  |
 | [REQ-LRN-0032](LRN.md#req-lrn-0032) | Zensierte Intraday-Samples | 9.4 | 1 | 4 |  |
 | [REQ-LRN-0033](LRN.md#req-lrn-0033) | Elevationsschwelle | 9.4 | 1 | 2 |  |
-| [REQ-LRN-0034](LRN.md#req-lrn-0034) | Neutraler Energieboden | 9.4 | 1 | 3 |  |
+| [REQ-LRN-0034](LRN.md#req-lrn-0034) | Neutraler Energieboden | 9.4 | 1 | 3 | [ADR-0030](../../docs/adr/ADR-0030-intraday-schwachlicht.md) |
 | [REQ-LRN-0035](LRN.md#req-lrn-0035) | Energie- und Altersgewichtung | 9.4 | 1 | 4 |  |
 | [REQ-LRN-0036](LRN.md#req-lrn-0036) | Ausreißergrenze | 9.4 | 1 | 3 |  |
 | [REQ-LRN-0037](LRN.md#req-lrn-0037) | Begrenzter Skalar | 9.4 | 1 | 4 |  |
@@ -475,7 +475,7 @@ Zuordnungen zeigen den fachlichen Bezug. Die Testzahl ist kein Nachweis bestande
 | [REQ-LRN-0116](LRN.md#req-lrn-0116) | Fingerprint-Abgleich ohne vorhandenen Speicherzugriff | 7.7 | 1 | 1 |  |
 | [REQ-LRN-0117](LRN.md#req-lrn-0117) | Positive eingefrorene Messreihe | 9.8 | 1 | 2 |  |
 | [REQ-LRN-0118](LRN.md#req-lrn-0118) | Bootstrap-Geometrie der Messkanäle | 12.4 | 1 | 2 |  |
-| [REQ-LRN-0119](LRN.md#req-lrn-0119) | Anhaltendes Schwachlicht | 9.4 | 2 | 9 |  |
+| [REQ-LRN-0119](LRN.md#req-lrn-0119) | Anhaltendes Schwachlicht | 9.4 | 2 | 9 | [ADR-0030](../../docs/adr/ADR-0030-intraday-schwachlicht.md) |
 | [REQ-MSR-0001](MSR.md#req-msr-0001) | Drei Recorderintervalle | 9.4 | 1 | 2 |  |
 | [REQ-MSR-0002](MSR.md#req-msr-0002) | Recorder-Abfragezeitraum | 9.4 | 1 | 1 |  |
 | [REQ-MSR-0003](MSR.md#req-msr-0003) | Gültige Leistungsdimension | 9.7 | 1 | 3 |  |

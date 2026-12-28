@@ -10,6 +10,13 @@ keine Runtime-Dependencies (`requirements: []` im Manifest), stdlib-only im Kern
 [docs/SPEC.md](docs/SPEC.md) (deutsch) — jede Verhaltensänderung zieht sie im
 selben PR nach.
 
+**Spec Driven Development (§1.3).** Bei Verhaltensänderungen vor der Umsetzung
+die betroffenen REQ-IDs und prüfbaren Abnahmekriterien festhalten. Neue oder
+geänderte Entscheidungen zu Architektur, Schnittstellen, Prognosemodellen
+oder Mess- und Lerndaten im selben PR als ADR dokumentieren. SPEC, Code, ADR
+und Tests über das Vertragsregister verbinden. Im PR die REQ- und ADR-IDs
+nennen oder erläutern, weshalb keine Anpassung erforderlich ist.
+
 ## Lokaler Live-Zugriff
 
 Für angefragte Home-Assistant-Live-Analysen den **Playwright-MCP-Server**

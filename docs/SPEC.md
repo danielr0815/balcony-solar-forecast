@@ -130,9 +130,9 @@ Der Wegweiser muss jeden nummerierten Hauptabschnitt als maßgeblichen Abschnitt
 
 **REQ-QUA-0004 · Änderung im selben PR**
 
-Jede Änderung des geltenden Verhaltens muss den thematisch zuständigen SPEC-Abschnitt im selben PR aktualisieren.
+Jede Änderung des geltenden Verhaltens muss vor der Implementierung anhand der betroffenen Anforderungen und Abnahmekriterien beschrieben werden und den zuständigen SPEC-Abschnitt im selben PR aktualisieren. Eine neue oder geänderte fachlich relevante Architekturentscheidung braucht im selben PR eine verknüpfte ADR. Der PR begründet fehlenden Änderungsbedarf.
 
-**Abnahme** Der Diff einer Grenzwertänderung enthält zugleich die Änderung des Grenzwerts im fachlich zuständigen SPEC-Abschnitt. (UC-0018)
+**Abnahme** Der Diff einer Grenzwertänderung aktualisiert den zuständigen SPEC-Abschnitt. Das Review findet bei einer neuen Mess- oder Lernentscheidung die verknüpfte ADR mit Alternativen und Folgen sowie die zugehörigen REQ- und TEST-IDs. (UC-0018)
 
 **REQ-QUA-0005 · Stabile Abschnittsnummern**
 
@@ -168,6 +168,18 @@ Die SPEC muss bestehende Abschnittsnummern dauerhaft mit ihrem Thema belegt halt
    REQ-ID und eine prüfbare Abnahme. Anwendungsfälle, Architekturentscheidungen
    und Testdefinitionen erhalten UC-, ADR- und TEST-IDs. Kennungen bleiben
    bei Umbenennungen erhalten. Entfallene Kennungen bleiben reserviert.
+
+8. **Mit Vertrag und Entscheidung beginnen.** Vor einer Verhaltensänderung
+   die betroffenen Einzelanforderungen und beobachtbaren Abnahmekriterien
+   festlegen. Bei einer neuen oder geänderten Entscheidung über
+   Architektur, Schnittstellen, das Prognosemodell oder die Behandlung
+   von Mess- und Lerndaten im selben PR eine ADR anlegen oder aktualisieren.
+   Sie hält Kontext, Alternativen, Entscheidung und Folgen fest.
+   Implementierung und Tests im Register mit den REQ-IDs verknüpfen,
+   die ADR mit denselben REQ-IDs und den betroffenen Abschnitten verbinden.
+   Der PR nennt die betroffenen REQ- und ADR-IDs oder begründet, weshalb
+   keine Vertragsänderung bzw. keine ADR erforderlich ist. Im Review
+   werden diese Angaben fachlich geprüft.
 
 ### §1.4 Maschinelle Wächter
 

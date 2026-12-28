@@ -13,6 +13,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- Record the AC darkness safeguard and the low-light intraday decision in
+  linked ADRs. Require requirements and decision records in change reviews.
+
 ## [0.38.0] - 2026-12-28
 
 ### Fixed

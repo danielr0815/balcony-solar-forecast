@@ -1,6 +1,6 @@
 # Architekturentscheidungen
 
-Stand 27.12.2026. Maßgeblich ist die [SPEC](../SPEC.md).
+Stand 28.12.2026. Maßgeblich ist die [SPEC](../SPEC.md).
 Die [Historie, §H6](../HISTORIE.md#h6-entscheidungspunkte-d-p1--d-p11)
 bewahrt die ursprünglichen Ziele und Betreiberentscheidungen. Die folgenden
 Codepfade beginnen unter `custom_components/balcony_solar_forecast/`.
@@ -28,5 +28,8 @@ Codepfade beginnen unter `custom_components/balcony_solar_forecast/`.
 - [ADR-0026](ADR-0026-zeit-und-lernevidenz.md) regelt Zeitbezug, Messbelege und historischen Zugriff.
 - [ADR-0027](ADR-0027-publikation-und-speicherung.md) trennt Veröffentlichung und bestätigte Speicherung.
 - [ADR-0028](ADR-0028-vertragsregister.md) regelt stabile Kennungen und die Generierung.
+
+- [ADR-0029](ADR-0029-ac-messung-bei-dunkelheit.md) begründet die Sperre bei anhaltender scheinbarer AC-Erzeugung im Dunkeln.
+- [ADR-0030](ADR-0030-intraday-schwachlicht.md) begründet die gedämpfte Intraday-Korrektur bei anhaltendem Schwachlicht.
 
 Die [Prüfmatrix](../traceability/README.md) führt von der SPEC zu Tests und Implementierung.

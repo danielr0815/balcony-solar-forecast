@@ -27,7 +27,11 @@ numpy/pandas/pvlib.
 3. **`docs/SPEC.md` ist der Vertrag — und eine reine Ist-Spec.** Sie
    beschreibt ausschließlich das Verhalten der aktuellen Version; Historie und
    Herleitung liegen in `docs/HISTORIE.md`. Jede Verhaltensänderung zieht die
-   SPEC im **selben PR** nach, thematisch einsortiert (§1.3 „Änderungsregeln");
+   SPEC im **selben PR** nach, thematisch einsortiert (§1.3 „Änderungsregeln“).
+   Vor Umsetzung REQ-IDs und Abnahmekriterien festhalten. Neue oder geänderte
+   Entscheidungen zu Architektur, Schnittstellen, Prognosemodellen, Mess- oder
+   Lerndaten im selben PR in einer ADR begründen. ADR, Code und Tests über die
+   REQ-IDs verknüpfen.
    **Abschnittsnummern sind append-only** — der Code zitiert sie hundertfach als
    `SPEC §x.y`. Der Kopfstempel „Gilt für Version" wird beim Release mitgezogen.
    `tests/test_spec_integrity.py` erzwingt das maschinell: Zitate müssen
@@ -101,7 +105,8 @@ numpy/pandas/pvlib.
 ## Vor dem PR
 
 `ruff check` sauber, volle Suite grün, CHANGELOG-Eintrag unter `[Unreleased]`,
-SPEC nachgezogen (oder im PR begründet, warum nicht nötig) — Checkliste in
+SPEC und ADR geprüft, REQ- und ADR-IDs im PR angegeben oder den fehlenden
+Änderungsbedarf begründet — Checkliste in
 [.github/pull_request_template.md](.github/pull_request_template.md).
 
 ## Live-Zustände sind nicht aus dem Repo belegbar

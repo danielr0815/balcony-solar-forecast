@@ -619,7 +619,8 @@
       "custom_components/balcony_solar_forecast/core/bias.py::_low_light_scalar"
     ],
     "adrs": [
-      "0024"
+      "0024",
+      "0030"
     ],
     "id": "REQ-LRN-0078",
     "case": "UC-0009"
@@ -1007,7 +1008,8 @@
       "custom_components/balcony_solar_forecast/_actuals.py::unexpected_dark_ac"
     ],
     "adrs": [
-      "0024"
+      "0024",
+      "0029"
     ],
     "id": "REQ-FCT-0007",
     "case": "UC-0006"
@@ -1208,7 +1210,8 @@
     ],
     "adrs": [
       "0024",
-      "0026"
+      "0026",
+      "0029"
     ],
     "id": "REQ-EVA-0033",
     "case": "UC-0013"
