@@ -217,3 +217,12 @@ Die Prognoseantwort darf Bandkurven und deren Herkunft nur zusammen mit einer vo
 **Abnahme** Bei vorhandenem Band stehen ausgewählte Viertelstundenenergie und Herkunft im Export. Ohne Band fehlen beide Angaben.
 
 **Bezug** §14.4 · UC-0007
+
+<a id="req-api-0029"></a>
+### REQ-API-0029 · Berechnungszeit der Sensor-Kurve
+
+Energie-Prognosesensoren müssen für verfügbare Tageskurven den Zeitstempel ihrer Berechnung ausgeben und ihn vom Recorder ausschließen.
+
+**Abnahme** Bei getrennten Berechnungs- und Ausgabezeiten trägt der Sensor die Berechnungszeit. Bei einer Altlast ohne Zeitstempel, ohne Tageskurve oder nach fehlgeschlagenem Update fehlt das Attribut.
+
+**Bezug** §14.4 · UC-0007

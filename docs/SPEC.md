@@ -1,6 +1,6 @@
 # Spezifikation: Balcony Solar Forecast — Mehrebenen-PV-Prognose mit Selbstlernen
 
-> **Gilt für Version: 0.37.0** · Zuletzt aktualisiert: 2026-12-27
+> **Gilt für Version: 0.38.0** · Zuletzt aktualisiert: 2026-12-28
 >
 > Diese Spezifikation beschreibt **ausschließlich den Ist-Stand dieser Version**:
 > was die Integration `balcony_solar_forecast` heute tut und tun muss. Sie
@@ -2723,7 +2723,7 @@ Vorschlag und die aktuelle Gruppierung** zum direkten Abgleich.
 <a id="req-lrn-0078"></a>
 **REQ-LRN-0078** · Der transiente Intraday-Faktor bewertet aktuelle Messungen gegen die bereits langsam korrigierte Kurve und schließt Sättigung sowie ungeeignete Randstunden aus.
 
-[REQ-FCT-0003](requirements/FCT.md#req-fct-0003) [REQ-LRN-0026](requirements/LRN.md#req-lrn-0026) [REQ-LRN-0027](requirements/LRN.md#req-lrn-0027) [REQ-LRN-0028](requirements/LRN.md#req-lrn-0028) [REQ-LRN-0029](requirements/LRN.md#req-lrn-0029) [REQ-LRN-0030](requirements/LRN.md#req-lrn-0030) [REQ-LRN-0031](requirements/LRN.md#req-lrn-0031) [REQ-LRN-0032](requirements/LRN.md#req-lrn-0032) [REQ-LRN-0033](requirements/LRN.md#req-lrn-0033) [REQ-LRN-0034](requirements/LRN.md#req-lrn-0034) [REQ-LRN-0035](requirements/LRN.md#req-lrn-0035) [REQ-LRN-0036](requirements/LRN.md#req-lrn-0036) [REQ-LRN-0037](requirements/LRN.md#req-lrn-0037) [REQ-LRN-0038](requirements/LRN.md#req-lrn-0038) [REQ-LRN-0084](requirements/LRN.md#req-lrn-0084) [REQ-LRN-0085](requirements/LRN.md#req-lrn-0085) [REQ-LRN-0086](requirements/LRN.md#req-lrn-0086) [REQ-LRN-0087](requirements/LRN.md#req-lrn-0087) [REQ-LRN-0088](requirements/LRN.md#req-lrn-0088) [REQ-LRN-0089](requirements/LRN.md#req-lrn-0089) [REQ-LRN-0090](requirements/LRN.md#req-lrn-0090) [REQ-LRN-0112](requirements/LRN.md#req-lrn-0112) [REQ-LRN-0114](requirements/LRN.md#req-lrn-0114) [REQ-MSR-0001](requirements/MSR.md#req-msr-0001) [REQ-MSR-0002](requirements/MSR.md#req-msr-0002) [REQ-WTH-0022](requirements/WTH.md#req-wth-0022)
+[REQ-FCT-0003](requirements/FCT.md#req-fct-0003) [REQ-LRN-0026](requirements/LRN.md#req-lrn-0026) [REQ-LRN-0027](requirements/LRN.md#req-lrn-0027) [REQ-LRN-0028](requirements/LRN.md#req-lrn-0028) [REQ-LRN-0029](requirements/LRN.md#req-lrn-0029) [REQ-LRN-0030](requirements/LRN.md#req-lrn-0030) [REQ-LRN-0031](requirements/LRN.md#req-lrn-0031) [REQ-LRN-0032](requirements/LRN.md#req-lrn-0032) [REQ-LRN-0033](requirements/LRN.md#req-lrn-0033) [REQ-LRN-0034](requirements/LRN.md#req-lrn-0034) [REQ-LRN-0035](requirements/LRN.md#req-lrn-0035) [REQ-LRN-0036](requirements/LRN.md#req-lrn-0036) [REQ-LRN-0037](requirements/LRN.md#req-lrn-0037) [REQ-LRN-0038](requirements/LRN.md#req-lrn-0038) [REQ-LRN-0084](requirements/LRN.md#req-lrn-0084) [REQ-LRN-0085](requirements/LRN.md#req-lrn-0085) [REQ-LRN-0086](requirements/LRN.md#req-lrn-0086) [REQ-LRN-0087](requirements/LRN.md#req-lrn-0087) [REQ-LRN-0088](requirements/LRN.md#req-lrn-0088) [REQ-LRN-0089](requirements/LRN.md#req-lrn-0089) [REQ-LRN-0090](requirements/LRN.md#req-lrn-0090) [REQ-LRN-0112](requirements/LRN.md#req-lrn-0112) [REQ-LRN-0114](requirements/LRN.md#req-lrn-0114) [REQ-LRN-0119](requirements/LRN.md#req-lrn-0119) [REQ-MSR-0001](requirements/MSR.md#req-msr-0001) [REQ-MSR-0002](requirements/MSR.md#req-msr-0002) [REQ-WTH-0022](requirements/WTH.md#req-wth-0022)
 
 <details><summary>Regeln und Abnahmekriterien</summary>
 
@@ -2783,13 +2783,13 @@ Live-Sampling und Recorder-Rekonstruktion müssen Viertelstunden mit Sonnenhöhe
 
 **REQ-LRN-0034 · Neutraler Energieboden**
 
-Der Intraday-Kern muss Samples auslassen, wenn Messung und Modell beide unter 25 Wh liegen.
+Die reguläre Intraday-Aggregation muss Samples auslassen, wenn Messung und Modell beide unter 25 Wh liegen.
 
 **Abnahme** Messung 1 Wh bei Modell 24 Wh wird ausgelassen und Messung 1 Wh bei Modell 25 Wh bleibt berücksichtigt, sofern die übrigen Gates erfüllt sind. (UC-0009)
 
 **REQ-LRN-0035 · Energie- und Altersgewichtung**
 
-Die Aggregation muss Samples mit modellierter Energie mal exponentiellem Altersgewicht gewichten.
+Die reguläre Aggregation muss Samples mit modellierter Energie mal exponentiellem Altersgewicht gewichten.
 
 **Abnahme** Bei zwei gleich alten Samples trägt ein Slot mit 200 Wh viermal so viel Gewicht wie einer mit 50 Wh. (UC-0009)
 
@@ -2864,6 +2864,12 @@ Die Wiederanlaufrekonstruktion muss die aktuell live erfasste Viertelstunde aus 
 Eine nicht unterstützte Intraday-Aggregation muss den effektiven Skalar auf neutral setzen.
 
 **Abnahme** Eine NotImplementedError-Ausnahme bei sonst geeigneten Live-Daten hinterlässt Skalar 1. (UC-0009)
+
+**REQ-LRN-0119 · Anhaltendes Schwachlicht**
+
+Bei weniger als acht regulär nutzbaren Viertelstunden darf nur ein aktuelles, lückenloses Schwachlichtfenster nach §9.4 eine gedämpfte Intraday-Korrektur liefern.
+
+**Abnahme** Acht Viertelstunden mit je 20 Wh Messung und 10 Wh Modell ergeben 1,5. Lücken, veraltete Fenster und widersprüchliche Richtungen ergeben 1,0. Die reguläre Aggregation hat Vorrang. (UC-0009)
 
 **REQ-MSR-0001 · Drei Recorderintervalle**
 
@@ -2942,10 +2948,8 @@ Abend-Oszillation 0,39↔1,0, Ein-Tick-Sprung 1,0→0,38). Vier Regeln zügeln i
   werden nie erzeugt.
 - **Neutral-Boden im Kern:** Samples, bei denen gemessene **und** modellierte
   Slot-Energie unter `INTRADAY_NEUTRAL_FLOOR_WH` (25 Wh ≙ 100 W je 15-min-Slot)
-  liegen, werden übersprungen — das Verhältnis zweier Rauschböden ist
-  bedeutungslos. Einseitig hohe Samples (modelliert hoch, gemessen niedrig =
-  echte Überprognose) gehen durch; leert der Boden das Fenster, greift das
-  Coverage-Gate (neutral).
+  liegen, bleiben aus der regulären Aggregation ausgeschlossen. Bei
+  hoher Modellenergie zählt auch eine sehr niedrige Messung.
 - **Energiegewichtung:** das Sample-Gewicht ist `exp(−alter/τ) × modeled_wh`
   (Verhältnis von Summen bleibt). Hochproduktions-Slots dominieren,
   Morgen-/Abend-Slots fallen automatisch heraus.
@@ -2962,6 +2966,19 @@ Abend-Oszillation 0,39↔1,0, Ein-Tick-Sprung 1,0→0,38). Vier Regeln zügeln i
   höchstens `INTRADAY_MAX_STEP_PER_TICK` (0,15) gegenüber dem Vorgängerwert;
   Startwert nach Reload ist `INTRADAY_NEUTRAL`. Beim 15-min-Tick ist die volle
   Korrektur in ~1,5–2 h erreicht, Ein-Tick-Sprünge verschwinden.
+
+**Schwachlicht.** Bei weniger als acht regulär verwertbaren Viertelstunden darf der
+Intraday-Kern einen gedämpften Faktor aus acht lückenlosen gültigen
+Viertelstunden bestimmen. Dabei muss die jüngste Viertelstunde die aktuelle
+oder unmittelbar vorherige sein. Pro Viertelstunde zählt der jüngste
+verwertbare Wert, mit mindestens 12,5 Wh gemessener und mehr als 5 Wh
+modellierter DC-Energie. In mindestens fünf der acht Viertelstunden müssen
+beide Energien unter 25 Wh liegen. Mindestens sechs Quotienten müssen auf
+derselben Seite von eins liegen. Der Faktor liegt auf halber Strecke
+zwischen eins und dem auf das bestehende Skalarband begrenzten Median der
+einzeln nach oben begrenzten Quotienten. Bei unzureichender Evidenz liefert
+die Aggregation eins. Sampler-Gates für Sonnenelevation, Clipping und
+DC-Modulbezug sowie Ratenbegrenzung und zeitliches Abklingen gelten weiter.
 
 ### §9.5 Schicht 3 — Day-ahead-Bias (RLS)
 
@@ -4936,7 +4953,7 @@ Die Heute-Headline muss die Korrekturen von Shademap und Day-ahead-Bias mit sepa
 
 **REQ-FCT-0006 · Zeitanteilige Tagesprojektion**
 
-Die optionale Tagesprojektion muss vollständige vorzeichenrichtige AC-Messung, überbrückte Recorder-Lücke und den geschätzten Rest des lokalen Tags lückenfrei verbinden.
+Bei anhaltender Erzeugung im Dunkeln gemäß §15.2 muss die Projektion mit dem Status `unexpected_dark_ac` aussetzen. Die optionale Tagesprojektion muss sonst vollständige vorzeichenrichtige AC-Messung, überbrückte Recorder-Lücke und den geschätzten Rest des lokalen Tags lückenfrei verbinden.
 
 **Abnahme** Eine Berechnung mit bekannten Fünfminutenwerten und Ausgabe in einer Viertelstunde weist bekannte Teilwerte ohne Doppelzählung aus und ein Messrückstand über 15 Minuten macht sie unbekannt. (UC-0006)
 
@@ -4969,6 +4986,8 @@ Grenzen, auch an 23- oder 25-Stunden-Tagen. Ohne frische, vollständige
 Tagesprognose, bei internen Messlücken, einem Quellenwechsel während des
 Abrufs oder mehr als 15 Minuten Rückstand bleibt der Wert unbekannt.
 Die Projektion wird weder zum Lernen noch zur Bewertung herangezogen.
+
+Bei anhaltender scheinbarer Erzeugung im Dunkeln (§15.2) bleibt die Projektion unbekannt. Das Attribut `status` und die Diagnose `day_projection_status` melden `unexpected_dark_ac`. Die Live-Leistung bleibt sichtbar.
 
 ### §14.2 DC-Diagnosesensoren
 
@@ -5005,7 +5024,7 @@ sagt das.
 <a id="req-msr-0015"></a>
 **REQ-MSR-0015** · Ereignisgesteuerte Sensoren normieren gültige W- und kW-Leistungsquellen, summieren DC und berücksichtigen das konfigurierte AC-Vorzeichen.
 
-[REQ-MSR-0010](requirements/MSR.md#req-msr-0010) [REQ-MSR-0011](requirements/MSR.md#req-msr-0011) [REQ-MSR-0012](requirements/MSR.md#req-msr-0012) [REQ-MSR-0013](requirements/MSR.md#req-msr-0013) [REQ-MSR-0017](requirements/MSR.md#req-msr-0017) [REQ-MSR-0018](requirements/MSR.md#req-msr-0018) [REQ-MSR-0019](requirements/MSR.md#req-msr-0019) [REQ-SEC-0013](requirements/SEC.md#req-sec-0013)
+[REQ-MSR-0010](requirements/MSR.md#req-msr-0010) [REQ-MSR-0011](requirements/MSR.md#req-msr-0011) [REQ-MSR-0012](requirements/MSR.md#req-msr-0012) [REQ-MSR-0013](requirements/MSR.md#req-msr-0013) [REQ-MSR-0017](requirements/MSR.md#req-msr-0017) [REQ-MSR-0018](requirements/MSR.md#req-msr-0018) [REQ-MSR-0019](requirements/MSR.md#req-msr-0019) [REQ-MSR-0021](requirements/MSR.md#req-msr-0021) [REQ-SEC-0013](requirements/SEC.md#req-sec-0013)
 
 <details><summary>Regeln und Abnahmekriterien</summary>
 
@@ -5051,6 +5070,12 @@ Die DC-Summenentität muss ihre Entry-bezogene Kennung und die Home-Assistant-Me
 
 **Abnahme** Ein Entry abc123 führt zur Kennung abc123_measured_dc_power_total und einem Leistungssensor in W mit Zustandstyp measurement. (UC-0008)
 
+**REQ-MSR-0021 · Start und Ausfall der DC-Summe**
+
+Die Diagnose muss die Wartezeit bis zur ersten gültigen Leistung von späteren vollständigen Meldepausen trennen.
+
+**Abnahme** Eine gemeldete Null beendet die Startphase. Eine spätere Unterbrechung wird gezählt und kein veralteter Leistungswert ausgegeben. (UC-0008)
+
 **REQ-SEC-0013 · Private Einzelmessquellen der DC-Summe**
 
 Die Attribute der DC-Summe dürfen nur öffentliche Kanalzahlen und keine Identitäten oder modulbezogenen Grenzwerte enthalten.
@@ -5083,12 +5108,14 @@ eine gesonderte Entscheidung (§9.8).
 
 Die globalen Zustandsattribute des Summensensors melden Kanalzahlen. Die Karte erhält die lesbaren Einzelquellen mit ihren Namen und zugehörigen Plausibilitätsgrenzen (`1,25 × Wp`) über den benutzerspezifischen Lesezugriff in §18.4.
 
+Die Diagnose `dc_reporting` unterscheidet seit Einrichtung der Summenentität `waiting_for_sources`, `reporting` und `no_sources`. Sie nennt die erste Wartezeit in Sekunden (`initial_wait_s`), die Zahl späterer vollständiger Unterbrechungen (`gaps`) und die zuletzt abgeschlossene Dauer (`last_gap_s`). Auch Nachtabschaltungen können Meldepausen sein.
+
 ### §14.4 Volle Kurve
 
 <a id="req-api-0018"></a>
 **REQ-API-0018** · Kurven und Metadaten gehören zur veröffentlichten Generation, AC und DC sind getrennt und Revisionen werden pro Zieltag gezählt.
 
-[REQ-API-0004](requirements/API.md#req-api-0004) [REQ-API-0022](requirements/API.md#req-api-0022) [REQ-API-0024](requirements/API.md#req-api-0024) [REQ-API-0028](requirements/API.md#req-api-0028) [REQ-DIA-0013](requirements/DIA.md#req-dia-0013) [REQ-DIA-0035](requirements/DIA.md#req-dia-0035) [REQ-STO-0004](requirements/STO.md#req-sto-0004) [REQ-UNC-0031](requirements/UNC.md#req-unc-0031)
+[REQ-API-0004](requirements/API.md#req-api-0004) [REQ-API-0022](requirements/API.md#req-api-0022) [REQ-API-0024](requirements/API.md#req-api-0024) [REQ-API-0028](requirements/API.md#req-api-0028) [REQ-API-0029](requirements/API.md#req-api-0029) [REQ-DIA-0013](requirements/DIA.md#req-dia-0013) [REQ-DIA-0035](requirements/DIA.md#req-dia-0035) [REQ-STO-0004](requirements/STO.md#req-sto-0004) [REQ-UNC-0031](requirements/UNC.md#req-unc-0031)
 
 <details><summary>Regeln und Abnahmekriterien</summary>
 
@@ -5116,6 +5143,12 @@ Die Prognoseantwort darf Bandkurven und deren Herkunft nur zusammen mit einer vo
 
 **Abnahme** Bei vorhandenem Band stehen ausgewählte Viertelstundenenergie und Herkunft im Export. Ohne Band fehlen beide Angaben. (UC-0007)
 
+**REQ-API-0029 · Berechnungszeit der Sensor-Kurve**
+
+Energie-Prognosesensoren müssen für verfügbare Tageskurven den Zeitstempel ihrer Berechnung ausgeben und ihn vom Recorder ausschließen.
+
+**Abnahme** Bei getrennten Berechnungs- und Ausgabezeiten trägt der Sensor die Berechnungszeit. Bei einer Altlast ohne Zeitstempel, ohne Tageskurve oder nach fehlgeschlagenem Update fehlt das Attribut. (UC-0007)
+
 **REQ-DIA-0013 · Tagesbezogene Revisionen**
 
 Der Kurven-Audit muss Änderungen oberhalb der Prüfschwelle je lokalem Zieltag zählen.
@@ -5141,6 +5174,8 @@ Die öffentliche Bandzeitreihe muss Engine-Leistungswerte in Viertelstundenenerg
 **Abnahme** Die über dieselbe Viertelstunde ausgegebenen 100, 200 und 300 W ergeben 25, 50 und 75 Wh. (UC-0011)
 
 </details>
+
+Bei verfügbarer Tageskurve tragen die Energie-Prognosesensoren die UTC-Berechnungszeit `computed_at` als optionales Live-Attribut. Der Recorder schließt es wie die Kurven aus.
 
 In der Antwort von `get_forecast` bezeichnet `issued_at` aus Gründen der
 Abwärtskompatibilität weiterhin den Berechnungszeitpunkt. `published_at` ist
@@ -5508,7 +5543,7 @@ Die Scoreboard-Schichtung muss die Tageswetterklasse aus passendem archiviertem 
 <a id="req-eva-0033"></a>
 **REQ-EVA-0033** · Zeitgerechte Ausgaben, passende Quellen und belegte Intervalle entscheiden einzeln über DC- und AC-Wertung, Randzeiten, Parallel- und Zählervergleiche.
 
-[REQ-API-0007](requirements/API.md#req-api-0007) [REQ-EVA-0009](requirements/EVA.md#req-eva-0009) [REQ-EVA-0010](requirements/EVA.md#req-eva-0010) [REQ-EVA-0011](requirements/EVA.md#req-eva-0011) [REQ-EVA-0012](requirements/EVA.md#req-eva-0012) [REQ-EVA-0013](requirements/EVA.md#req-eva-0013) [REQ-EVA-0014](requirements/EVA.md#req-eva-0014) [REQ-EVA-0015](requirements/EVA.md#req-eva-0015) [REQ-EVA-0016](requirements/EVA.md#req-eva-0016) [REQ-EVA-0017](requirements/EVA.md#req-eva-0017) [REQ-EVA-0018](requirements/EVA.md#req-eva-0018) [REQ-EVA-0019](requirements/EVA.md#req-eva-0019) [REQ-EVA-0020](requirements/EVA.md#req-eva-0020) [REQ-EVA-0021](requirements/EVA.md#req-eva-0021) [REQ-EVA-0022](requirements/EVA.md#req-eva-0022) [REQ-EVA-0023](requirements/EVA.md#req-eva-0023) [REQ-EVA-0024](requirements/EVA.md#req-eva-0024) [REQ-EVA-0025](requirements/EVA.md#req-eva-0025) [REQ-EVA-0037](requirements/EVA.md#req-eva-0037) [REQ-EVA-0038](requirements/EVA.md#req-eva-0038) [REQ-EVA-0039](requirements/EVA.md#req-eva-0039) [REQ-EVA-0055](requirements/EVA.md#req-eva-0055) [REQ-MSR-0014](requirements/MSR.md#req-msr-0014)
+[REQ-API-0007](requirements/API.md#req-api-0007) [REQ-EVA-0009](requirements/EVA.md#req-eva-0009) [REQ-EVA-0010](requirements/EVA.md#req-eva-0010) [REQ-EVA-0011](requirements/EVA.md#req-eva-0011) [REQ-EVA-0012](requirements/EVA.md#req-eva-0012) [REQ-EVA-0013](requirements/EVA.md#req-eva-0013) [REQ-EVA-0014](requirements/EVA.md#req-eva-0014) [REQ-EVA-0015](requirements/EVA.md#req-eva-0015) [REQ-EVA-0016](requirements/EVA.md#req-eva-0016) [REQ-EVA-0017](requirements/EVA.md#req-eva-0017) [REQ-EVA-0018](requirements/EVA.md#req-eva-0018) [REQ-EVA-0019](requirements/EVA.md#req-eva-0019) [REQ-EVA-0020](requirements/EVA.md#req-eva-0020) [REQ-EVA-0021](requirements/EVA.md#req-eva-0021) [REQ-EVA-0022](requirements/EVA.md#req-eva-0022) [REQ-EVA-0023](requirements/EVA.md#req-eva-0023) [REQ-EVA-0024](requirements/EVA.md#req-eva-0024) [REQ-EVA-0025](requirements/EVA.md#req-eva-0025) [REQ-EVA-0037](requirements/EVA.md#req-eva-0037) [REQ-EVA-0038](requirements/EVA.md#req-eva-0038) [REQ-EVA-0039](requirements/EVA.md#req-eva-0039) [REQ-EVA-0055](requirements/EVA.md#req-eva-0055) [REQ-EVA-0056](requirements/EVA.md#req-eva-0056) [REQ-EVA-0057](requirements/EVA.md#req-eva-0057) [REQ-EVA-0058](requirements/EVA.md#req-eva-0058) [REQ-MSR-0014](requirements/MSR.md#req-msr-0014)
 
 <details><summary>Regeln und Abnahmekriterien</summary>
 
@@ -5644,6 +5679,24 @@ Der Parallelversuch muss einen lückenlosen gültigen und geordneten Verlauf all
 
 **Abnahme** Ungültige Viertelstunden auch nachts sowie fehlende, doppelte und ungeordnete Viertelstunden unterbinden die Kandidatenkurve. (UC-0013)
 
+**REQ-EVA-0056 · AC-Leistung bei Dunkelheit**
+
+Drei direkt aufeinanderfolgende vollständige Fünfminutenintervalle mit jeweils mindestens 15 W Erzeugung und Sonnenhöhe höchstens −7° am jeweiligen Mittelpunkt müssen die AC-Tageswertung und die Wirkungsgradkalibrierung des Tages sperren.
+
+**Abnahme** Die Sperre greift auch nach Ausgabe und über eine Stundengrenze. Eine Lücke unterbricht die Folge. Bezug und einzelne Spitzen bleiben zulässig. (UC-0013)
+
+**REQ-EVA-0057 · Korrekturen je Wetterklasse**
+
+Die DC-Nachprüfung muss je archivierter Wetterklasse die Stunden-MAE von Rohmodell, Schattenkorrektur und ausgegebener Prognose auf identischen Messkanälen und Stunden ausweisen.
+
+**Abnahme** Fehlt die vollständige Messung, die Wetterklasse oder eine der drei Kurven, bleibt die betroffene Stunde aus dem Schichtvergleich ausgeschlossen. (UC-0013)
+
+**REQ-EVA-0058 · Zählerbasis und Leistungsintegral**
+
+Die Diagnose darf eine Differenz zwischen beobachteter DC-Energie und bestätigtem Hoymiles-Tageszähler nur bei durchgehender Leistungsmessung über die belegten Zähleranstiege ausweisen.
+
+**Abnahme** Eine doppelte oder fehlende Innenmessung zeigt die Lücke. Fehlt der Anfang oder das Ende, entfällt der Zahlenvergleich. (UC-0013)
+
 **REQ-MSR-0014 · Nachweis der Hoymiles-Ruhephasen**
 
 Die Moduldiagnose muss einen Schlafübergang nur bei übereinstimmenden Recorder-Belegen zweier eindeutig gebundener Ports desselben Geräts bestätigen.
@@ -5718,6 +5771,10 @@ ein RAW-Ersatz für eine beschädigte korrigierte Kurve würde den bewerteten
 Modellstand ändern. Nur wenn das Feld `corrected_hourly_wh` im Archiv
 vollständig fehlt, ist die alte RAW-Ersatzkurve zulässig. Explizite endliche
 Nullwerte bleiben gültige Energie.
+
+**Plausibilität des AC-Messpunkts.** Drei aufeinanderfolgende, eindeutige und abgeschlossene Fünfminutenintervalle mit jeweils mindestens 15 W Erzeugung nach Vorzeichenkorrektur und höchstens −7° Sonnenhöhe am Intervallmittelpunkt sperren Tagesprojektion, neue AC-Wertung und η-Kalibrierung für diesen Ortstag. Schon diese Mindestfolge entspricht 3,75 Wh und übersteigt damit das Rauschbudget. Die Prüfung umfasst auch Zeiten nach der Prognoseausgabe. Die Prüfung startet an der lokalen Mitternacht, auch wenn sie eine UTC-Stunde schneidet. Ein belegter Verdacht hat bei aktueller Quelle Vorrang vor anderen Messlücken. Sie zieht keinen geschätzten Offset ab und verändert weder Messwerte noch DC-Training oder bereits gespeicherte Bewertungen.
+
+**Vergleich der Korrekturen.** Die DC-Nachprüfung liefert optional `correction_by_weather` mit Anzahl und stündlichem MAE in Wh für RAW, Slow-only und korrigiert. Übergangsstunden behalten die für die Ausgabe archivierte dominante Klasse. Je archivierter Wetterklasse zählen nur gemeinsame vollständige Messstunden derselben Module mit allen drei Kurven. Die Diagnose beeinflusst weder Training noch Modellwahl.
 
 **Separater AC-Tagesvergleich.** Bei aktivem Scoreboard und konfiguriertem
 AC-Anlagenzähler prüft der Nachtjob die archivierte AC-Stundenkurve gegen
@@ -5991,6 +6048,8 @@ AC-Näherung der Firmware. Ausschließlich für diesen Vergleich werden die
 beiden DC-Tagesprognosen mit 0,9472 multipliziert. Dies ist eine
 gerätespezifische Näherung. Die DC-Messungen und der unabhängige
 AC-Anlagenzähler behalten ihre eigene Basis.
+
+Im Diagnosefeld `recent_days` vergleicht jeder Modulbericht die beobachtete DC-Energie mit dem verifizierten Zähler. Die Messspanne muss vom letzten Nullstand vor dem ersten Anstieg bis einschließlich des letzten Anstiegs reichen. Bei Innenlücken erscheint nur deren Anzahl `internal_missing_samples`. Ohne Innenlücken folgen `observed_dc_minus_counter_wh` und `counter_to_observed_dc` (bei null DC unbekannt). Die Differenz ist kein Wirkungsgradbeleg. Außerhalb der Messspanne werden keine Nullen ergänzt.
 
 Die neuen Messpfade für Tagesprojektion und Moduldiagnose prüfen die
 Leistungsdimension der Recorder-Metadaten vor der Umrechnung in Watt.
@@ -7043,7 +7102,7 @@ auf den gewählten Kanal. Die beiden neuen Arrays werden nicht aufgezeichnet.
 <a id="req-ui-0022"></a>
 **REQ-UI-0022** · Die Verlaufskarte vergleicht zugelassene Messreihen mit zeitlich passenden Live- oder Archivwerten und zeigt Teilabdeckung und Abruffehler an.
 
-[REQ-API-0009](requirements/API.md#req-api-0009) [REQ-API-0010](requirements/API.md#req-api-0010) [REQ-API-0011](requirements/API.md#req-api-0011) [REQ-API-0021](requirements/API.md#req-api-0021) [REQ-API-0023](requirements/API.md#req-api-0023) [REQ-SEC-0007](requirements/SEC.md#req-sec-0007) [REQ-SEC-0008](requirements/SEC.md#req-sec-0008) [REQ-SEC-0009](requirements/SEC.md#req-sec-0009) [REQ-SEC-0011](requirements/SEC.md#req-sec-0011) [REQ-UI-0009](requirements/UI.md#req-ui-0009) [REQ-UI-0014](requirements/UI.md#req-ui-0014) [REQ-UI-0015](requirements/UI.md#req-ui-0015) [REQ-UI-0024](requirements/UI.md#req-ui-0024) [REQ-UI-0028](requirements/UI.md#req-ui-0028) [REQ-UI-0029](requirements/UI.md#req-ui-0029) [REQ-UX-0010](requirements/UX.md#req-ux-0010) [REQ-UX-0011](requirements/UX.md#req-ux-0011)
+[REQ-API-0009](requirements/API.md#req-api-0009) [REQ-API-0010](requirements/API.md#req-api-0010) [REQ-API-0011](requirements/API.md#req-api-0011) [REQ-API-0021](requirements/API.md#req-api-0021) [REQ-API-0023](requirements/API.md#req-api-0023) [REQ-SEC-0007](requirements/SEC.md#req-sec-0007) [REQ-SEC-0008](requirements/SEC.md#req-sec-0008) [REQ-SEC-0009](requirements/SEC.md#req-sec-0009) [REQ-SEC-0011](requirements/SEC.md#req-sec-0011) [REQ-UI-0009](requirements/UI.md#req-ui-0009) [REQ-UI-0014](requirements/UI.md#req-ui-0014) [REQ-UI-0015](requirements/UI.md#req-ui-0015) [REQ-UI-0024](requirements/UI.md#req-ui-0024) [REQ-UI-0028](requirements/UI.md#req-ui-0028) [REQ-UI-0029](requirements/UI.md#req-ui-0029) [REQ-UI-0030](requirements/UI.md#req-ui-0030) [REQ-UI-0031](requirements/UI.md#req-ui-0031) [REQ-UX-0010](requirements/UX.md#req-ux-0010) [REQ-UX-0011](requirements/UX.md#req-ux-0011)
 
 <details><summary>Regeln und Abnahmekriterien</summary>
 
@@ -7137,6 +7196,18 @@ Die Verlaufskarte muss übersetzte Sensor-IDs über die eindeutige Kennung der I
 
 **Abnahme** Bei deutschen Entitätsnamen werden Gesamtleistung und Energie erkannt. Gleichartige Kennungen fremder Plattformen bleiben ausgeschlossen. (UC-0016)
 
+**REQ-UI-0030 · Tagesabdeckung im Produktionsfenster**
+
+Die Tageskarte muss abgeschlossene Stunden im belegten Produktionsfenster zählen und darin fehlende Modulstunden sichtbar machen.
+
+**Abnahme** 8 Module melden alle 7 Produktionsstunden trotz fehlender Nachtstunden. Eine fehlende Innenstunde oder vollständig fehlende Messung bei erwarteter Produktion erzeugt weiterhin einen Hinweis. (UC-0016)
+
+**REQ-UI-0031 · Zeit der aktuellen Prognose**
+
+Die aktuelle Linie muss die Berechnungszeit der angezeigten Kurve in Anlagenzeit verwenden.
+
+**Abnahme** Bei unterschiedlichen Berechnungs- und HA-Änderungszeiten wird die Berechnungszeit gezeigt. Bei fehlendem Attribut wird die Quellenangabe ohne Zeit angezeigt. (UC-0016)
+
 **REQ-UX-0010 · Getrennte Abrufzustände**
 
 Die Verlaufskarte muss Zugriffsverweigerung, technische Fehler und erfolgreiche leere Antworten soweit unterscheidbar anzeigen und Fehler erneut abrufen können.
@@ -7200,8 +7271,9 @@ zeigt die lokale Startzeit einschließlich abweichender Minuten. Schneidet
 eine Ortsmitternacht eine UTC-Stunde, entfällt diese Stunde. Ein Hinweis
 erklärt die Einschränkung, die Woche markiert den Messwert als Teilsumme
 und zeigt an diesem Tag keinen Vergleich mit der Ganztagesprognose.
-Bei fehlenden Messstunden verweist die Karte auf die betroffenen Module
-und die Recorder-Statistiken.
+Die Tagesabdeckung zählt nur abgeschlossene volle Stunden zwischen der ersten und letzten positiven gültigen Modulstunde oder positiven Stunde der sichtbaren vergleichbaren DC-Prognose. Nullen gelten als gemeldet. Innenlücken bleiben sichtbar. Fehlende Nachtstunden außerhalb des Fensters lösen keine Warnung aus. Ohne belegtes Fenster meldet die Karte die unbekannte Abdeckung. Bei Lücken nennt sie die betroffenen Module und verweist auf den Recorder. Die Wochenbilanz bleibt unabhängig davon.
+
+Bei unbekannter Live-Tagessumme bleiben gültige Stunden der Linie sichtbar. Sie begründen allein keine Warnung über fehlende Messungen. Die aktuelle Linie zeigt `computed_at` mit expliziter Zeitzone in Anlagenzeit. Bei fehlendem oder ungültigem Zeitpunkt erscheint nur die Herkunft. Die archivierte Linie zeigt weiter `issued_at`.
 
 **Heute** beginnt mit der aktuellen Prognose. In der Tagesansicht lässt
 sich bei vergleichbarer Messbasis die Nachtprognose für denselben Tag

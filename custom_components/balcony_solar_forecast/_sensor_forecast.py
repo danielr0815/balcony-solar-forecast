@@ -19,6 +19,7 @@ from homeassistant.util import dt as dt_util
 from ._forecast_access import current_forecast
 from ._sensor_base import BalconyForecastEntity, _DiagnosticSensor
 from .const import (
+    ATTR_COMPUTED_AT,
     ATTR_WATTS,
     ATTR_WH_PERIOD,
     ATTR_WH_PERIOD_AC,
@@ -84,11 +85,11 @@ class EnergyProductionSensor(BalconyForecastEntity, SensorEntity):
 
     _attr_device_class = SensorDeviceClass.ENERGY
     _attr_native_unit_of_measurement = UnitOfEnergy.KILO_WATT_HOUR
-    # The bulky curve dicts (served + the three quantile bands, DC and the
-    # served-AC siblings alike) are all excluded from the recorder (SPEC §14.4)
-    # via _unrecorded_attributes + recorder.py.
+    # Keep the curves and their per-calculation stamp out of the recorder to
+    # avoid a state history entry on each recompute (SPEC §14.4).
     _unrecorded_attributes = frozenset(
         {
+            ATTR_COMPUTED_AT,
             ATTR_WATTS,
             ATTR_WH_PERIOD,
             ATTR_WH_PERIOD_P10,
@@ -167,7 +168,7 @@ class EnergyProductionSensor(BalconyForecastEntity, SensorEntity):
                 wh_ac_p10[iso] = wh_ac_p10_all[iso]
             if iso in wh_ac_p90_all:
                 wh_ac_p90[iso] = wh_ac_p90_all[iso]
-        attrs = {
+        attrs: dict[str, Any] = {
             ATTR_WATTS: watts,
             ATTR_WH_PERIOD: wh_period,
             ATTR_WH_PERIOD_P10: wh_p10,
@@ -176,6 +177,9 @@ class EnergyProductionSensor(BalconyForecastEntity, SensorEntity):
             ATTR_WH_PERIOD_AC_P10: wh_ac_p10,
             ATTR_WH_PERIOD_AC_P90: wh_ac_p90,
         }
+        computed_at = current_forecast(self.coordinator).get(ATTR_COMPUTED_AT)
+        if (wh_period or wh_ac) and isinstance(computed_at, str) and computed_at:
+            attrs[ATTR_COMPUTED_AT] = computed_at
         readiness = data.get("quantile_readiness")
         if isinstance(readiness, dict):
             attrs["quantile_readiness"] = readiness

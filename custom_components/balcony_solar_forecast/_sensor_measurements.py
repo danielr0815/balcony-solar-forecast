@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import math
+from time import monotonic
 from typing import Any
 
 from homeassistant.components.sensor import (
@@ -64,6 +65,8 @@ class MeasuredDcTotalSensor(BalconyForecastEntity, SensorEntity):
     _attr_native_unit_of_measurement = UnitOfPower.WATT
     _attr_state_class = SensorStateClass.MEASUREMENT
 
+    _waiting_since: float | None = None
+
     def __init__(
         self,
         coordinator: Any,
@@ -116,9 +119,28 @@ class MeasuredDcTotalSensor(BalconyForecastEntity, SensorEntity):
                 continue
             total += value
             reporting += 1
+        if bool(reporting) != bool(self._reporting) or not hasattr(self.coordinator, "dc_reporting"):
+            self._report_transition(bool(reporting))
         self._reporting = reporting
         self._rejected_sources = rejected
         self._value = round(total, 1) if reporting else None
+
+    def _report_transition(self, available: bool) -> None:
+        """Distinguish startup from later silence without holding any stale watts."""
+        now = monotonic()
+        stats = getattr(self.coordinator, "dc_reporting", {"gaps": 0})
+        if available:
+            duration = 0.0 if self._waiting_since is None else round(now - self._waiting_since, 2)
+            field = "last_gap_s" if "initial_wait_s" in stats else "initial_wait_s"
+            self.coordinator.dc_reporting = {**stats, "phase": "reporting", field: duration}
+            self._waiting_since = None
+        else:
+            self._waiting_since = now
+            started = "initial_wait_s" in stats
+            self.coordinator.dc_reporting = {
+                **stats, "phase": "no_sources" if started else "waiting_for_sources",
+                "gaps": stats["gaps"] + int(started),
+            }
 
     @property
     def available(self) -> bool:

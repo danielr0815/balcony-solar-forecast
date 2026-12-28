@@ -71,9 +71,11 @@ const PALETTE = [
 const A_SOURCES = "sources";
 const A_SOURCE_NAMES = "source_names";
 const A_SOURCE_LIMITS = "source_limits_w";
-// Forecast sensor attribute (15-min Wh keyed by ISO-UTC slot start; must match
-// const.ATTR_WH_PERIOD).
+// Forecast sensor attributes (15-min Wh keyed by ISO-UTC slot start, and the
+// calculation timestamp supplied with the curve).
 const A_WH_PERIOD = "wh_period";
+const A_COMPUTED_AT = "computed_at";
+const ISO_INSTANT = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/;
 
 // Entity auto-discovery, i18n-proof: the Python side sets every entity's
 // unique_id to "{entry_id}_{key}" (sensor.py BalconyForecastEntity), and the
@@ -106,7 +108,10 @@ const I18N = {
     learningPartial: "Band partly learned", learningTrained: "Band learned",
     evidenceDays: "dated evidence days",
     learningCached: "Weather data cached", learningDegraded: "Weather source degraded",
-    coverage: "{complete} of {total} displayed modules reported every closed hour.",
+    coverage: "{complete} of {total} displayed modules reported every closed hour in the production window ({hours} h).",
+    coverageUnknown: "The production window could not be established from measurements or forecast.",
+    coveragePending: "No closed hours in the production window yet.",
+    coverageOpen: "The current hour in the production window is assessed once it closes.",
     rejectionReasons: {
       missing_statistics_metadata: "No statistics metadata yet",
       not_arithmetic_mean: "Hourly mean unavailable",
@@ -162,7 +167,10 @@ const I18N = {
     learningPartial: "Band teilweise gelernt", learningTrained: "Band gelernt",
     evidenceDays: "datierte Evidenztage",
     learningCached: "Wetterdaten aus dem Cache", learningDegraded: "Wetterquelle eingeschränkt",
-    coverage: "{complete} von {total} angezeigten Modulen meldeten alle abgeschlossenen Stunden.",
+    coverage: "{complete} von {total} angezeigten Modulen meldeten alle abgeschlossenen Stunden im Produktionsfenster ({hours} h).",
+    coverageUnknown: "Aus Messung und Prognose lässt sich kein Produktionsfenster bestimmen.",
+    coveragePending: "Im Produktionsfenster ist noch keine Stunde abgeschlossen.",
+    coverageOpen: "Die laufende Stunde im Produktionsfenster wird nach ihrem Ende bewertet.",
     rejectionReasons: {
       missing_statistics_metadata: "Statistik-Metadaten fehlen",
       not_arithmetic_mean: "Stundenmittel fehlt",
@@ -990,14 +998,35 @@ class BalconyPowerHistoryCard extends HTMLElement {
     return this._siteComparable === true ? (week ? this._weekForecast : this._dayForecast) : null;
   }
 
+  _productionHours() {
+    const hours = this._dayHours();
+    const sensor = this._hass?.states?.[this._resolveIds(this._hass).forecast_sensor];
+    // Complete hours can still be plotted on an unknown day (SPEC §18.4).
+    // That partial live curve cannot establish expected measurement coverage.
+    const forecast = this._forecastState === "live" && sensor?.state === "unknown"
+      ? null : this._displayForecast(false);
+    const producing = hours.map((_, i) => forecast?.[i] > 0
+      || this._modules.some((mod) => this._dayBars[mod.id]?.[i] > 0));
+    const first = producing.indexOf(true);
+    const last = producing.lastIndexOf(true);
+    // Both ends need positive evidence. Count the entire intervening span so a
+    // zero forecast or missing measurement cannot hide an internal outage.
+    return first < 0 ? [] : hours.slice(first, last + 1).map((hour, offset) => ({
+      i: first + offset,
+      start: hour.getTime(),
+    }));
+  }
+
   _coverageNote(t) {
     const week = this._view === "week";
+    if (this._loadState === "loading") return null;
+    const producing = week ? [] : this._productionHours();
     const now = Date.now();
-    const closed = this._dayHours().flatMap((hour, i) => hour.getTime() + 3600000 <= now ? [i] : []);
+    const closed = producing.filter(({ start }) => start + 3600000 <= now);
     const gaps = [];
     let complete = 0;
     for (const mod of this._modules) {
-      const covered = closed.filter((i) => this._dayBars[mod.id]?.[i] != null).length;
+      const covered = closed.filter(({ i }) => this._dayBars[mod.id]?.[i] != null).length;
       const reason = t.rejectionReasons[this._rejectedSources?.[mod.id]];
       if (typeof reason === "string") {
         gaps.push(`${mod.name} · ${reason}`);
@@ -1007,11 +1036,16 @@ class BalconyPowerHistoryCard extends HTMLElement {
         complete += 1;
       }
     }
-    if (!week && !closed.length && !gaps.length) return null;
-    const summary = t.coverage.replace("{complete}", complete).replace("{total}", this._modules.length);
+    const summary = t.coverage.replace("{complete}", complete).replace("{total}", this._modules.length)
+      .replace("{hours}", closed.length);
     const wrap = document.createElement("div");
     wrap.className = "coverage";
-    if (week || closed.length) wrap.appendChild(this._message(week ? t.partialTotals : summary));
+    const message = week ? t.partialTotals
+      : closed.length ? summary : producing.length ? t.coveragePending : t.coverageUnknown;
+    wrap.appendChild(this._message(message));
+    if (closed.length && producing.some(({ start }) => start <= now && now < start + 3600000)) {
+      wrap.appendChild(this._message(t.coverageOpen));
+    }
     if (gaps.length) wrap.appendChild(this._message(t.gapHelp));
     if (gaps.length > 2) {
       const details = document.createElement("details");
@@ -1093,9 +1127,10 @@ class BalconyPowerHistoryCard extends HTMLElement {
     const div = document.createElement("div");
     div.className = "provenance";
     const ids = this._resolveIds(this._hass);
-    const timestamp = this._forecastState === "live"
-      ? this._hass?.states?.[ids.forecast_sensor]?.last_updated : this._issuedAt;
-    if (timestamp) {
+    const live = this._forecastState === "live";
+    const timestamp = live
+      ? this._hass?.states?.[ids.forecast_sensor]?.attributes?.[A_COMPUTED_AT] : this._issuedAt;
+    if (typeof timestamp === "string" && (!live || ISO_INSTANT.test(timestamp))) {
       const stamp = new Date(timestamp);
       if (Number.isFinite(stamp.getTime())) text += ` · ${stamp.toLocaleString(this._hass?.language || "en", { timeZone: this._calendar().timeZone })}`;
     }

@@ -382,15 +382,16 @@ async def assess_daily(coord, day, *, backfill=False):
         observation = measured.get(module)
         production = _daily_model(raw, module, hours)
         candidate = fsum(trial["forecast"][module].values()) if trial and module in _MODULES else None
-        integrated, samples = power.get(module, (None, 0))
+        span = power.get(module, _dc_counters.PowerSpan())
         modules[f"module_{index}"] = {
             "shadow_module": module if module in _MODULES else None,
             "production_dc_wh": production, "candidate_dc_wh": candidate,
             "counter_daily_wh": observation.wh if observation else None,
             "counter_total_delta_wh": observation.wh if observation else None,
             "counter_status": ("verified" if observation else "unproven_day" if binding else "unverified_source"),
-            "integrated_dc_wh": round(integrated, 3) if integrated is not None else None,
-            "integrated_samples": samples, "expected_5min_samples": 12 * len(hours),
+            "integrated_dc_wh": round(span.wh, 3) if span.wh is not None else None,
+            **span.comparison(observation),
+            "integrated_samples": span.samples, "expected_5min_samples": 12 * len(hours),
         }
         if (observation is None or effective_issue is None or production is None or candidate is None
                 or not isinstance(sources, dict) or sources.get(module) != binding.source):

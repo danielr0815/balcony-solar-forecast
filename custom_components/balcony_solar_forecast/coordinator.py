@@ -2482,5 +2482,5 @@ class BalconySolarCoordinator(DataUpdateCoordinator[dict[str, Any] | None]):
             usable_ac_binding(site),
             day,
             tz,
-            invert=getattr(site, "ac_actual_invert", False),
+            invert=site.ac_actual_invert, site=site,
         )

@@ -494,3 +494,20 @@ async def test_dc_gap_evidence_survives_reload_and_recovers(site, evidence):
         rows.insert(100, dict(_row(100), min=0, mean=0, max=0))
     await site._async_nightly_job(now + timedelta(days=2))
     assert _dc_review.exclusions(site) == {ISO: "production_collapse"}
+
+
+async def test_weather_corrections_use_identical_measured_hours(site):
+    raw = site._store.get_issued(ISO)
+    keys = [f"{ISO}T{h:02d}:00:00+00:00" for h in range(8, 12)]
+    raw["cloud_class_by_hour"] = dict.fromkeys(keys, "fog")
+    raw["slow_only_hourly_wh"] = dict.fromkeys(keys[:3], 200.0)
+    for key in keys:
+        raw["corrected_hourly_wh"][key] = 100.0
+    site._store.record_issued(ISO, raw)
+    await site._async_nightly_job(START + timedelta(days=1, hours=2))
+    report = _dc_review.recent(site)[ISO]
+    # 08 lacks a complete measurement, 11 a slow-only reference.
+    assert report["correction_by_weather"] == {
+        "fog": {"n": 2, "raw_mae_wh": 10, "slow_mae_wh": 10, "corrected_mae_wh": 110},
+    }
+    assert report["n"] == 7

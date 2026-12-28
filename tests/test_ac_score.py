@@ -41,7 +41,7 @@ def _setup(monkeypatch, day, hours, zone="Europe/Berlin"):
 ])
 async def test_ac_needs_every_five_minute_sample_even_when_dc_cannot_score(monkeypatch, day, hours):
     coord, start, _ = _setup(monkeypatch, day, hours)
-    values = [1] * 12 + [-100] * 12 + [0] * (12 * (hours - 2))
+    values = [1] * 12 + [0] * (11 * 12) + [-100] * 12 + [0] * (12 * (hours - 13))
     rows = [{"start": (start + timedelta(minutes=5*i)).timestamp(),
              "min": w, "mean": w, "max": w} for i, w in enumerate(values)]
     last = rows.pop()

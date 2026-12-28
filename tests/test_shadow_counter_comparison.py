@@ -510,3 +510,20 @@ def test_classifier_change_preserves_historical_counter_comparison(monkeypatch, 
 
     coord._site = replace(coord._site, albedo=0.3)
     assert _shadow_trial.daily_summary(coord)["daily"]["M4"]["n"] == 0
+
+
+def test_counter_ratio_needs_complete_increment_span():
+    meter = _dc_counters.CounterDay(95, START, START + timedelta(minutes=10), START + timedelta(minutes=55))
+    rows = [{"start": (START + timedelta(minutes=m)).timestamp(), "mean": 100, "min": 99, "max": 101}
+            for m in range(0, 60, 5)]
+
+    def compare(series, counter=meter):
+        span = _dc_counters.integrate_power(series, START, START + timedelta(hours=1), 370)
+        return span.comparison(counter)
+
+    assert compare(rows[::-1]) == {
+        "internal_missing_samples": 0, "observed_dc_minus_counter_wh": 5.0, "counter_to_observed_dc": 0.95,
+    }
+    assert compare(rows[:3] + rows[4:]) == {"internal_missing_samples": 1}
+    assert compare([*rows, rows[2]]) == {"internal_missing_samples": 1}
+    assert compare(rows[1:]) == compare(rows[:-1]) == compare(rows, None) == {}

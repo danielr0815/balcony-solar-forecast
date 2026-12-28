@@ -8,7 +8,7 @@ from math import fsum, isfinite
 
 from homeassistant.util import dt as dt_util
 
-from ._actuals import _five_minute_buckets, power_statistics
+from ._actuals import _five_minute_buckets, power_statistics, unexpected_dark_ac
 from ._meter_bindings import ac_binding, usable_ac_binding
 from .const import SLOT_MINUTES, STATUS_FRESH
 
@@ -58,6 +58,8 @@ async def prefix(coord, now, status, *, diagnostic=None):
             bins = await _read(coord.hass, entity, start, until)
         if source != coord._ac_comparison_source():
             return unavailable("source_changed")
+        if unexpected_dark_ac(bins, site, start, until):
+            return unavailable("unexpected_dark_ac")
         cursor = start
         wh = []
         sign = -1 if site.ac_actual_invert else 1
