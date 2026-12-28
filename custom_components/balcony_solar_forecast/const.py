@@ -16,7 +16,7 @@ from __future__ import annotations
 DOMAIN = "balcony_solar_forecast"
 
 INTEGRATION_NAME = "Balcony Solar Forecast"
-INTEGRATION_VERSION = "0.37.0"
+INTEGRATION_VERSION = "0.38.0"
 
 # --- Update behaviour (SPEC §2: fetch 30 min, recompute 15 min) ---
 FETCH_INTERVAL_SECONDS = 1800  # Open-Meteo pull cadence
@@ -266,6 +266,7 @@ DATE_SHADE_PROFILE_DATE = "shade_profile_date"
 # --- Attribute names (curve dicts; excluded from recorder) ---
 ATTR_WATTS = "watts"  # {iso_utc: W} 15-min instantaneous power
 ATTR_WH_PERIOD = "wh_period"  # {iso_utc: Wh} energy per 15-min slot
+ATTR_COMPUTED_AT = "computed_at"  # ISO UTC time of the live forecast calculation
 
 # --- Degradation status values (binary_sensor "degraded" attribute) ---
 STATUS_FRESH = "fresh"
@@ -499,12 +500,17 @@ INTRADAY_MIN_MODELED_WH = 5.0
 # overshoot) and the evening oscillation (scalar flipping 0.39<->1.0) both fed
 # by sub-5-deg slots, while the midday scalar behaved correctly.
 INTRADAY_MIN_SUN_ELEVATION_DEG = 5.0
-# A sample whose measured AND modeled slot energy both sit below this floor
-# carries a meaningless ratio (25 Wh ~ 100 W average over a 15-min slot) and is
-# skipped inside compute_intraday_scalar. One-sided samples (modeled high,
-# measured low = a REAL over-forecast) must keep passing — that is exactly the
-# signal this layer exists for.
+# The regular estimator skips samples whose measured AND modeled slot energy
+# both sit below this floor (25 Wh ~ 100 W average over a 15-min slot).
+# One-sided samples (modeled high, measured low = a REAL over-forecast) retain
+# their full weight.
 INTRADAY_NEUTRAL_FLOOR_WH = 25.0
+# A weaker estimate needs steady measured production at least half the regular
+# floor, agreement across three quarters of its contiguous slots and a
+# half-strength correction toward the robust ratio.
+INTRADAY_LOW_LIGHT_MIN_MEASURED_WH = INTRADAY_NEUTRAL_FLOOR_WH / 2
+INTRADAY_LOW_LIGHT_MIN_AGREEMENT = 0.75
+INTRADAY_LOW_LIGHT_STRENGTH = 0.5
 # Per-tick rate limit on the served scalar: |new - prev| is clamped to this
 # step. At the 15-min recompute cadence a full 1.0->2.5 correction takes
 # ~1.5-2 h, and one-tick jumps (observed live: 1.0 -> 0.38 in a single tick)

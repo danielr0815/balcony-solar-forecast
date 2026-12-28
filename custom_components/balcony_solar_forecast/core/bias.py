@@ -61,9 +61,10 @@ modeled energy (SPEC §9.4): high-production slots dominate and dawn/dusk slots
 fall out on their own — the live analysis 2026-08 showed the unweighted scalar
 flipping 0.39<->1.0 in the evening while behaving correctly at midday. Samples
 whose measured AND modeled energy both sit under INTRADAY_NEUTRAL_FLOOR_WH are
-skipped outright (a ratio of two noise floors is meaningless); one-sided
+skipped by the regular estimate; one-sided
 samples (modeled high, measured low) keep passing, that is the real
-over-forecast signal this layer exists for.
+over-forecast signal this layer exists for. A separate low-light fallback uses
+the robust ratio only when recent, continuous measured production supports it.
 
 Day-ahead RLS is the textbook single-regressor recursive least squares with
 exponential forgetting, specialised to one scalar parameter theta modelling
@@ -85,6 +86,7 @@ from __future__ import annotations
 import math
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
+from statistics import median
 
 from ..const import (
     CLOUD_CLASS_CLEAR,
@@ -110,6 +112,9 @@ from ..const import (
     FOG_MONTHS,
     FOG_VISIBILITY_M,
     INTRADAY_APPLY_HORIZON_MINUTES,
+    INTRADAY_LOW_LIGHT_MIN_AGREEMENT,
+    INTRADAY_LOW_LIGHT_MIN_MEASURED_WH,
+    INTRADAY_LOW_LIGHT_STRENGTH,
     INTRADAY_MIN_MODELED_WH,
     INTRADAY_MIN_TRAILING_MINUTES,
     INTRADAY_NEUTRAL,
@@ -213,6 +218,45 @@ class DayAheadSample:
 # ---------------------------------------------------------------------------
 
 
+def _low_light_scalar(
+    samples_by_slot: dict[int, tuple[datetime, float, float, bool]],
+    now: datetime,
+) -> float:
+    """A shrunk median from the latest contiguous run of measurable DC power."""
+    now_slot = int(now.timestamp() // (SLOT_MINUTES * 60))
+    last_slot = max(samples_by_slot, default=now_slot - 2)
+    if last_slot < now_slot - 1:
+        return INTRADAY_NEUTRAL
+
+    slots_needed = math.ceil(INTRADAY_MIN_TRAILING_MINUTES / SLOT_MINUTES)
+    ratios = []
+    weak_slots = 0
+    for slot in range(last_slot - slots_needed + 1, last_slot + 1):
+        sample = samples_by_slot.get(slot)
+        if sample is None:
+            return INTRADAY_NEUTRAL
+        _, measured_wh, ratio, is_weak = sample
+        if measured_wh < INTRADAY_LOW_LIGHT_MIN_MEASURED_WH:
+            return INTRADAY_NEUTRAL
+        ratios.append(ratio)
+        weak_slots += is_weak
+
+    # A window dominated by ordinary power may be transitioning into the
+    # regular estimator. Only bridge the coverage gap in genuinely dim windows.
+    if weak_slots <= slots_needed // 2:
+        return INTRADAY_NEUTRAL
+
+    above = sum(ratio > INTRADAY_NEUTRAL for ratio in ratios)
+    below = sum(ratio < INTRADAY_NEUTRAL for ratio in ratios)
+    if max(above, below) < INTRADAY_LOW_LIGHT_MIN_AGREEMENT * slots_needed:
+        return INTRADAY_NEUTRAL
+
+    # Each slot has equal leverage in this median. Repeated polls, a single
+    # large meter spike and a small modeled denominator cannot set the target.
+    robust_ratio = _clamp(median(ratios), INTRADAY_SCALAR_MIN, INTRADAY_SCALAR_MAX)
+    return INTRADAY_NEUTRAL + INTRADAY_LOW_LIGHT_STRENGTH * (robust_ratio - INTRADAY_NEUTRAL)
+
+
 def compute_intraday_scalar(
     samples: list[IntradaySample],
     *,
@@ -225,10 +269,10 @@ def compute_intraday_scalar(
     and take the weighted ratio of measured k_c to modeled k_c (with every
     sample's upper ratio capped at INTRADAY_SCALAR_MAX), using only
     samples with ``modeled_wh`` > INTRADAY_MIN_MODELED_WH whose measured AND
-    modeled slot energy are not both below INTRADAY_NEUTRAL_FLOOR_WH. Requires
-    at least INTRADAY_MIN_TRAILING_MINUTES of coverage; returns
-    INTRADAY_NEUTRAL (1.0) when there is too little data. The result is
-    clamped to [INTRADAY_SCALAR_MIN, INTRADAY_SCALAR_MAX].
+    modeled slot energy are not both below INTRADAY_NEUTRAL_FLOOR_WH. If
+    regular coverage falls short of INTRADAY_MIN_TRAILING_MINUTES, use the
+    low-light fallback or return neutral. Both paths stay within
+    [INTRADAY_SCALAR_MIN, INTRADAY_SCALAR_MAX].
 
     This value is TRANSIENT: the coordinator holds it in memory and re-inits to
     1.0 after any restart; it is never written to the store.
@@ -240,8 +284,8 @@ def compute_intraday_scalar(
     decay TIMES its modeled slot energy — high-production slots dominate and
     noisy low-energy dawn/dusk slots fall out on their own (SPEC §9.4; the
     equal-time-weighted scalar flipped 0.39<->1.0 on summer evenings).
-    Samples where BOTH sides sit under INTRADAY_NEUTRAL_FLOOR_WH are skipped
-    (the measured Wh is recovered exactly as measured_kc x modeled_wh /
+    The regular estimate skips samples where BOTH energies sit under
+    INTRADAY_NEUTRAL_FLOOR_WH (measured Wh = measured_kc x modeled_wh /
     modeled_kc — both sides share the same clear-sky reference); a one-sided
     sample (modeled high, measured low) is a genuine over-forecast and keeps
     its full weight. The plane mix cancels because measured and modeled are
@@ -255,6 +299,7 @@ def compute_intraday_scalar(
     weighted_measured = 0.0
     weighted_modeled = 0.0
     covered_slots: set[int] = set()
+    samples_by_slot: dict[int, tuple[datetime, float, float, bool]] = {}
 
     for s in samples:
         # Defensive: skip malformed / non-finite records entirely.
@@ -282,35 +327,31 @@ def compute_intraday_scalar(
         f_kc = float(modeled_kc)
         if f_kc <= 0.0 or m_kc < 0.0:
             continue
-        # Neutral floor (SPEC §9.4): when BOTH sides are dim the ratio of two
-        # noise floors is meaningless — skip the sample. The measured Wh is
-        # recovered exactly (both k_c values share the slot's clear-sky
-        # reference). One-sided samples (modeled high, measured low = a REAL
-        # over-forecast) keep passing; that is the signal this layer is for.
+        # Both k_c values share a clear-sky reference. The regular estimator
+        # keeps one-sided samples and reserves dim ones for the fallback.
         e_wh = float(modeled_wh)
-        if (e_wh < INTRADAY_NEUTRAL_FLOOR_WH
-                and m_kc * e_wh / f_kc < INTRADAY_NEUTRAL_FLOOR_WH):
+        measured_wh = m_kc * e_wh / f_kc
+        # Cap the upper tail before either estimate uses the ratio. This
+        # preserves measured zeros and limits a corrupt spike's influence.
+        ratio = min(m_kc / f_kc, INTRADAY_SCALAR_MAX)
+        slot = int(at.timestamp() // (SLOT_MINUTES * 60))
+        is_weak = max(e_wh, measured_wh) < INTRADAY_NEUTRAL_FLOOR_WH
+        previous = samples_by_slot.get(slot)
+        if previous is None or at >= previous[0]:
+            samples_by_slot[slot] = (at, measured_wh, ratio, is_weak)
+        if is_weak:
             continue
 
         # Weight: recency decay TIMES the modeled slot energy (SPEC §9.4) —
         # high-production slots dominate, dim dawn/dusk slots fall out.
         w = math.exp(-age_min / INTRADAY_TAU_MINUTES) * e_wh
-        # Bound every sample's ratio BEFORE aggregation. Final-result clamping
-        # alone lets one corrupt meter frame dominate an otherwise healthy
-        # four-hour window and pin the learner at 2.5. Per-sample winsorising
-        # retains legitimate sustained corrections at either band edge while
-        # limiting a single sample's leverage to its ordinary energy weight.
-        # The lower side is already physically bounded by m_kc >= 0, so keep
-        # genuine near-zero production intact; only the unbounded upper tail
-        # needs winsorising against a one-frame meter explosion.
-        ratio = min(m_kc / f_kc, INTRADAY_SCALAR_MAX)
         weighted_measured += w * f_kc * ratio
         weighted_modeled += w * f_kc
-        covered_slots.add(int(at.timestamp() // (SLOT_MINUTES * 60)))
+        covered_slots.add(slot)
 
     # Gaps or multiple ticks in the same slot cannot count toward coverage.
     if len(covered_slots) * SLOT_MINUTES < INTRADAY_MIN_TRAILING_MINUTES:
-        return INTRADAY_NEUTRAL
+        return _low_light_scalar(samples_by_slot, now)
 
     # Guard the denominator: with the modeled-Wh gate and f_kc>0 filter the sum
     # is already strictly positive, but stay defensive against float underflow.

@@ -87,6 +87,16 @@ def test_cards_scope_and_controls(scenario):
 
 
 @pytest.mark.skipif(shutil.which("node") is None, reason="Node.js is required for the card harness")
+def test_cards_production_window_and_calculation_time():
+    """The day card reports actual production coverage and the calculation time."""
+    harness = _HARNESS.with_name("cards_production_coverage.mjs")
+    proc = subprocess.run(  # noqa: S603 -- fixed script
+        [shutil.which("node"), str(harness)], capture_output=True, text=True, timeout=120,
+    )
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="Node.js is required for the card harness")
 def test_cards_local_day_and_profile():
     """SPEC §14.1, §18.3 and §18.4 — display units, profile evidence and aligned intervals."""
     harness = _HARNESS.with_name("cards_local_day.mjs")

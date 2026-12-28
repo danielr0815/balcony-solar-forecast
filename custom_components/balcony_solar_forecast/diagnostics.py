@@ -113,6 +113,8 @@ async def async_get_config_entry_diagnostics(
     if exclusions := _dc_review.exclusions(coordinator):
         diagnostics["dc_review_exclusions"] = exclusions
     diagnostics["day_projection_status"] = data.get("day_projection_status")
+    if reporting := getattr(coordinator, "dc_reporting", None):
+        diagnostics["dc_reporting"] = dict(reporting)
     diagnostics["counter_checks"] = dict(getattr(coordinator, "_counter_checks", {}))
     from ._shadow_trial import daily_summary, summary
 

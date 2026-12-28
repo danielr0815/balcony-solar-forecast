@@ -470,6 +470,19 @@ module imports. These files need no additional Lovelace resource entries.
 
 ### DC-Wertung bei schlafenden Wechselrichtern
 
+Die Tagesansicht der Leistungskarte prüft die Stunden zwischen der ersten
+und letzten positiven Messung oder vergleichbaren Prognose. Das normale
+Abschalten der Wechselrichter in der Nacht erzeugt so keine Warnung.
+Bei Lücken innerhalb dieses Fensters lohnt sich ein Blick auf die
+aufgeführten Module. Die Uhrzeit der aktuellen Kurve bezeichnet die
+Berechnung, bei der Nachtprognose die archivierte Ausgabe.
+
+Meldet die Tagesprojektion `unexpected_dark_ac`, hat die Anlage im Dunkeln
+mindestens 15 Minuten lang scheinbar Strom erzeugt. Prüfe Vorzeichen und
+Messpunkt anhand der Wechselrichterwerte, insbesondere bei gleichzeitigem
+Laden. Die Integration zeigt die gemessene Leistung weiter an und setzt
+die Projektion für diesen Tag aus. Kein pauschaler Offset wird abgezogen.
+
 Die Diagnosekarte zeigt die belegten DC-Stunden und ihren mittleren
 absoluten Fehler auch dann, wenn die vollständige Tageswertung aussteht.
 Die erste Zahl zählt Stunden mit vollständigen Messungen aller zugeordneten

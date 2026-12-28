@@ -13,6 +13,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.38.0] - 2026-12-28
+
+### Fixed
+
+- Withhold the measured day projection, new AC scores and efficiency training
+  when a shared meter reports sustained generation in deep darkness.
+- Limit missing-hour warnings to the observed or forecast production window.
+  Show the calculation time of the live curve in the site time zone.
+
+### Changed
+
+- Allow a damped intraday correction after two hours of consistent low light.
+- Compare forecast layers by weather class and explain DC reporting pauses,
+  power coverage and inverter counter differences in diagnostics.
+
 ## [0.37.0] - 2026-12-27
 
 ### Fixed

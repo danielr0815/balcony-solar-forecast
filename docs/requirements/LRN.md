@@ -302,7 +302,7 @@ Live-Sampling und Recorder-Rekonstruktion müssen Viertelstunden mit Sonnenhöhe
 <a id="req-lrn-0034"></a>
 ### REQ-LRN-0034 · Neutraler Energieboden
 
-Der Intraday-Kern muss Samples auslassen, wenn Messung und Modell beide unter 25 Wh liegen.
+Die reguläre Intraday-Aggregation muss Samples auslassen, wenn Messung und Modell beide unter 25 Wh liegen.
 
 **Abnahme** Messung 1 Wh bei Modell 24 Wh wird ausgelassen und Messung 1 Wh bei Modell 25 Wh bleibt berücksichtigt, sofern die übrigen Gates erfüllt sind.
 
@@ -311,7 +311,7 @@ Der Intraday-Kern muss Samples auslassen, wenn Messung und Modell beide unter 25
 <a id="req-lrn-0035"></a>
 ### REQ-LRN-0035 · Energie- und Altersgewichtung
 
-Die Aggregation muss Samples mit modellierter Energie mal exponentiellem Altersgewicht gewichten.
+Die reguläre Aggregation muss Samples mit modellierter Energie mal exponentiellem Altersgewicht gewichten.
 
 **Abnahme** Bei zwei gleich alten Samples trägt ein Slot mit 200 Wh viermal so viel Gewicht wie einer mit 50 Wh.
 
@@ -982,3 +982,12 @@ Der Bootstrap muss geeignete Stundenmessungen als geometrische Evidenz je zugeor
 **Abnahme** Ein geeigneter klarer Tag erzeugt plausible Shade-Bins in den gemessenen Frontmodulen, während ein ungemessener Nachbar keinen eigenen Bin erhält.
 
 **Bezug** §12.4 · UC-0012
+
+<a id="req-lrn-0119"></a>
+### REQ-LRN-0119 · Anhaltendes Schwachlicht
+
+Bei weniger als acht regulär nutzbaren Viertelstunden darf nur ein aktuelles, lückenloses Schwachlichtfenster nach §9.4 eine gedämpfte Intraday-Korrektur liefern.
+
+**Abnahme** Acht Viertelstunden mit je 20 Wh Messung und 10 Wh Modell ergeben 1,5. Lücken, veraltete Fenster und widersprüchliche Richtungen ergeben 1,0. Die reguläre Aggregation hat Vorrang.
+
+**Bezug** §9.4 · UC-0009

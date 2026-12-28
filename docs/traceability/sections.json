@@ -615,7 +615,8 @@
       "custom_components/balcony_solar_forecast/_intraday.py::SamplingBasis.live_sample",
       "custom_components/balcony_solar_forecast/_intraday.py::SamplingBasis.recorder_samples",
       "custom_components/balcony_solar_forecast/_intraday.py::read_port_stats",
-      "custom_components/balcony_solar_forecast/core/bias.py::apply_intraday_scalar"
+      "custom_components/balcony_solar_forecast/core/bias.py::apply_intraday_scalar",
+      "custom_components/balcony_solar_forecast/core/bias.py::_low_light_scalar"
     ],
     "adrs": [
       "0024"
@@ -1002,7 +1003,8 @@
       "custom_components/balcony_solar_forecast/_glue_util.py::_complete_local_days",
       "custom_components/balcony_solar_forecast/_glue_util.py::_daily_kwh_from_hourly",
       "custom_components/balcony_solar_forecast/_glue_util.py::_power_at",
-      "custom_components/balcony_solar_forecast/_glue_util.py::_power_now_ac"
+      "custom_components/balcony_solar_forecast/_glue_util.py::_power_now_ac",
+      "custom_components/balcony_solar_forecast/_actuals.py::unexpected_dark_ac"
     ],
     "adrs": [
       "0024"
@@ -1051,7 +1053,8 @@
       "custom_components/balcony_solar_forecast/_intraday.py::read_live_actuals",
       "custom_components/balcony_solar_forecast/_nightly_measurements.py::site_measured_hourly",
       "custom_components/balcony_solar_forecast/_sensor_measurements.py::MeasuredAcPowerSensor",
-      "custom_components/balcony_solar_forecast/_sensor_measurements.py::MeasuredDcTotalSensor"
+      "custom_components/balcony_solar_forecast/_sensor_measurements.py::MeasuredDcTotalSensor",
+      "custom_components/balcony_solar_forecast/_sensor_measurements.py::MeasuredDcTotalSensor._report_transition"
     ],
     "adrs": [],
     "id": "REQ-MSR-0015",
@@ -1195,7 +1198,13 @@
       "custom_components/balcony_solar_forecast/_dc_edges.py::_Port",
       "custom_components/balcony_solar_forecast/_dc_edges.py::_PowerSpan",
       "custom_components/balcony_solar_forecast/_scoreboard_glue.py::IssueTiming",
-      "custom_components/balcony_solar_forecast/_nightly_measurements.py::needs_power_verification"
+      "custom_components/balcony_solar_forecast/_nightly_measurements.py::needs_power_verification",
+      "custom_components/balcony_solar_forecast/_day_projection.py::prefix",
+      "custom_components/balcony_solar_forecast/_actuals.py::unexpected_dark_ac",
+      "custom_components/balcony_solar_forecast/_actuals.py::async_read_ac_actuals",
+      "custom_components/balcony_solar_forecast/_dc_review.py::_weather_errors",
+      "custom_components/balcony_solar_forecast/_dc_counters.py::PowerSpan.comparison",
+      "custom_components/balcony_solar_forecast/_dc_counters.py::integrate_power"
     ],
     "adrs": [
       "0024",
@@ -1515,7 +1524,10 @@
       "custom_components/balcony_solar_forecast/frontend/power_history_card.js::BalconyPowerHistoryCard._resetWindow",
       "custom_components/balcony_solar_forecast/_forecast_history.py::record",
       "custom_components/balcony_solar_forecast/frontend/power_history_card.js::BalconyPowerHistoryCard._recomputeForecast",
-      "custom_components/balcony_solar_forecast/frontend/power_history_card.js::BalconyPowerHistoryCard._resolveIds"
+      "custom_components/balcony_solar_forecast/frontend/power_history_card.js::BalconyPowerHistoryCard._resolveIds",
+      "custom_components/balcony_solar_forecast/frontend/power_history_card.js::BalconyPowerHistoryCard._productionHours",
+      "custom_components/balcony_solar_forecast/frontend/power_history_card.js::BalconyPowerHistoryCard._coverageNote",
+      "custom_components/balcony_solar_forecast/frontend/power_history_card.js::BalconyPowerHistoryCard._provenanceCaption"
     ],
     "adrs": [
       "0024",

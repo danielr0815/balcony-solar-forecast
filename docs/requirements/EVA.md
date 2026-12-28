@@ -469,3 +469,30 @@ Der Parallelversuch muss einen lückenlosen gültigen und geordneten Verlauf all
 **Abnahme** Ungültige Viertelstunden auch nachts sowie fehlende, doppelte und ungeordnete Viertelstunden unterbinden die Kandidatenkurve.
 
 **Bezug** §15.2 · UC-0013
+
+<a id="req-eva-0056"></a>
+### REQ-EVA-0056 · AC-Leistung bei Dunkelheit
+
+Drei direkt aufeinanderfolgende vollständige Fünfminutenintervalle mit jeweils mindestens 15 W Erzeugung und Sonnenhöhe höchstens −7° am jeweiligen Mittelpunkt müssen die AC-Tageswertung und die Wirkungsgradkalibrierung des Tages sperren.
+
+**Abnahme** Die Sperre greift auch nach Ausgabe und über eine Stundengrenze. Eine Lücke unterbricht die Folge. Bezug und einzelne Spitzen bleiben zulässig.
+
+**Bezug** §15.2 · UC-0013
+
+<a id="req-eva-0057"></a>
+### REQ-EVA-0057 · Korrekturen je Wetterklasse
+
+Die DC-Nachprüfung muss je archivierter Wetterklasse die Stunden-MAE von Rohmodell, Schattenkorrektur und ausgegebener Prognose auf identischen Messkanälen und Stunden ausweisen.
+
+**Abnahme** Fehlt die vollständige Messung, die Wetterklasse oder eine der drei Kurven, bleibt die betroffene Stunde aus dem Schichtvergleich ausgeschlossen.
+
+**Bezug** §15.2 · UC-0013
+
+<a id="req-eva-0058"></a>
+### REQ-EVA-0058 · Zählerbasis und Leistungsintegral
+
+Die Diagnose darf eine Differenz zwischen beobachteter DC-Energie und bestätigtem Hoymiles-Tageszähler nur bei durchgehender Leistungsmessung über die belegten Zähleranstiege ausweisen.
+
+**Abnahme** Eine doppelte oder fehlende Innenmessung zeigt die Lücke. Fehlt der Anfang oder das Ende, entfällt der Zahlenvergleich.
+
+**Bezug** §15.2 · UC-0013

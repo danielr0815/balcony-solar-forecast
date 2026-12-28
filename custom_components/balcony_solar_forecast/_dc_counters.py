@@ -43,12 +43,40 @@ class CounterDay:
     # upper bound. Even a rounded counter cannot locate it more precisely.
     first_increment_after: datetime | None
     first_increment_by: datetime | None
+    last_increment_by: datetime | None = None
+
+
+@dataclass(frozen=True)
+class PowerSpan:
+    """Observed DC integral, with no imputed energy outside the reporting span."""
+
+    wh: float | None = None
+    samples: int = 0
+    start: datetime | None = None
+    end: datetime | None = None
+
+    def comparison(self, counter: CounterDay | None) -> dict:
+        if not counter or not counter.wh or self.wh is None or self.start is None or self.end is None:
+            return {}
+        # A counter cannot locate an increment more precisely than the two
+        # bracketing readings. Do not compare an arbitrary daytime fragment.
+        if (counter.first_increment_after is None or counter.last_increment_by is None
+                or self.start > counter.first_increment_after or self.end <= counter.last_increment_by):
+            return {}
+        missing = (self.end - self.start) // timedelta(minutes=5) - self.samples
+        if missing:
+            return {"internal_missing_samples": missing}
+        return {
+            "internal_missing_samples": 0,
+            "observed_dc_minus_counter_wh": round(self.wh - counter.wh, 3),
+            "counter_to_observed_dc": round(counter.wh / self.wh, 5) if self.wh > 0 else None,
+        }
 
 
 @dataclass(frozen=True)
 class CounterRead:
     observations: dict[str, CounterDay]
-    integrated: dict[str, tuple[float | None, int]]
+    integrated: dict[str, PowerSpan]
     power_error: Literal["recorder_error"] | None = None
 
 
@@ -137,17 +165,19 @@ async def read(hass, bindings: dict[str, CounterBinding], powers: dict[str, str]
     return await get_instance(hass).async_add_executor_job(collect)
 
 
-def integrate_power(rows, start: datetime, end: datetime, wp: float) -> tuple[float | None, int]:
+def integrate_power(rows, start: datetime, end: datetime, wp: float) -> PowerSpan:
     """Integrate only measured, bounded five-minute samples for plain diagnostics."""
     step = timedelta(minutes=5)
-    usable = []
+    usable = {}
     for hour, samples in _five_minute_buckets(rows).items():
         for minute, sample in samples.items():
             at = hour + timedelta(minutes=minute)
             if (start <= at and at + step <= end and sample is not None
                     and sample[1] <= wp * CHANNEL_PLAUSIBILITY_MAX_WP_FRAC):
-                usable.append(sample[0] / 12)
-    return (fsum(usable) if usable else None), len(usable)
+                usable[at] = sample[0] / 12
+    if not usable:
+        return PowerSpan()
+    return PowerSpan(fsum(usable.values()), len(usable), min(usable), max(usable) + step)
 
 
 def _events(rows, entity_id, bounds, valid_from):
@@ -245,4 +275,5 @@ def measure(binding: CounterBinding, history, bounds, max_wh: float) -> CounterD
         return None
     first = next((stamp for stamp, value in day_updates if value > 0), None)
     zero = max((stamp for stamp, value in daily_day if value == 0), default=start)
-    return CounterDay(maximum, zero if first else None, first)
+    last = next((stamp for stamp, value in day_updates if value == maximum), None)
+    return CounterDay(maximum, zero if first else None, first, last if first else None)

@@ -13,6 +13,7 @@ from __future__ import annotations
 from homeassistant.core import HomeAssistant, callback
 
 from .const import (
+    ATTR_COMPUTED_AT,
     ATTR_SP_AZIMUTH,
     ATTR_SP_HORIZON_AZIMUTH,
     ATTR_SP_SAMPLE_N,
@@ -37,12 +38,13 @@ from .const import (
 def exclude_attributes(hass: HomeAssistant) -> set[str]:
     """Attribute names the recorder must not persist for this integration.
 
-    The energy sensors' 15-min curve dicts (DC + served-AC, bands included) and
-    the shade-profile diagram's curve arrays change every recompute / selection
-    and would bloat the database; only what gets written to history is trimmed
-    (live state/attributes are intact).
+    The energy sensors' 15-min curve dicts (DC + served-AC, bands included),
+    their calculation stamp and the shade-profile diagram's curve arrays change
+    every recompute / selection and would bloat the database. Live attributes
+    are intact.
     """
     return {
+        ATTR_COMPUTED_AT,
         ATTR_WATTS,
         ATTR_WH_PERIOD,
         ATTR_WH_PERIOD_P10,

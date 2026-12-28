@@ -151,7 +151,7 @@ def test_energy_sensor_state_and_curve(monkeypatch):
     # curve; their ``wh_period_ac*`` siblings carry the served AC curve (the
     # band pair empty here: no DATA_KEY_QUANTILE_CURVES / no AC band keys).
     assert set(attrs) == {
-        "watts", "wh_period", "wh_period_p10", "wh_period_p90",
+        "computed_at", "watts", "wh_period", "wh_period_p10", "wh_period_p90",
         "wh_period_ac", "wh_period_ac_p10", "wh_period_ac_p90",
     }
     assert len(attrs["watts"]) == 4
@@ -251,6 +251,28 @@ def test_energy_sensor_no_data():
         "wh_period_ac_p10": {},
         "wh_period_ac_p90": {},
     }
+
+
+def test_energy_sensor_calculation_stamp_is_live_curve_provenance(monkeypatch):
+    fixed = datetime(2026, 12, 28, 12, tzinfo=UTC)
+    monkeypatch.setattr(sensor_mod.dt_util, "now", lambda: fixed)
+    monkeypatch.setattr(sensor_mod.dt_util, "as_local", lambda stamp: stamp)
+    data = _curve_data(fixed - timedelta(hours=4), [150.0])
+    data["issued_at"] = "2026-12-28T10:01:00+00:00"
+    data["computed_at"] = "2026-12-28T10:00:00+00:00"
+    coord = _FakeCoordinator(data)
+    sensor = _bare(
+        EnergyProductionSensor, coord, _day_offset=0, _energy_key="energy_today_kwh_ac"
+    )
+    assert sensor.extra_state_attributes.get("computed_at") == "2026-12-28T10:00:00+00:00"
+    assert "computed_at" in sensor._unrecorded_attributes
+    assert "computed_at" in exclude_attributes(object())
+
+    coord.last_update_success = False
+    assert "computed_at" not in sensor.extra_state_attributes
+    coord.last_update_success = True
+    del data["computed_at"]
+    assert "computed_at" not in sensor.extra_state_attributes
 
 
 # --------------------------------------------------------------------------
@@ -870,6 +892,7 @@ def test_build_forecast_response_entry_filter():
 
 def test_recorder_excludes_curve_attributes():
     assert exclude_attributes(object()) == {
+        "computed_at",
         "watts",
         "wh_period",
         "wh_period_p10",
@@ -999,3 +1022,28 @@ def test_source_status_omits_retained_readiness_when_update_fails():
     coord.last_update_success = False
     assert sensor.native_value == "unavailable"
     assert sensor.extra_state_attributes == {}
+
+
+def test_dc_startup_distinguished_from_later_loss(monkeypatch):
+    from custom_components.balcony_solar_forecast import _sensor_measurements as meters
+
+    clock = iter([1.0, 4.0, 7.0, 9.0])
+    monkeypatch.setattr(meters, "monotonic", lambda: next(clock), raising=False)
+    coord = _FakeCoordinator(None)
+    values = {"sensor.a": "unavailable"}
+    sensor = MeasuredDcTotalSensor(coord, list(values))
+    sensor.hass = _StatesHass(values)
+    sensor._recompute()
+    assert not sensor.available and sensor.native_value is None
+    assert coord.dc_reporting["phase"] == "waiting_for_sources"
+    values["sensor.a"] = "0"
+    sensor._recompute()
+    assert sensor.available and coord.dc_reporting["initial_wait_s"] == 3.0
+    values["sensor.a"] = "unknown"
+    sensor._recompute()
+    assert not sensor.available and coord.dc_reporting["phase"] == "no_sources"
+    values["sensor.a"] = "21"
+    sensor._recompute()
+    assert coord.dc_reporting == {
+        "phase": "reporting", "initial_wait_s": 3.0, "last_gap_s": 2.0, "gaps": 1,
+    }

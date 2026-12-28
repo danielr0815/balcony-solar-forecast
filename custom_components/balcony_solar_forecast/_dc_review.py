@@ -15,7 +15,7 @@ from . import _actuals, _nightly, _shadow_trial
 from ._generation import time_zone_state
 from ._meter_bindings import conflicting_meters, dc_bindings, meter_id
 from ._scoreboard_glue import IssueTiming, issue_timing
-from .const import CHANNEL_PLAUSIBILITY_MAX_WP_FRAC
+from .const import CHANNEL_PLAUSIBILITY_MAX_WP_FRAC, CLOUD_CLASSES
 from .core import IssuedSnapshot
 from .core.measurement_quality import dc_power, production_collapsed
 from .core.provenance import dc_bindings_digest, digest
@@ -82,6 +82,26 @@ def _module_report(buckets, required, measured, evidence):
         "internal_gap": internal,
         **evidence,
     }
+
+
+def _weather_errors(coord, snap, common, measured, baseline, forecast):
+    """Compare layers on identical ports and hours, never infer missing classes."""
+    if not snap.slow_only_hourly_wh:
+        return {}
+    slow = _nightly.metered_modeled_hourly(coord, snap, snap.slow_only_hourly_wh, layer="slow")
+    if not slow:
+        return {}
+    curves = {"raw": baseline, "slow": slow, "corrected": forecast}
+    result = {}
+    for weather in CLOUD_CLASSES:
+        hours = [h for h in common if h in baseline and h in slow and snap.cloud_class_by_hour.get(h) == weather]
+        if hours:
+            result[weather] = {
+                "n": len(hours),
+                **{f"{name}_mae_wh": round(fsum(abs(curve[h] - measured[h]) for h in hours) / len(hours), 3)
+                   for name, curve in curves.items()},
+            }
+    return result
 
 
 def _capacity_basis(coord):
@@ -199,6 +219,8 @@ async def _build(coord, day, raw, reading):
         "mae_wh": round(fsum(map(abs, errors)) / len(common), 3) if common else None,
         "bias_wh": round(fsum(errors) / len(common), 3) if common else None,
     }
+    if comparison := _weather_errors(coord, snap, common, measured, baseline, forecast):
+        report["correction_by_weather"] = comparison
     if errors and (wp := _issued_capacity(raw, _capacity_basis(coord))) is not None:
         squared = fsum(error * error for error in errors)
         if (pct := normalized_hourly_error(squared, len(errors), wp)) is not None:

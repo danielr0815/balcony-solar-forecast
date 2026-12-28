@@ -199,3 +199,21 @@ Die Verlaufskarte muss übersetzte Sensor-IDs über die eindeutige Kennung der I
 **Abnahme** Bei deutschen Entitätsnamen werden Gesamtleistung und Energie erkannt. Gleichartige Kennungen fremder Plattformen bleiben ausgeschlossen.
 
 **Bezug** §18.4 · UC-0016
+
+<a id="req-ui-0030"></a>
+### REQ-UI-0030 · Tagesabdeckung im Produktionsfenster
+
+Die Tageskarte muss abgeschlossene Stunden im belegten Produktionsfenster zählen und darin fehlende Modulstunden sichtbar machen.
+
+**Abnahme** 8 Module melden alle 7 Produktionsstunden trotz fehlender Nachtstunden. Eine fehlende Innenstunde oder vollständig fehlende Messung bei erwarteter Produktion erzeugt weiterhin einen Hinweis.
+
+**Bezug** §18.4 · UC-0016
+
+<a id="req-ui-0031"></a>
+### REQ-UI-0031 · Zeit der aktuellen Prognose
+
+Die aktuelle Linie muss die Berechnungszeit der angezeigten Kurve in Anlagenzeit verwenden.
+
+**Abnahme** Bei unterschiedlichen Berechnungs- und HA-Änderungszeiten wird die Berechnungszeit gezeigt. Bei fehlendem Attribut wird die Quellenangabe ohne Zeit angezeigt.
+
+**Bezug** §18.4 · UC-0016

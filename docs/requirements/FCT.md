@@ -50,7 +50,7 @@ Die Heute-Headline muss die Korrekturen von Shademap und Day-ahead-Bias mit sepa
 <a id="req-fct-0006"></a>
 ### REQ-FCT-0006 · Zeitanteilige Tagesprojektion
 
-Die optionale Tagesprojektion muss vollständige vorzeichenrichtige AC-Messung, überbrückte Recorder-Lücke und den geschätzten Rest des lokalen Tags lückenfrei verbinden.
+Bei anhaltender Erzeugung im Dunkeln gemäß §15.2 muss die Projektion mit dem Status `unexpected_dark_ac` aussetzen. Die optionale Tagesprojektion muss sonst vollständige vorzeichenrichtige AC-Messung, überbrückte Recorder-Lücke und den geschätzten Rest des lokalen Tags lückenfrei verbinden.
 
 **Abnahme** Eine Berechnung mit bekannten Fünfminutenwerten und Ausgabe in einer Viertelstunde weist bekannte Teilwerte ohne Doppelzählung aus und ein Messrückstand über 15 Minuten macht sie unbekannt.
 

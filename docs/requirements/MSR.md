@@ -172,3 +172,12 @@ Die Auswertung muss aktive Messrollen über den gewählten Anlageneintrag auflö
 **Abnahme** Ein ähnlicher Anzeigename, eine deaktivierte Entität oder ein fremder Eintrag erzeugt keine Messbindung.
 
 **Bezug** §21 · UC-0013
+
+<a id="req-msr-0021"></a>
+### REQ-MSR-0021 · Start und Ausfall der DC-Summe
+
+Die Diagnose muss die Wartezeit bis zur ersten gültigen Leistung von späteren vollständigen Meldepausen trennen.
+
+**Abnahme** Eine gemeldete Null beendet die Startphase. Eine spätere Unterbrechung wird gezählt und kein veralteter Leistungswert ausgegeben.
+
+**Bezug** §14.3 · UC-0008

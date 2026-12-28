@@ -232,6 +232,34 @@ async def read_dc_day(hass, site, day: date) -> DCRead | None:
     return await get_instance(hass).async_add_executor_job(_read)
 
 
+def unexpected_dark_ac(
+    buckets: _FiveMinuteBuckets, site: SiteConfig, start: datetime, end: datetime,
+) -> bool:
+    """Reject sustained apparent generation on a shared AC path, never subtract it.
+
+    Three consecutive 15 W means exceed the 3 Wh pre-issue noise budget.
+    Unlike the publication guard this also detects charging after issue.
+    """
+    step = timedelta(minutes=5)
+    previous = None
+    consecutive = 0
+    sign = -1 if site.ac_actual_invert else 1
+    for hour in sorted(buckets):
+        for minute, sample in sorted(buckets[hour].items()):
+            if sample is None or sign * sample[0] < 15:
+                continue
+            at = hour + timedelta(minutes=minute)
+            if not start <= at <= end - step:
+                continue
+            if solpos.sun_position(at + step / 2, site.latitude, site.longitude)[1] > -7:
+                continue
+            consecutive = consecutive + 1 if previous is not None and at - previous == step else 1
+            if consecutive == 3:
+                return True
+            previous = at
+    return False
+
+
 async def async_read_ac_actuals(
     hass,
     ac_entity: str | None,
@@ -239,6 +267,7 @@ async def async_read_ac_actuals(
     tz: tzinfo,
     *,
     invert: bool = False,
+    site: SiteConfig | None = None,
 ) -> dict[str, float]:
     """Hourly measured TOTAL-AC energy for ``day`` from the single site meter.
 
@@ -257,7 +286,8 @@ async def async_read_ac_actuals(
     No DC label gates are applied — the nightly calibration gates each hour
     (min-load + unclipped) against the DC side, and the eligibility band rejects
     an implausible (e.g. still-negative net-export) reading, so this reader stays
-    a thin, sign-correct energy read.
+    a sign-correct energy read. A site with sustained dark AC is excluded
+    from both calibration and scoring for this day.
     """
     ac_entity = meter_id(ac_entity)
     if not ac_entity:
@@ -271,10 +301,15 @@ async def async_read_ac_actuals(
     from homeassistant.components.recorder import get_instance
 
     def _read() -> dict[str, float]:
-        stats = power_statistics(
-            hass, _next_utc_hour_boundary(start), _next_utc_hour_boundary(end), {ac_entity},
-        )
-        rows = _complete_hourly_rows(_five_minute_buckets(stats.get(ac_entity), signed=True))
+        # A local midnight may split a UTC hour. Check even its first
+        # partial hour for non-solar energy, keeping hourly labels unchanged.
+        first, stop = _next_utc_hour_boundary(start), _next_utc_hour_boundary(end)
+        stats = power_statistics(hass, start.astimezone(UTC), stop, {ac_entity})
+        buckets = _five_minute_buckets(stats.get(ac_entity), signed=True)
+        if site is not None and unexpected_dark_ac(buckets, site, start.astimezone(UTC), end.astimezone(UTC)):
+            _LOGGER.debug("Ignoring AC on %s due to sustained generation in darkness", day)
+            return {}
+        rows = _complete_hourly_rows({h: v for h, v in buckets.items() if first <= h < stop})
         return _ac_hourly_from_stats(rows, invert=invert)
 
     return await get_instance(hass).async_add_executor_job(_read)

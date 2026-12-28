@@ -2253,3 +2253,27 @@ TEST-02251,scripts/mutation_smoke.py::shade-threshold-equality,REQ-GEO-0026 REQ-
 TEST-02252,scripts/mutation_smoke.py::zero-band-keeps-source,REQ-DIA-0019 REQ-QUA-0018,TEST-02212,14.7 21
 TEST-02253,scripts/mutation_smoke.py::zero-temperature,REQ-WTH-0035 REQ-QUA-0018,TEST-02217,3 21
 TEST-02254,tests/harness/cards_regression_harness.mjs::unrelated registry event keeps explicitly bound measurement history,REQ-PER-0003,,18.3
+TEST-02255,tests/test_dark_ac.py::test_dark_ac_blocks_projection_and_calibration,REQ-EVA-0056 REQ-FCT-0006,,14.1 15.2
+TEST-02256,tests/test_dark_ac.py::test_dark_ac_requires_adjacent_closed_unique_bins,REQ-EVA-0056,,15.2
+TEST-02257,tests/test_dc_review.py::test_weather_corrections_use_identical_measured_hours,REQ-EVA-0057,,15.2
+TEST-02258,tests/test_shadow_counter_comparison.py::test_counter_ratio_needs_complete_increment_span,REQ-EVA-0058,,15.2
+TEST-02259,tests/test_platforms.py::test_dc_startup_distinguished_from_later_loss,REQ-MSR-0021 REQ-MSR-0010,,14.3
+TEST-02260,tests/test_platforms.py::test_energy_sensor_calculation_stamp_is_live_curve_provenance,REQ-API-0029 REQ-STO-0004,,14.4
+TEST-02261,tests/test_frontend_harness.py::test_cards_production_window_and_calculation_time,REQ-UI-0030 REQ-UI-0031 REQ-UI-0028,,18.4
+TEST-02262,tests/core/test_winter_intraday.py::test_sustained_low_power_corrects_conservatively,REQ-LRN-0119,,9.4
+TEST-02263,tests/core/test_winter_intraday.py::test_lone_meter_spike_cannot_set_the_weak_signal_strength,REQ-LRN-0119,,9.4
+TEST-02264,tests/core/test_winter_intraday.py::test_closed_low_light_slots_can_rearm_before_the_first_live_sample,REQ-LRN-0119,,9.4
+TEST-02265,tests/core/test_winter_intraday.py::test_neutral_without_recent_continuous_measured_signal,REQ-LRN-0119,,9.4
+TEST-02266,tests/core/test_winter_intraday.py::test_repeated_timestamps_cannot_supply_low_light_coverage,REQ-LRN-0119,,9.4
+TEST-02267,tests/core/test_winter_intraday.py::test_conflicting_weak_ratios_remain_neutral,REQ-LRN-0119,,9.4
+TEST-02268,tests/core/test_winter_intraday.py::test_low_light_does_not_bridge_a_window_with_half_regular_power,REQ-LRN-0119,,9.4
+TEST-02269,tests/core/test_winter_intraday.py::test_low_light_rejects_a_modeled_denominator_at_the_minimum,REQ-LRN-0119,,9.4
+TEST-02270,tests/core/test_winter_intraday.py::test_normal_estimator_takes_precedence_over_a_recent_weak_run,REQ-LRN-0119,,9.4
+TEST-02271,tests/test_dark_ac.py::test_local_midnight_before_first_whole_utc_hour,REQ-EVA-0056,,15.2
+TEST-02272,tests/harness/cards_production_coverage.mjs::day coverage excludes nighttime and the open hour but counts a reported zero,REQ-UI-0030,,18.4
+TEST-02273,tests/harness/cards_production_coverage.mjs::one missing interior hour is still a gap even at a forecast zero,REQ-UI-0030,,18.4
+TEST-02274,tests/harness/cards_production_coverage.mjs::a complete loss of measurements during expected production remains a warning,REQ-UI-0030,,18.4
+TEST-02275,tests/harness/cards_production_coverage.mjs::a selected historical day can use measurements even without an archived forecast,REQ-UI-0030,,18.4
+TEST-02276,tests/harness/cards_production_coverage.mjs::unavailable curves cannot establish a production window,REQ-UI-0030,,18.4
+TEST-02277,tests/harness/cards_production_coverage.mjs::the live caption uses the site timezone and requires a timestamp with an offset,REQ-UI-0031,,18.4
+TEST-02278,tests/harness/cards_production_coverage.mjs::valid hours on an unknown day stay visible without an inferred recorder outage,REQ-UI-0030,,18.4
