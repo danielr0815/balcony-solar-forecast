@@ -3,8 +3,7 @@
 from datetime import UTC, datetime, timedelta
 
 import pytest
-
-from custom_components.balcony_solar_forecast.core.bias import (
+from balcony_solar_forecast.core.bias import (
     IntradaySample,
     compute_intraday_scalar,
 )
