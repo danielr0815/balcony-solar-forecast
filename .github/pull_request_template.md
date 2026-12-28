@@ -3,7 +3,18 @@
 <!-- Ein Absatz: welches Verhalten ändert sich, und was war der Anlass
      (Messbefund, Incident, Review-Punkt)? -->
 
+## Anforderungen und Architekturentscheidungen
+
+- Betroffene REQ-IDs und Abnahmekriterien oder Begründung ohne Vertragsänderung
+  <!-- REQ-IDs und erwartetes Verhalten -->
+- Neue oder aktualisierte ADR-IDs oder Begründung ohne neue Entscheidung
+  <!-- ADR-IDs zu Architektur, Schnittstellen, Prognosemodell, Mess- oder Lerndaten -->
+
 ## Checkliste
+
+- [ ] **Verknüpfungen geprüft**. SPEC, Anforderungen, ADRs, Code und Tests
+      sind im Vertragsregister verbunden. Der Registercheck ist grün.
+      <!-- uv run --no-sync python scripts/check_traceability.py -->
 
 - [ ] **SPEC nachgezogen** — `docs/SPEC.md` beschreibt das neue Verhalten
       thematisch einsortiert (SPEC §1.3 „Änderungsregeln"; Abschnittsnummern

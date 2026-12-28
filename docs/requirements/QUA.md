@@ -32,9 +32,9 @@ Der Wegweiser muss jeden nummerierten Hauptabschnitt als maßgeblichen Abschnitt
 <a id="req-qua-0004"></a>
 ### REQ-QUA-0004 · Änderung im selben PR
 
-Jede Änderung des geltenden Verhaltens muss den thematisch zuständigen SPEC-Abschnitt im selben PR aktualisieren.
+Jede Änderung des geltenden Verhaltens muss vor der Implementierung anhand der betroffenen Anforderungen und Abnahmekriterien beschrieben werden und den zuständigen SPEC-Abschnitt im selben PR aktualisieren. Eine neue oder geänderte fachlich relevante Architekturentscheidung braucht im selben PR eine verknüpfte ADR. Der PR begründet fehlenden Änderungsbedarf.
 
-**Abnahme** Der Diff einer Grenzwertänderung enthält zugleich die Änderung des Grenzwerts im fachlich zuständigen SPEC-Abschnitt.
+**Abnahme** Der Diff einer Grenzwertänderung aktualisiert den zuständigen SPEC-Abschnitt. Das Review findet bei einer neuen Mess- oder Lernentscheidung die verknüpfte ADR mit Alternativen und Folgen sowie die zugehörigen REQ- und TEST-IDs.
 
 **Bezug** §1.3 · UC-0018
 

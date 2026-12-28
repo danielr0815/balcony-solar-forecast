@@ -59,6 +59,19 @@ is written against, and comments throughout the code cite it (`SPEC §4`,
   load-bearing — they record the incident, finding or review that motivated the
   logic.
 
+### Spec Driven Development
+
+- Before implementation, identify the affected requirements and describe the
+  expected observable results. Use the existing REQ IDs or allocate new ones.
+- Record new or changed decisions about architecture, interfaces, forecast
+  models, measurement evidence or learning in an ADR in the same PR.
+  Include the context, alternatives and consequences.
+- Link code and tests to the requirements and link the ADR to the same
+  requirements and SPEC sections. Regenerate and verify the register using
+  the [traceability workflow](docs/traceability/README.md).
+- In the PR, list the REQ and ADR IDs or explain why the contract or decision
+  record needs no update. Reviewers verify both the behavior and the rationale.
+
 ### Keeping the SPEC current — the mechanics
 
 Discipline alone let the SPEC drift once already, so three mechanisms back it
@@ -74,8 +87,9 @@ up now:
   site or field.
 - **The `spec-reminder` CI job** (advisory, `continue-on-error`, never a gate):
   on a PR that touches `custom_components/` without touching `docs/SPEC.md`, it
-  prints a warning annotation. Pull the SPEC along, or say in the PR why the
-  contract did not change.
+  prints a warning annotation. If the PR changes the integration without
+  updating an ADR, a notice prompts reviewers to check whether a decision
+  record is needed. The PR explains when either update is unnecessary.
 - **[`.github/pull_request_template.md`](.github/pull_request_template.md)** and
   **[`CLAUDE.md`](CLAUDE.md)** carry the same checklist for humans and for
   AI-assisted sessions.

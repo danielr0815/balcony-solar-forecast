@@ -71,18 +71,20 @@ jobs:
         with:
           fetch-depth: 0
 
-      - name: Warn when the integration changed without a SPEC update
+      - name: Remind reviewers to check SPEC and architecture decisions
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: |
-          changed="$(git diff --name-only "$BASE_SHA" "$HEAD_SHA" || true)"
+          changed="$(git diff --name-only --no-renames "$BASE_SHA...$HEAD_SHA")"
+          added_or_updated="$(git diff --name-only --diff-filter=ACMR "$BASE_SHA...$HEAD_SHA")"
           code="$(printf '%s\n' "$changed" | grep -c '^custom_components/' || true)"
-          spec="$(printf '%s\n' "$changed" | grep -c '^docs/SPEC\.md$' || true)"
+          spec="$(printf '%s\n' "$added_or_updated" | grep -c '^docs/SPEC\.md$' || true)"
           if [ "$code" -gt 0 ] && [ "$spec" -eq 0 ]; then
             echo "::warning title=SPEC not updated::This PR changes custom_components/ ($code file(s)) but not docs/SPEC.md. Pull the SPEC along in the same PR (SPEC §1.3 change rule), or say in the PR description why no contract change is needed (pure refactor, test-only, tooling)."
-          else
-            echo "SPEC reminder: nothing to flag (code files changed: $code, SPEC changed: $spec)."
+          fi
+          if [ "$code" -gt 0 ] && ! printf '%s\n' "$added_or_updated" | grep -q '^docs/adr/ADR-.*\.md$'; then
+            echo "::notice title=Check ADR coverage::Check whether the change needs an ADR under SPEC §1.3. Link the ADR and its requirements or explain in the PR why one is unnecessary."
           fi
 
   lint:
