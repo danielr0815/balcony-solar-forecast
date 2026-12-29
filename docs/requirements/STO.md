@@ -370,3 +370,12 @@ Der Sensor muss die berechneten Profilkurven und Achsen als Attribute bereitstel
 **Abnahme** Eine Neuberechnung aktualisiert die Attribute. Die Liste der ausgeschlossenen Attribute umfasst die Kurven und Achsen.
 
 **Bezug** §17.1 · UC-0005
+
+<a id="req-sto-0047"></a>
+### REQ-STO-0047 · Begrenzte Speicherung des Vorlaufvergleichs
+
+Die Integration muss die Vorlaufdaten auf höchstens 45 lokale Zieltage begrenzen und mit den regulären Sicherungen speichern. Der Ausfall eines Tages darf keinen anderen Tag, Wettercache oder Lernstand verwerfen.
+
+**Abnahme** Der 46. Zieltag verdrängt den ältesten. Nach Neustart stimmen Ausgaben und Messungen. Ungültige Zeitbezüge, Prüfsummen, Zonen und unbekannte Datenfelder betreffen nur den jeweiligen Tag.
+
+**Bezug** §16.2 · UC-0015

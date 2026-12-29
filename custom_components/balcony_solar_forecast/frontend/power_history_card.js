@@ -98,6 +98,17 @@ const REFETCH_MS = 5 * 60 * 1000;
 const I18N = {
   en: {
     table: "Values as a table", time: "Time",
+    revisions: "Daily forecast changes",
+    revisionsLoading: "Loading forecast changes…",
+    revisionsMissing: "No daily forecast history is available for this date.",
+    revisionsInvalid: "The archived changes could not be verified.",
+    revisionsSingle: "No further changes were recorded.",
+    revisionsSinceNight: "Change since the nightly forecast",
+    revisionsSinceFirst: "Change since the first available forecast",
+    revisionsHelp: "Changes in brackets refer to the preceding entry. The labels show which inputs changed. Their individual effects are unknown.",
+    revisionKind: { night: "Nightly forecast", initial: "First available forecast" },
+    revisionReason: { weather: "Weather data changed", learner: "Learner state changed",
+      mixed: "Weather data and learner state changed", unknown: "Reason unknown" },
     learningCold: "Too little evidence for a learned band",
     learningPartial: "Band partly learned", learningTrained: "Band learned",
     evidenceDays: "dated evidence days",
@@ -161,6 +172,17 @@ const I18N = {
   },
   de: {
     table: "Werte als Tabelle", time: "Zeit",
+    revisions: "Änderungen der Tagesprognose",
+    revisionsLoading: "Prognoseänderungen werden geladen…",
+    revisionsMissing: "Für diesen Tag ist kein Prognoseverlauf verfügbar.",
+    revisionsInvalid: "Die gespeicherten Änderungen lassen sich nicht prüfen.",
+    revisionsSingle: "Keine weiteren Änderungen gespeichert.",
+    revisionsSinceNight: "Änderung seit der Nachtprognose",
+    revisionsSinceFirst: "Änderung seit der ersten verfügbaren Prognose",
+    revisionsHelp: "In Klammern steht die Änderung zum vorigen Wert. Die Hinweise nennen geänderte Eingaben. Ihr jeweiliger Einfluss ist unbekannt.",
+    revisionKind: { night: "Nachtprognose", initial: "Erste verfügbare Prognose" },
+    revisionReason: { weather: "Wetterdaten geändert", learner: "Lernstand geändert",
+      mixed: "Wetterdaten und Lernstand geändert", unknown: "Grund unbekannt" },
     learningCold: "Noch zu wenig Evidenz für ein gelerntes Band",
     learningPartial: "Band teilweise gelernt", learningTrained: "Band gelernt",
     evidenceDays: "datierte Evidenztage",
@@ -235,6 +257,27 @@ function energyValue(value) {
 
 function isArray(x) {
   return Array.isArray(x);
+}
+
+/** A broken link invalidates the displayed deltas for the rest of the chain. */
+function dailyRevisions(result, calendar, iso) {
+  const rows = result?.daily_revisions;
+  if (result?.date !== iso || typeof result.available !== "boolean") return null;
+  if (!result.available || rows === undefined) return [];
+  if (!isArray(rows) || rows.length > 101) return null;
+  let previous;
+  for (const row of rows) {
+    if (!ISO_INSTANT.test(row?.issued_at) || calendar.key(row.issued_at) !== iso
+        || (previous ? row.kind !== "revision" || Date.parse(row.issued_at) <= Date.parse(previous.issued_at)
+          : !["night", "initial"].includes(row.kind))) return null;
+    for (const [energy, delta] of [["energy_today_kwh_ac", "delta_ac_kwh"], ["energy_today_kwh", "delta_dc_kwh"]]) {
+      if (!Number.isFinite(row[energy]) || row[energy] < 0) return null;
+      if (previous ? !Number.isFinite(row[delta]) || Math.abs(row[energy] - previous[energy] - row[delta]) > 1e-6
+        : row[delta] !== null) return null;
+    }
+    previous = row;
+  }
+  return rows;
 }
 
 /** "d.M.Y" of an ISO "YYYY-MM-DD" date key (falls back to the raw string). */
@@ -478,6 +521,7 @@ class BalconyPowerHistoryCard extends HTMLElement {
     this._weekForecast = null;
     this._forecastState = "none";
     this._forecastError = "";
+    this._revisions = null;
   }
 
   // --- helpers ------------------------------------------------------------
@@ -1010,6 +1054,99 @@ class BalconyPowerHistoryCard extends HTMLElement {
     const coverage = this._coverageNote(t);
     if (coverage) body.appendChild(coverage);
     body.appendChild(this._table(t));
+    if (this._view === "day" && this._siteComparable === true && this._config.hours_forecast !== false) {
+      body.appendChild(this._revisionDetails(t));
+    }
+  }
+
+  /** Fetch the larger history only while its disclosure is open. The forecast
+   * line keeps its own selection and can update independently of this request. */
+  async _fetchRevisions() {
+    const iso = this._dateAt();
+    const state = { seq: this._fetchSeq, status: "loading" };
+    this._revisions = state;
+    try {
+      const result = await callEntryService(this, this._hass, "get_issued_forecast", {
+        date: iso, include_history: true,
+      });
+      state.rows = dailyRevisions(result, this._calendar(), iso);
+      state.status = "ready";
+    } catch (_error) {
+      state.status = "error";
+    }
+    if (this._revisions !== state || state.seq !== this._fetchSeq || this._siteComparable !== true) return;
+    if (this._needsRollover()) return this._fetch();
+    this._render();
+  }
+
+  _revisionDetails(t) {
+    const details = document.createElement("details");
+    details.id = "daily-revisions";
+    const summary = details.appendChild(document.createElement("summary"));
+    summary.id = "daily-revisions-summary";
+    summary.textContent = t.revisions;
+    const status = details.appendChild(document.createElement("div"));
+    status.setAttribute("role", "status");
+    let populated = false;
+    details.populateRows = () => {
+      if (!details.open || populated || this.shadowRoot.getElementById(details.id) !== details) return;
+      if (this._needsRollover()) return this._fetch();
+      const state = this._revisions;
+      if (state?.seq !== this._fetchSeq) {
+        status.textContent = t.revisionsLoading;
+        if (this._pendingHistory !== this._fetchSeq) this._fetchRevisions();
+        return;
+      }
+      if (state.status === "loading") {
+        status.textContent = t.revisionsLoading;
+        return;
+      }
+      populated = true;
+      if (!state.rows?.length) {
+        status.textContent = state.status === "error" ? t.forecastError
+          : state.rows === null ? t.revisionsInvalid : t.revisionsMissing;
+        return;
+      }
+      const locale = t === I18N.de ? "de" : "en";
+      const precision = { maximumFractionDigits: 3, minimumFractionDigits: 3 };
+      const number = new Intl.NumberFormat(locale, precision);
+      const signed = new Intl.NumberFormat(locale, { ...precision, signDisplay: "exceptZero" });
+      if (state.rows.length > 1) {
+        const first = state.rows[0], last = state.rows.at(-1);
+        const label = first.kind === "night" ? t.revisionsSinceNight : t.revisionsSinceFirst;
+        const change = key => signed.format(last[key] - first[key]);
+        status.appendChild(document.createElement("strong")).textContent = label;
+        const net = status.appendChild(document.createElement("div"));
+        net.className = "revision-values";
+        net.appendChild(document.createElement("span")).textContent = `AC ${change("energy_today_kwh_ac")} kWh`;
+        net.appendChild(document.createElement("span")).textContent = `DC ${change("energy_today_kwh")} kWh`;
+        status.appendChild(document.createElement("div")).textContent = t.revisionsHelp;
+      } else {
+        status.textContent = t.revisionsSingle;
+      }
+      const list = details.appendChild(document.createElement("ol"));
+      for (const row of state.rows) {
+        const item = list.appendChild(document.createElement("li"));
+        const heading = item.appendChild(document.createElement("div"));
+        const time = heading.appendChild(document.createElement("time"));
+        time.dateTime = row.issued_at;
+        time.textContent = this._calendar().hourLabel(new Date(row.issued_at));
+        const explanation = row.kind === "revision"
+          ? (Object.hasOwn(t.revisionReason, row.reason) ? t.revisionReason[row.reason] : t.revisionReason.unknown)
+          : t.revisionKind[row.kind];
+        heading.appendChild(document.createElement("span")).textContent = ` · ${explanation}`;
+        const values = item.appendChild(document.createElement("div"));
+        values.className = "revision-values";
+        const add = (basis, energy, delta) => {
+          values.appendChild(document.createElement("span")).textContent =
+            `${basis} ${number.format(energy)} kWh` + (delta === null ? "" : ` (${signed.format(delta)})`);
+        };
+        add("AC", row.energy_today_kwh_ac, row.delta_ac_kwh);
+        add("DC", row.energy_today_kwh, row.delta_dc_kwh);
+      }
+    };
+    details.addEventListener("toggle", details.populateRows);
+    return details;
   }
 
   _displayForecast(week = this._view === "week") {
@@ -1358,6 +1495,21 @@ class BalconyPowerHistoryCard extends HTMLElement {
       .chart-readout { padding-top: 6px; min-height: 1.4em; font-size: 0.9rem; }
       .coverage .msg { padding: 6px 0; }
       .coverage details { font-size: 0.9rem; }
+      #daily-revisions { line-height: 1.45; }
+      #daily-revisions summary { padding: 0 0.25rem; }
+      #daily-revisions [role="status"] {
+        margin-top: 0.5rem; font-size: 0.9rem; color: var(--secondary-text-color);
+      }
+      #daily-revisions [role="status"] .revision-values {
+        color: var(--primary-text-color); font-weight: 600; margin-bottom: 0.5rem;
+      }
+      #daily-revisions ol { margin: 0.5rem 0 0; padding: 0; list-style: none; }
+      #daily-revisions li { padding: 0.6rem 0; border-top: 1px solid var(--divider-color, #ccc); }
+      #daily-revisions time { font-weight: 600; }
+      .revision-values {
+        display: flex; flex-wrap: wrap; gap: 0.15rem 1rem; margin-top: 0.2rem;
+        font-variant-numeric: tabular-nums;
+      }
       .provenance {
         text-align: right; padding: 0 2px 2px;
         color: var(--secondary-text-color); font-size: 0.75rem;

@@ -315,6 +315,34 @@
         }
       }
     },
+    "review_ac_day": {
+      "name": "Review an AC day",
+      "description": "Compare the archived AC forecast with the site meter and optional inverter readings for one closed local day. Admin only. Leaves scores and learning unchanged.",
+      "fields": {
+        "entry_id": {
+          "name": "Config entry",
+          "description": "Target config entry. Omit only if a single site is configured."
+        },
+        "date": {
+          "name": "Date",
+          "description": "Closed local day in YYYY-MM-DD format."
+        }
+      }
+    },
+    "review_forecast_leads": {
+      "name": "Compare forecast lead times",
+      "description": "Read the frozen DC forecasts, available measurements and error by lead time for a closed local day. Admin only. Does not update the model.",
+      "fields": {
+        "entry_id": {
+          "name": "Config entry",
+          "description": "Target config entry. Omit only if a single site is configured."
+        },
+        "date": {
+          "name": "Date",
+          "description": "Closed local day in YYYY-MM-DD format."
+        }
+      }
+    },
     "review_dc_day": {
       "name": "Review a DC day",
       "description": "Review one closed day using recorded measurements and the original forecast. Admin only. Does not update scores or training data.",
@@ -451,7 +479,8 @@
         "data": {
           "name": "Inverter name",
           "ac_limit_w": "AC power limit",
-          "inverter_efficiency": "Efficiency (0.96 equals 96%)"
+          "inverter_efficiency": "Efficiency (0.96 equals 96%)",
+          "ac_actual_entity": "AC output of this inverter (optional, positive generation, diagnostics only)"
         }
       },
       "guided_choose": {
@@ -475,7 +504,7 @@
       "bad_inverter_efficiency": "Inverter efficiency must be a number in the allowed range.",
       "duplicate_actual_entity": "Each module needs its own DC power source; one source cannot be counted twice.",
       "invalid_power_source": "Measurement sources must report power in W or kW with measurement state class, rather than energy in Wh/kWh.",
-      "measurement_role_collision": "The same sensor cannot be both a DC module source and the site AC meter.",
+      "measurement_role_collision": "Each sensor may be assigned only once across DC modules, the site AC meter and inverter AC outputs.",
       "no_planes": "At least one plane must be defined.",
       "plane_no_name": "Every plane needs a name.",
       "plane_dup_name": "Plane names must be unique.",
@@ -545,7 +574,7 @@
       "bad_inverter_efficiency": "Inverter efficiency must be a number in the allowed range.",
       "duplicate_actual_entity": "Each module needs its own DC power source; one source cannot be counted twice.",
       "invalid_power_source": "Measurement sources must report power in W or kW with measurement state class, rather than energy in Wh/kWh.",
-      "measurement_role_collision": "The same sensor cannot be both a DC module source and the site AC meter.",
+      "measurement_role_collision": "Each sensor may be assigned only once across DC modules, the site AC meter and inverter AC outputs.",
       "no_planes": "At least one plane must be defined.",
       "plane_no_name": "Every plane needs a name.",
       "plane_dup_name": "Plane names must be unique.",

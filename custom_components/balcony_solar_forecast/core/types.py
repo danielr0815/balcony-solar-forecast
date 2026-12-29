@@ -341,13 +341,17 @@ class InverterGroup:
     plane_names: tuple[str, ...]
     ac_limit_w: float
     inverter_efficiency: float = DEFAULT_INVERTER_EFFICIENCY
+    # Optional positive inverter output. Diagnostic only, never a site meter.
+    ac_actual_entity: str | None = None
 
     @classmethod
     def from_dict(cls, d: dict) -> InverterGroup:
+        sensor = d.get(CONF_AC_ACTUAL_ENTITY)
         return cls(
             name=str(d[CONF_GROUP_NAME]),
             plane_names=tuple(str(p) for p in d.get(CONF_GROUP_PLANES, [])),
             ac_limit_w=float(d[CONF_GROUP_AC_LIMIT]),
+            ac_actual_entity=(sensor.strip().lower() or None) if isinstance(sensor, str) else None,
             inverter_efficiency=_clamp(
                 _safe_float(
                     d.get(CONF_GROUP_INVERTER_EFFICIENCY, DEFAULT_INVERTER_EFFICIENCY),
@@ -369,6 +373,8 @@ class InverterGroup:
         # backward compatible, mirroring the shade_group / ross_coeff convention.
         if self.inverter_efficiency != DEFAULT_INVERTER_EFFICIENCY:
             d[CONF_GROUP_INVERTER_EFFICIENCY] = self.inverter_efficiency
+        if self.ac_actual_entity:
+            d[CONF_AC_ACTUAL_ENTITY] = self.ac_actual_entity
         return d
 
 
@@ -380,10 +386,8 @@ class SiteConfig:
     selector. ``actual_entity`` lives on each plane (see PlaneConfig).
 
     ``ac_actual_entity`` (optional) is the HA entity id of the TOTAL AC meter
-    behind all inverters — the whole-site AC calibration target used in a later
-    phase. It is site-level (not per-group) because only the aggregate site AC
-    is measured, never per-inverter AC. Opaque to the pure core (used only by
-    the glue); default None == not configured.
+    behind all inverters. Only this aggregate meter can calibrate the site.
+    An inverter's optional sensor is reserved for measurement diagnostics.
 
     ``ac_actual_invert`` (optional) negates that meter's reading at the read
     boundary — the operator's meter can report the fed-in balcony-solar AC as a

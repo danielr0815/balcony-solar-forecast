@@ -845,7 +845,7 @@ TEST-00843,tests/integration/test_guided_setup.py::test_ui_duplicate_name_is_cor
 TEST-00844,tests/integration/test_guided_setup.py::test_ui_late_duplicate_keeps_draft,REQ-CFG-0011,,7.1
 TEST-00845,tests/integration/test_ha_lifecycle.py::test_real_flow_entities_services_reload_unload,REQ-API-0003 REQ-SYS-0001,,14
 TEST-00846,tests/integration/test_learner_import.py::test_import_action_validates_previews_and_retries_atomic_checkpoint,REQ-BST-0002 REQ-STO-0003 REQ-BST-0015,,12 12.5
-TEST-00847,tests/integration/test_learner_service_permissions.py::test_learner_action_validates_admin_before_handler,REQ-SEC-0010 REQ-SEC-0005 REQ-QUA-0019,,19 21
+TEST-00847,tests/integration/test_learner_service_permissions.py::test_learner_action_validates_admin_before_handler,REQ-SEC-0010 REQ-SEC-0005 REQ-QUA-0019 REQ-DIA-0040 REQ-DIA-0042,,19 21
 TEST-00848,tests/integration/test_measurement_history.py::test_read_only_card_history_uses_recorder_units_and_timestamps,REQ-SEC-0007 REQ-UI-0032,,18.4
 TEST-00849,tests/integration/test_module_labels.py::test_label_change_preserves_registry_learning_and_archives,REQ-CFG-0022 REQ-CFG-0039 REQ-UI-0002,,
 TEST-00850,tests/integration/test_module_labels.py::test_ui_long_stable_id_short_select_label,REQ-CFG-0022 REQ-UI-0002 REQ-UI-0004,,7.3 17.1
@@ -1996,7 +1996,7 @@ TEST-01994,tests/test_services_learning.py::test_suggest_shade_groups_unsupporte
 TEST-01995,tests/test_services_wiring.py::test_load_bootstrap_data_rejects_non_json_object_payload,REQ-BST-0050,,
 TEST-01996,tests/test_services_wiring.py::test_load_bootstrap_data_unreadable_file,REQ-SEC-0014,,
 TEST-01997,tests/test_services_wiring.py::test_measured_entities_without_site_is_empty,REQ-UI-0011 REQ-API-0020,,
-TEST-01998,tests/test_services_wiring.py::test_register_services_registers_all_eleven_idempotently,REQ-API-0015,,19
+TEST-01998,tests/test_services_wiring.py::test_register_services_registers_all_thirteen_idempotently,REQ-API-0015 REQ-DIA-0040 REQ-DIA-0042,,19
 TEST-01999,tests/test_services_wiring.py::test_registered_dump_shademap_returns_entries,REQ-API-0013,,19
 TEST-02000,tests/test_services_wiring.py::test_registered_get_forecast_returns_served_curves,REQ-API-0013,,
 TEST-02001,tests/test_services_wiring.py::test_registered_get_issued_forecast_unknown_day_is_not_an_error,REQ-API-0016,,
@@ -2428,3 +2428,59 @@ TEST-02426,tests/test_dc_operating_window.py::test_legacy_timing_remains_bound_t
 TEST-02427,tests/test_dc_operating_window.py::test_corrupt_first_positive_interval_cannot_authorize_timing,REQ-EVA-0059,,
 TEST-02428,tests/test_classifier_migration.py::test_first_update_after_classifier_migration_respects_explicit_limit,REQ-LRN-0120 REQ-LRN-0121,,
 TEST-02429,tests/test_nightly_learning_weather.py::test_winter_breaks_gate_both_learners_with_constant_hourly_context,REQ-LRN-0040 REQ-WTH-0045,,
+TEST-02430,tests/test_ac_review.py::test_guided_inverter_sensor_checks_units_collisions_and_can_be_removed,REQ-MSR-0022,,7.5
+TEST-02431,tests/test_ac_review.py::test_group_sensors_are_exclusive_and_leave_learning_and_comparison_identity_unchanged,REQ-MSR-0022,,7.5
+TEST-02432,tests/test_ac_review.py::test_archive_uses_inverter_sources_at_publication_without_changing_the_forecast,REQ-MSR-0022 REQ-MSR-0023,,7.5 15.2
+TEST-02433,tests/test_ac_review.py::test_review_action_separates_signed_daily_score_matched_paths_and_recorded_training,REQ-MSR-0023 REQ-EVA-0061 REQ-DIA-0040,,15.2 19
+TEST-02434,tests/test_ac_review.py::test_gaps_duplicates_extrema_and_overrated_dc_only_remove_matching_intervals,REQ-MSR-0023 REQ-EVA-0061,,15.2
+TEST-02435,tests/test_ac_review.py::test_unverified_archive_never_falls_back_to_current_eta,REQ-EVA-0061,,15.2
+TEST-02436,tests/test_ac_review.py::test_changed_optional_sources_cannot_invalidate_unchanged_site_meter,REQ-MSR-0023 REQ-EVA-0061,,15.2
+TEST-02437,tests/test_ac_review.py::test_partial_or_ambiguous_inverter_sets_never_stand_in_for_all_outputs,REQ-MSR-0023,,15.2
+TEST-02438,tests/test_ac_review.py::test_sustained_dark_ac_quarantines_only_affected_measurement_path,REQ-MSR-0023 REQ-EVA-0061,,15.2
+TEST-02439,tests/test_ac_review.py::test_invalid_units_and_expired_statistics_are_explicit_and_never_zeros,REQ-MSR-0023 REQ-EVA-0061,,15.2
+TEST-02440,tests/test_ac_review.py::test_eta_screen_explains_each_hour_without_claiming_historical_rejection,REQ-DIA-0040,,19
+TEST-02441,tests/test_ac_review.py::test_dst_uses_both_local_midnights_and_no_group_sensor_is_required,REQ-EVA-0061,,15.2
+TEST-02442,tests/test_ac_review.py::test_invalid_dates_and_concurrent_changes_never_publish_stale_evidence,REQ-EVA-0061 REQ-DIA-0040,,15.2 19
+TEST-02443,tests/test_ac_review.py::test_missing_site_meter_and_unmetered_ports_do_not_invent_denominators,REQ-MSR-0023,,15.2
+TEST-02444,tests/test_ac_review.py::test_same_signed_preissue_noise_and_total_checks_apply_with_paused_scoreboard,REQ-EVA-0061 REQ-DIA-0040,,15.2 19
+TEST-02445,tests/test_ac_review.py::test_fractional_day_and_prior_publication_veto_block_daily_comparison,REQ-EVA-0061,,15.2
+TEST-02446,tests/test_ac_review.py::test_zero_dc_and_unknown_sleep_never_create_a_conversion_factor,REQ-MSR-0023,,15.2
+TEST-02447,tests/integration/test_ac_review.py::test_review_ac_day_uses_recorder_watts_and_keeps_stored_scores_untouched,REQ-MSR-0022 REQ-MSR-0023 REQ-EVA-0061 REQ-DIA-0040,,7.5 15.2 19
+TEST-02448,tests/test_ac_review.py::test_removing_an_ungrouped_module_cannot_retroactively_complete_the_ac_balance,REQ-MSR-0023,,15.2
+TEST-02449,tests/test_ac_review.py::test_retained_eta_and_score_have_their_own_source_evidence_without_a_bound_issue,REQ-DIA-0040 REQ-EVA-0061,,19 15.2
+TEST-02450,tests/test_daily_revisions.py::test_daily_revisions_are_opt_in_and_use_published_headlines_only,REQ-API-0030 REQ-DIA-0041,,18.4
+TEST-02451,tests/test_daily_revisions.py::test_missing_night_heading_never_uses_curve_sums_or_current_eta,REQ-API-0030,,18.4
+TEST-02452,tests/test_daily_revisions.py::test_corrupt_or_different_series_keeps_delta_without_attribution,REQ-DIA-0041 REQ-API-0030,,18.4
+TEST-02453,tests/test_daily_revisions.py::test_repeated_autumn_hour_and_midnight_are_assigned_to_local_day,REQ-API-0030,,18.4
+TEST-02454,tests/test_daily_revisions.py::test_daily_origin_ignores_tomorrow_nowcast_and_untrained_bias,REQ-DIA-0041,,18.4
+TEST-02455,tests/test_daily_revisions.py::test_real_nightly_and_live_outputs_survive_archive_reload,REQ-API-0030 REQ-DIA-0041,,18.4
+TEST-02456,tests/test_frontend_harness.py::test_cards_daily_revisions,REQ-UI-0033,,18.4
+TEST-02457,"tests/harness/cards_daily_revisions.mjs::daily revisions load on demand, preserve keyboard focus and disambiguate both autumn hours",REQ-UI-0033,,18.4
+TEST-02458,tests/harness/cards_daily_revisions.mjs::incomplete or corrupt archives and lookup errors do not invent a comparison,REQ-UI-0033,,18.4
+TEST-02459,tests/harness/cards_daily_revisions.mjs::late history response cannot restore daily values after ${race},REQ-UI-0033 REQ-SEC-0008,,18.4
+TEST-02460,tests/core/test_lead_time.py::test_cutoff_obeys_real_utc_in_both_autumn_hours,REQ-EVA-0062,,15.2
+TEST-02461,tests/core/test_lead_time.py::test_daylight_plan_uses_real_local_midnights,REQ-EVA-0062,,15.2
+TEST-02462,tests/core/test_lead_time.py::test_interval_requires_every_port_and_every_five_minute_sample,REQ-EVA-0063,,15.2
+TEST-02463,tests/core/test_lead_time.py::test_paired_skill_uses_the_intersection_and_keeps_real_zero,REQ-EVA-0063,,15.2
+TEST-02464,tests/test_forecast_leads.py::test_production_publication_captures_frozen_weather_and_served_slots,REQ-EVA-0062 REQ-STO-0047,,15.2 16.2
+TEST-02465,tests/test_forecast_leads.py::test_off_switch_publication_cutoff_missing_weather_and_late_feature,REQ-EVA-0062,,15.2
+TEST-02466,tests/test_forecast_leads.py::test_closed_day_uses_bound_measurements_only_and_never_resurrects_collapse,REQ-EVA-0063 REQ-DIA-0042,,15.2 14.6
+TEST-02467,tests/test_forecast_leads.py::test_corrupt_evidence_isolated_to_one_day,REQ-STO-0047,,16.2
+TEST-02468,tests/test_forecast_leads.py::test_admin_export_is_detached_and_requires_closed_dates,REQ-DIA-0042,,14.6
+TEST-02469,tests/test_forecast_leads.py::test_year_tool_preserves_missing_days_and_runs_frozen_candidates,REQ-EVA-0064,,21
+TEST-02470,tests/test_forecast_leads.py::test_lead_day_storage_is_bounded_and_rejects_mixed_series,REQ-STO-0047 REQ-EVA-0062,,16.2 15.2
+TEST-02471,tests/integration/test_forecast_leads.py::test_passive_evidence_survives_real_checkpoint_and_restart,REQ-STO-0047 REQ-EVA-0063 REQ-DIA-0042,,16.2 15.2 14.6
+TEST-02472,tests/core/test_panel_weather.py::test_snapshot_freezes_two_ratios_from_the_same_eligible_channels,REQ-EVA-0062,,15.2
+TEST-02473,tests/test_daily_revisions.py::test_daily_bias_compares_only_cells_applied_to_either_issue,REQ-DIA-0041,,18.4
+TEST-02474,tests/test_daily_revisions.py::test_daily_shade_compares_effective_solar_positions_not_the_entire_map,REQ-DIA-0041,,18.4
+TEST-02475,tests/test_forecast_leads.py::test_capture_keeps_the_last_valid_publication_per_target,REQ-EVA-0062,,15.2
+TEST-02476,tests/test_forecast_leads.py::test_nightly_retracts_contradicted_but_not_expired_measurements,REQ-EVA-0063,,15.2
+TEST-02477,tests/test_forecast_leads.py::test_nightly_compares_live_issues_even_if_night_archive_is_missing,REQ-EVA-0063,,15.2
+TEST-02478,tests/test_forecast_leads.py::test_invalid_last_record_does_not_evict_a_valid_day,REQ-STO-0047,,16.2
+TEST-02479,tests/test_forecast_leads.py::test_admin_requires_a_closed_day_in_the_archived_zone_too,REQ-DIA-0042,,14.6
+TEST-02480,tests/test_forecast_leads.py::test_history_rejects_boolean_version_future_days_and_duplicate_fields,REQ-EVA-0064,,21
+TEST-02481,tests/test_forecast_leads.py::test_nightly_quarantines_proven_collapse_despite_a_late_night_issue,REQ-EVA-0063,,15.2
+TEST-02482,tests/test_forecast_leads.py::test_nightly_frozen_sibling_still_withdraws_previously_complete_quarters,REQ-EVA-0063,,15.2
+TEST-02483,tests/test_forecast_leads.py::test_capture_uses_final_publication_time_when_projection_crosses_cutoff,REQ-EVA-0062,,15.2
+TEST-02484,tests/test_forecast_leads.py::test_nightly_checks_sustained_power_of_every_channel_before_pairing,REQ-EVA-0063,,15.2
+TEST-02485,tests/test_forecast_leads.py::test_nightly_never_applies_a_reconfigured_power_limit_to_an_older_issue,REQ-EVA-0063,,15.2

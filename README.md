@@ -170,6 +170,13 @@ Ergänzende Anleitungen:
   Konsumenten), 15-min-Kurve als Service-with-Response und
   Energy-Dashboard-Hook.
 
+## Prognosen und Messungen prüfen
+
+Die Power-History-Karte zeigt, wann sich der erwartete Tagesertrag geändert
+hat. Administratoren können einen AC-Tag mit den Wechselrichterausgängen
+vergleichen und die Genauigkeit der DC-Prognose nach Vorlauf untersuchen.
+[Anleitung zu Messwegen, Tagesprognosen und historischen Vergleichen](docs/DASHBOARD.md#wie-gut-war-die-prognose)
+
 ## Entwicklung
 
 Beiträge willkommen. Konventionen, Test-Architektur und Release-Prozess stehen

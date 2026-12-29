@@ -64,6 +64,7 @@ HARNESSES = {
     "cards_regression_harness": "test_cards_runtime_dom_regressions",
     "cards_rollover": "test_cards_rollover_and_health_roles",
     "cards_production_coverage": "test_cards_production_window_and_calculation_time",
+    "cards_daily_revisions": "test_cards_daily_revisions",
     "nov19_dashboard_harness": "test_nov19_dashboard_harness",
     "nov19_history_authorization": "test_history_authorization_harness",
     "power_card_harness": "test_power_card_runtime_harness",

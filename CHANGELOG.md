@@ -13,6 +13,30 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.41.0] - 2026-12-30
+
+### Added
+
+- Check a completed AC day with the read-only admin action `review_ac_day`.
+  Compare the issued forecast with site measurements and inspect stored
+  scores and calibration evidence separately. Optional positive AC power
+  sensors on inverter groups enable comparisons over matching intervals.
+- Expand the daily Power History view to see when AC and DC forecasts
+  changed and whether weather inputs, learned values or both changed.
+  `get_issued_forecast` returns `daily_revisions` when history is requested
+  and published daily values are available.
+- Compare DC forecasts at 15, 30, 60, 120, 360 and 1,440 minutes of
+  minimum lead time. With the scoreboard enabled, local storage retains
+  up to 45 target dates including future dates. Diagnostics summarize
+  the last 14 completed days. Administrators can export one closed day
+  with `review_forecast_leads` for private offline comparisons spanning
+  up to 365 days. Export regularly to retain longer histories.
+
+The comparison is observational. It does not activate a new forecast
+model or reset existing learning. After updating through HACS, restart
+Home Assistant to load the new Python code and refresh the browser if
+it still shows an older card.
+
 ## [0.40.0] - 2026-12-29
 
 ### Added

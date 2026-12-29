@@ -78,8 +78,15 @@ class _FakeStore:
         self.drift = DriftState().to_dict()
         self.snapshots: list[dict] = []
         self.issued: dict[str, dict] = {}
+        self.leads: dict[str, dict] = {}
         self.actuals: dict[str, dict] = {}
         self.hourly_actuals: dict[str, dict[str, dict[str, float]]] = {}
+
+    def lead_day(self, iso):
+        return self.leads.get(iso)
+
+    def set_lead_day(self, iso, value):
+        self.leads[iso] = value
 
     async def async_checkpoint(self) -> None:
         """In-memory writes are already available to all readers."""

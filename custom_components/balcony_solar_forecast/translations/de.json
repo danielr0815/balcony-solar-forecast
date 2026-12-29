@@ -315,6 +315,34 @@
         }
       }
     },
+    "review_ac_day": {
+      "name": "AC-Tag prüfen",
+      "description": "Vergleicht die archivierte AC-Prognose mit dem Anlagenzähler und optionalen Wechselrichterdaten eines abgeschlossenen Ortstags. Nur für Administratoren. Wertung und Lerndaten bleiben unverändert.",
+      "fields": {
+        "entry_id": {
+          "name": "Konfigurationseintrag",
+          "description": "Ziel-Konfigurationseintrag. Nur weglassen, wenn genau eine Anlage konfiguriert ist."
+        },
+        "date": {
+          "name": "Datum",
+          "description": "Abgeschlossener lokaler Tag im Format JJJJ-MM-TT."
+        }
+      }
+    },
+    "review_forecast_leads": {
+      "name": "Prognosen nach Vorlaufzeit vergleichen",
+      "description": "Vergleicht die gespeicherten DC-Prognosen mit den verfügbaren Messungen eines abgeschlossenen Tages. Nur für Administratoren. Verändert das Modell nicht.",
+      "fields": {
+        "entry_id": {
+          "name": "Konfigurationseintrag",
+          "description": "Ziel-Konfigurationseintrag. Nur weglassen, wenn genau eine Anlage konfiguriert ist."
+        },
+        "date": {
+          "name": "Datum",
+          "description": "Abgeschlossener lokaler Tag im Format JJJJ-MM-TT."
+        }
+      }
+    },
     "review_dc_day": {
       "name": "DC-Tag prüfen",
       "description": "Prüft einen abgeschlossenen Tag mit Archiv- und Recorder-Daten. Nur für Administratoren. Ändert keine Messwerte oder Lerndaten.",
@@ -451,7 +479,8 @@
         "data": {
           "name": "Name des Wechselrichters",
           "ac_limit_w": "AC-Leistungsgrenze",
-          "inverter_efficiency": "Wirkungsgrad (0,96 entspricht 96 %)"
+          "inverter_efficiency": "Wirkungsgrad (0,96 entspricht 96 %)",
+          "ac_actual_entity": "AC-Ausgangsleistung dieses Wechselrichters (optional, Erzeugung positiv, nur für Diagnose)"
         }
       },
       "guided_choose": {
@@ -475,7 +504,7 @@
       "bad_inverter_efficiency": "Der Wechselrichterwirkungsgrad muss eine Zahl im zulässigen Bereich sein.",
       "duplicate_actual_entity": "Jedes Modul benötigt einen eigenen DC-Leistungssensor; dieselbe Quelle darf nicht doppelt gezählt werden.",
       "invalid_power_source": "Messquellen müssen Leistung in W oder kW mit Messwert-Statistikklasse liefern, keine Energie in Wh/kWh.",
-      "measurement_role_collision": "Derselbe Sensor kann nicht zugleich DC-Modulquelle und AC-Anlagenzähler sein.",
+      "measurement_role_collision": "Jeder Sensor darf nur einmal als DC-Modulquelle, AC-Anlagenzähler oder AC-Wechselrichterquelle verwendet werden.",
       "no_planes": "Es muss mindestens eine Ebene definiert sein.",
       "plane_no_name": "Jede Ebene braucht einen Namen.",
       "plane_dup_name": "Ebenennamen müssen eindeutig sein.",
@@ -545,7 +574,7 @@
       "bad_inverter_efficiency": "Der Wechselrichterwirkungsgrad muss eine Zahl im zulässigen Bereich sein.",
       "duplicate_actual_entity": "Jedes Modul benötigt einen eigenen DC-Leistungssensor; dieselbe Quelle darf nicht doppelt gezählt werden.",
       "invalid_power_source": "Messquellen müssen Leistung in W oder kW mit Messwert-Statistikklasse liefern, keine Energie in Wh/kWh.",
-      "measurement_role_collision": "Derselbe Sensor kann nicht zugleich DC-Modulquelle und AC-Anlagenzähler sein.",
+      "measurement_role_collision": "Jeder Sensor darf nur einmal als DC-Modulquelle, AC-Anlagenzähler oder AC-Wechselrichterquelle verwendet werden.",
       "no_planes": "Es muss mindestens eine Ebene definiert sein.",
       "plane_no_name": "Jede Ebene braucht einen Namen.",
       "plane_dup_name": "Ebenennamen müssen eindeutig sein.",

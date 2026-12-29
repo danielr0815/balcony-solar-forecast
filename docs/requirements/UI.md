@@ -226,3 +226,12 @@ Die Verlaufskarte muss die DC-Energie aus eindeutigen, gültigen, abgeschlossene
 **Abnahme** Bei acht Modulen mit neun gemeldeten und sieben vollständigen Produktionsstunden zeigt die Karte sieben vollständig belegte Stunden. Ein einzelner Wert von 120 W ergibt 10 Wh. Zwölf echte Nullwerte belegen 0 Wh. Lücken, Duplikate, unplausible oder offene Intervalle liefern keine Energie. Einzelne Stundenmittel ohne Feindaten bleiben als Schätzung mit unbekannter Abdeckung erkennbar. An Zeitumstellungstagen bleiben 23 bzw. 25 Stunden unterscheidbar. Ein Teilwert erlaubt keinen vollständigen Anlagenvergleich.
 
 **Bezug** §18.4 · UC-0016
+
+<a id="req-ui-0033"></a>
+### REQ-UI-0033 · Verlauf der Tagesprognose in der Karte
+
+Die Tagesansicht muss bei vergleichbarer Anlage den Verlauf auf Anforderung in Anlagenzeit mit UTC-Versatz, getrennten AC- und DC-Werten, Differenzen und verständlichen Eingabehinweisen zeigen. Die gewählte DC-Kurve muss dabei erhalten bleiben.
+
+**Abnahme** Beim Aufklappen laden die Werte für den gewählten Tag. Die beiden 02:15-Uhr-Ausgaben am Herbstzeitwechsel sind unterscheidbar. Deutsch und Englisch, Tastaturfokus und eine schmale Ansicht bleiben nutzbar. Fehlende Werte und Abruffehler sind unterscheidbar. Nach Mitternacht, Rechte- und Ansichtswechsel kann eine alte Antwort keine fremden Werte einblenden.
+
+**Bezug** §18.4 · UC-0016

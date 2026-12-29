@@ -266,6 +266,10 @@ async def async_nightly_job(coord, now: datetime | None = None) -> None:
             buckets, collapse = await _dc_review.nightly(coord, day, reading)
             if time_zone_state(coord, stamp) != zone:
                 return
+        if reading is not None:
+            from . import _lead_time
+
+            _lead_time.close_day(coord, day, buckets, collapse, reading)
         _shadow_trial.assess(coord, day, five_minute=buckets, collapse=collapse)
         await _shadow_trial.check_counters(coord, day)
         if time_zone_state(coord, stamp) != zone:
@@ -461,6 +465,14 @@ async def snapshot_issued(coord, today: date) -> None:
         raw["forecast_regime_by_hour"] = regimes
     if isinstance(binding := data.get("forecast_dc_bindings_sha256"), str):
         raw["dc_source"] = binding
+    if context is not None and any(g.ac_actual_entity for g in context.site.groups):
+        from .core.ac_comparison import inverter_binding
+
+        raw["inverter_ac_source"] = inverter_binding(coord.entry.entry_id, context.site)
+    if complete_day:
+        from . import _forecast_history
+
+        _forecast_history.freeze_headline(raw, data, context, today)
     coord._store.record_issued(iso, raw)
     # The normal archive is durable independently of the optional calculation.
     try:

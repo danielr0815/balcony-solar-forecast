@@ -355,6 +355,44 @@ get_issued_forecast:
       selector:
         boolean:
 
+review_ac_day:
+  name: Review an AC day
+  description: >-
+    Compare the archived AC forecast with the site meter and optional inverter
+    power sensors for a closed local day. Admin only. Leaves scores and learning unchanged.
+  fields:
+    entry_id:
+      name: Config entry
+      description: Target config entry. Omit only if a single site is configured.
+      required: false
+      selector:
+        text:
+    date:
+      name: Date
+      description: Closed local date in YYYY-MM-DD format.
+      required: true
+      selector:
+        date:
+
+review_forecast_leads:
+  name: Compare forecast lead times
+  description: >-
+    Read the frozen DC forecasts, available measurements and error by lead time
+    for a closed local day. Admin only. Does not update the model.
+  fields:
+    entry_id:
+      name: Config entry
+      description: Target config entry. Omit only if a single site is configured.
+      required: false
+      selector:
+        text:
+    date:
+      name: Date
+      description: Closed local date in YYYY-MM-DD format.
+      required: true
+      selector:
+        date:
+
 review_dc_day:
   name: Review a DC day
   description: >-

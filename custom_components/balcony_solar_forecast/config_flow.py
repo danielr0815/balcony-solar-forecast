@@ -196,6 +196,8 @@ def _guided_group_schema(values: dict[str, Any]) -> vol.Schema:
         vol.Required("ac_limit_w", default=values.get("ac_limit_w", 800)): _guided_number(.1, 100000, "W"),
         vol.Required("inverter_efficiency", default=values.get("inverter_efficiency", DEFAULT_INVERTER_EFFICIENCY)):
             _guided_number(INVERTER_EFFICIENCY_MIN, INVERTER_EFFICIENCY_MAX),
+        vol.Optional(CONF_AC_ACTUAL_ENTITY, description={"suggested_value": values.get(CONF_AC_ACTUAL_ENTITY)}):
+            selector.EntitySelector(selector.EntitySelectorConfig(domain="sensor")),
     })
 
 
@@ -392,6 +394,7 @@ def _validate_measurement_sources(hass, site: SiteConfig) -> None:
     """Check configured power roles while keeping unavailable sources usable."""
     sources = [(p.actual_entity, f"site.planes[{i}].actual_entity") for i, p in enumerate(site.planes)]
     sources.append((site.ac_actual_entity, "site.ac_actual_entity"))
+    sources.extend((g.ac_actual_entity, f"site.groups[{i}].ac_actual_entity") for i, g in enumerate(site.groups))
     for entity_id, path in sources:
         _validate_measurement_source(hass, entity_id, path)
 
@@ -599,6 +602,7 @@ class BalconySolarForecastConfigFlow(ConfigFlow, domain=DOMAIN):
         if user_input is not None:
             defaults = {**defaults, **user_input}
             group = {k: user_input[k] for k in ("name", "ac_limit_w", "inverter_efficiency")}
+            group[CONF_AC_ACTUAL_ENTITY] = user_input.get(CONF_AC_ACTUAL_ENTITY)
             group["name"] = group["name"].strip()
             if not group["name"]:
                 errors["name"] = "name_required"
@@ -660,6 +664,7 @@ class BalconySolarForecastConfigFlow(ConfigFlow, domain=DOMAIN):
         group_summary = "\n".join(
             f"- {g['name']}: {', '.join(g['plane_names'])} · {g['ac_limit_w']:g} W"
             f" · {g.get('inverter_efficiency', DEFAULT_INVERTER_EFFICIENCY):.1%}"
+            + (f" · {g[CONF_AC_ACTUAL_ENTITY]}" if g.get(CONF_AC_ACTUAL_ENTITY) else "")
             for g in groups
         )
         return self.async_show_form(step_id="guided_review", errors=errors, data_schema=vol.Schema({

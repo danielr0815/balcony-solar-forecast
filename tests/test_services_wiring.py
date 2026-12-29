@@ -1,6 +1,6 @@
 """Tests for the service REGISTRATION wiring + remaining handler error paths.
 
-``async_register_services`` registers all eleven actions once (action-setup
+``async_register_services`` registers all thirteen actions once (action-setup
 quality scale: services exist before any config entry, and stay after the
 last one unloads — an automation then gets a clear ServiceValidationError
 instead of "Service not found"). These tests drive the REGISTERED handler
@@ -45,11 +45,11 @@ def _wired(store) -> _WiredHass:
 
 
 # --------------------------------------------------------------------------
-# Registration: all eleven actions, exactly once.
+# Registration: all thirteen actions, exactly once.
 # --------------------------------------------------------------------------
 
 
-def test_register_services_registers_all_eleven_idempotently():
+def test_register_services_registers_all_thirteen_idempotently():
     hass = _WiredHass({})
     svc.async_register_services(hass)
     svc.async_register_services(hass)  # second call must not re-register
@@ -61,7 +61,9 @@ def test_register_services_registers_all_eleven_idempotently():
         "import_bootstrap",
         "install_dashboard",
         "reset_day_ahead_bias",
+        "review_ac_day",
         "review_dc_day",
+        "review_forecast_leads",
         "rollback_learners",
         "run_bootstrap",
         "suggest_shade_groups",

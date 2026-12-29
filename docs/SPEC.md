@@ -1,6 +1,6 @@
 # Spezifikation: Balcony Solar Forecast — Mehrebenen-PV-Prognose mit Selbstlernen
 
-> **Gilt für Version: 0.40.0** · Zuletzt aktualisiert: 2026-12-29
+> **Gilt für Version: 0.41.0** · Zuletzt aktualisiert: 2026-12-30
 >
 > Diese Spezifikation beschreibt **ausschließlich den Ist-Stand dieser Version**:
 > was die Integration `balcony_solar_forecast` heute tut und tun muss. Sie
@@ -1880,7 +1880,7 @@ Recompute-Tick allozieren kann.
 <a id="req-cfg-0051"></a>
 **REQ-CFG-0051** · Eine Wechselrichtergruppe hat eine eindeutige Bezeichnung, gültige Grenzen und exklusiv zugeordnete Module.
 
-[REQ-CFG-0033](requirements/CFG.md#req-cfg-0033) [REQ-CFG-0034](requirements/CFG.md#req-cfg-0034) [REQ-CFG-0035](requirements/CFG.md#req-cfg-0035) [REQ-CFG-0036](requirements/CFG.md#req-cfg-0036) [REQ-CFG-0057](requirements/CFG.md#req-cfg-0057)
+[REQ-CFG-0033](requirements/CFG.md#req-cfg-0033) [REQ-CFG-0034](requirements/CFG.md#req-cfg-0034) [REQ-CFG-0035](requirements/CFG.md#req-cfg-0035) [REQ-CFG-0036](requirements/CFG.md#req-cfg-0036) [REQ-CFG-0057](requirements/CFG.md#req-cfg-0057) [REQ-MSR-0022](requirements/MSR.md#req-msr-0022)
 
 <details><summary>Regeln und Abnahmekriterien</summary>
 
@@ -1914,6 +1914,12 @@ Die Site-Validierung muss eine Anlage ohne Wechselrichtergruppen akzeptieren.
 
 **Abnahme** Eine gültige Site mit leerer Gruppenliste lässt sich speichern. (UC-0001)
 
+**REQ-MSR-0022 · Optionale AC-Leistungsquelle je Wechselrichter**
+
+Eine Gruppe muss eine eigene optionale AC-Leistungsquelle erlauben, die gegenüber allen DC- und AC-Messrollen eindeutig ist und weder den Modellfingerprint noch die Prognoseserie verändert.
+
+**Abnahme** Der Assistent und der erweiterte Editor weisen doppelte oder fachfremde Sensoren ab. Nach Entfernen fehlt der Schlüssel. Eine reine Sensorergänzung erhält die ausgegebene Kurve und die Lernidentität. (UC-0001)
+
 </details>
 
 | Feld | Bereich / Regel | Fingerprint |
@@ -1922,6 +1928,7 @@ Die Site-Validierung muss eine Anlage ohne Wechselrichtergruppen akzeptieren.
 | `plane_names` | nicht leer, jeder Eintrag ein existierender Ebenenname; eine Ebene darf anlagenweit nur einmal vorkommen (`group_no_planes`, `group_unknown_plane`, `group_duplicate_plane`) | **ja** (bestimmt, welche Ebenen gemeinsam clippen) |
 | `ac_limit_w` | > 0 und ≤ `AC_LIMIT_MAX_W` (`bad_ac_limit`) — der AC-Clamp der Gruppe (§6.4) | **ja** |
 | `inverter_efficiency` | optional, geklemmt `[INVERTER_EFFICIENCY_MIN, INVERTER_EFFICIENCY_MAX]`, Default `DEFAULT_INVERTER_EFFICIENCY`; DC→AC-Kette (§6.3) | **ja** (verschiebt den DC-Clip-Punkt `ac_limit/eta`) |
+| `ac_actual_entity` | optionaler, exklusiver Leistungssensor dieses Wechselrichters mit positiver Erzeugung in W oder kW, nur für die Messwegprüfung | nein |
 
 ### §7.6 Zwei Regeln für jedes neue Feld
 
@@ -5335,7 +5342,7 @@ dann keinen Overlay statt eines stillen Altwerts (§13).
 <a id="req-dia-0027"></a>
 **REQ-DIA-0027** · Der redigierte Diagnosedownload dokumentiert Lernstand, Bandbereitschaft und den nur beobachtenden Panelindikator aus dem passenden Rechenstand.
 
-[REQ-DIA-0014](requirements/DIA.md#req-dia-0014) [REQ-DIA-0015](requirements/DIA.md#req-dia-0015) [REQ-DIA-0016](requirements/DIA.md#req-dia-0016) [REQ-DIA-0024](requirements/DIA.md#req-dia-0024) [REQ-DIA-0031](requirements/DIA.md#req-dia-0031) [REQ-DIA-0032](requirements/DIA.md#req-dia-0032) [REQ-DIA-0034](requirements/DIA.md#req-dia-0034) [REQ-EVA-0060](requirements/EVA.md#req-eva-0060) [REQ-SEC-0003](requirements/SEC.md#req-sec-0003)
+[REQ-DIA-0014](requirements/DIA.md#req-dia-0014) [REQ-DIA-0015](requirements/DIA.md#req-dia-0015) [REQ-DIA-0016](requirements/DIA.md#req-dia-0016) [REQ-DIA-0024](requirements/DIA.md#req-dia-0024) [REQ-DIA-0031](requirements/DIA.md#req-dia-0031) [REQ-DIA-0032](requirements/DIA.md#req-dia-0032) [REQ-DIA-0034](requirements/DIA.md#req-dia-0034) [REQ-DIA-0042](requirements/DIA.md#req-dia-0042) [REQ-EVA-0060](requirements/EVA.md#req-eva-0060) [REQ-SEC-0003](requirements/SEC.md#req-sec-0003)
 
 <details><summary>Regeln und Abnahmekriterien</summary>
 
@@ -5380,6 +5387,12 @@ Der Panelindikator darf seine Messquellen nur einmal abonnieren und muss sein Ab
 Der Diagnosedownload muss fehlende oder fehlerhafte Auskunftsgeber blockweise als nicht verfügbar melden.
 
 **Abnahme** Ohne Coordinator weist die Antwort coordinator_missing aus, bei einzelnen Getterfehlern bleiben andere Blöcke abrufbar. (UC-0014)
+
+**REQ-DIA-0042 · Ausgabe und Diagnose des Vorlaufvergleichs**
+
+Die Diagnose muss die letzte zusammengehörige Serie der letzten 14 abgeschlossenen Ortstage zusammenfassen. Die nur lesende Adminaktion `review_forecast_leads` muss den separaten Export eines abgeschlossenen Tages erlauben.
+
+**Abnahme** Fehlende Tage sind sichtbar. Tage aus einer anderen Zeitzone bestimmen nicht die Diagnoseserie. Das Ändern der Antwort verändert das Archiv nicht. Ohne Adminrechte bleibt der Handler gesperrt. Die Diagnose enthält weder Einzelbeobachtungen noch Messquellenschlüssel. (UC-0014)
 
 **REQ-EVA-0060 · Aktualität und Ausschlüsse des DC-Betriebsfensters**
 
@@ -5473,6 +5486,13 @@ Unload beendet den Zeitlistener; Rohframes gehen nicht in Recorder oder Store.
   gespeicherten Stundenbericht unter `dc_review_exclusions`.
 - Der `day_ahead_bias_status`-Sensor führt je Zelle zusätzlich `clamped: true`,
   wenn θ am Bandrand (`DAY_AHEAD_BIAS_MIN`/`MAX`) klebt.
+
+`forecast_leads` enthält Aktivierung und Speichergrenze. Bei eingeschaltetem
+Scoreboard folgen je Ortstag der letzten 14 abgeschlossenen Tage der Status
+und für die jüngste in der aktuellen Anlagenzeitzone belegte Serie die Fehler nach
+§15.2. `missing_capture` und `different_series` zählen nicht als gemessene Tage.
+Der Diagnosedownload enthält keine Einzelausgaben oder Bindungsschlüssel des
+Vorlaufarchivs. Einzelne Tage sind über die Adminaktion in §19 abrufbar.
 
 ### §14.7 Statusehrlichkeit
 
@@ -5621,7 +5641,7 @@ Die Scoreboard-Schichtung muss die Tageswetterklasse aus passendem archiviertem 
 <a id="req-eva-0033"></a>
 **REQ-EVA-0033** · Zeitgerechte Ausgaben, passende Quellen und belegte Intervalle entscheiden einzeln über DC- und AC-Wertung, Randzeiten, Parallel- und Zählervergleiche.
 
-[REQ-API-0007](requirements/API.md#req-api-0007) [REQ-EVA-0009](requirements/EVA.md#req-eva-0009) [REQ-EVA-0010](requirements/EVA.md#req-eva-0010) [REQ-EVA-0011](requirements/EVA.md#req-eva-0011) [REQ-EVA-0012](requirements/EVA.md#req-eva-0012) [REQ-EVA-0013](requirements/EVA.md#req-eva-0013) [REQ-EVA-0014](requirements/EVA.md#req-eva-0014) [REQ-EVA-0015](requirements/EVA.md#req-eva-0015) [REQ-EVA-0016](requirements/EVA.md#req-eva-0016) [REQ-EVA-0017](requirements/EVA.md#req-eva-0017) [REQ-EVA-0018](requirements/EVA.md#req-eva-0018) [REQ-EVA-0019](requirements/EVA.md#req-eva-0019) [REQ-EVA-0020](requirements/EVA.md#req-eva-0020) [REQ-EVA-0021](requirements/EVA.md#req-eva-0021) [REQ-EVA-0022](requirements/EVA.md#req-eva-0022) [REQ-EVA-0023](requirements/EVA.md#req-eva-0023) [REQ-EVA-0024](requirements/EVA.md#req-eva-0024) [REQ-EVA-0025](requirements/EVA.md#req-eva-0025) [REQ-EVA-0037](requirements/EVA.md#req-eva-0037) [REQ-EVA-0038](requirements/EVA.md#req-eva-0038) [REQ-EVA-0039](requirements/EVA.md#req-eva-0039) [REQ-EVA-0055](requirements/EVA.md#req-eva-0055) [REQ-EVA-0056](requirements/EVA.md#req-eva-0056) [REQ-EVA-0057](requirements/EVA.md#req-eva-0057) [REQ-EVA-0058](requirements/EVA.md#req-eva-0058) [REQ-EVA-0059](requirements/EVA.md#req-eva-0059) [REQ-MSR-0014](requirements/MSR.md#req-msr-0014)
+[REQ-API-0007](requirements/API.md#req-api-0007) [REQ-EVA-0009](requirements/EVA.md#req-eva-0009) [REQ-EVA-0010](requirements/EVA.md#req-eva-0010) [REQ-EVA-0011](requirements/EVA.md#req-eva-0011) [REQ-EVA-0012](requirements/EVA.md#req-eva-0012) [REQ-EVA-0013](requirements/EVA.md#req-eva-0013) [REQ-EVA-0014](requirements/EVA.md#req-eva-0014) [REQ-EVA-0015](requirements/EVA.md#req-eva-0015) [REQ-EVA-0016](requirements/EVA.md#req-eva-0016) [REQ-EVA-0017](requirements/EVA.md#req-eva-0017) [REQ-EVA-0018](requirements/EVA.md#req-eva-0018) [REQ-EVA-0019](requirements/EVA.md#req-eva-0019) [REQ-EVA-0020](requirements/EVA.md#req-eva-0020) [REQ-EVA-0021](requirements/EVA.md#req-eva-0021) [REQ-EVA-0022](requirements/EVA.md#req-eva-0022) [REQ-EVA-0023](requirements/EVA.md#req-eva-0023) [REQ-EVA-0024](requirements/EVA.md#req-eva-0024) [REQ-EVA-0025](requirements/EVA.md#req-eva-0025) [REQ-EVA-0037](requirements/EVA.md#req-eva-0037) [REQ-EVA-0038](requirements/EVA.md#req-eva-0038) [REQ-EVA-0039](requirements/EVA.md#req-eva-0039) [REQ-EVA-0055](requirements/EVA.md#req-eva-0055) [REQ-EVA-0056](requirements/EVA.md#req-eva-0056) [REQ-EVA-0057](requirements/EVA.md#req-eva-0057) [REQ-EVA-0058](requirements/EVA.md#req-eva-0058) [REQ-EVA-0059](requirements/EVA.md#req-eva-0059) [REQ-EVA-0061](requirements/EVA.md#req-eva-0061) [REQ-EVA-0062](requirements/EVA.md#req-eva-0062) [REQ-EVA-0063](requirements/EVA.md#req-eva-0063) [REQ-MSR-0014](requirements/MSR.md#req-msr-0014) [REQ-MSR-0023](requirements/MSR.md#req-msr-0023)
 
 <details><summary>Regeln und Abnahmekriterien</summary>
 
@@ -5781,11 +5801,35 @@ Das Scoreboard muss die ausgegebene DC-Energie je geschlossenem Ortstag über di
 
 **Abnahme** Bei sieben von neun Stunden mit 1.470 Wh Prognose und 1.480 Wh Messung beträgt der Fensterfehler −10 Wh. Eine ungeklärte Randstunde erlaubt höchstens einen getrennten Teilvergleich, auch bei Ausfall eines Einzelports außerhalb des Fensters. Eine geänderte Pflichtstundenmenge oder fehlende RAW-Referenz sperrt die Wiederverwendung. Beginnt das erste positive Fünfminutenintervall um 05:30 Uhr, scheidet eine erst um 05:40 Uhr berechnete Ausgabe auch bei einem gespeicherten Bericht aus. Lücken im Fenster, fehlende Quellenbelege, verspätete Ausgaben und unplausible Messungen verhindern die Wertung. Strenge Tageswertung und Lernen bleiben unabhängig. (UC-0013)
 
+**REQ-EVA-0061 · Historische AC-Tagesprüfung**
+
+Der Tagesvergleich muss die archivierte AC-Kurve mit der vorzeichenrichtigen Messung desselben abgeschlossenen Ortstags vergleichen und bei fehlender Zeit-, Wetter-, Quellen- oder Intervallbestätigung den Grund ausweisen.
+
+**Abnahme** Tage mit 23 und 25 Stunden liefern bei vollständiger Deckung stündliche Soll-Ist-Paare und den Tagesfehler. Eine fehlende Fünfminutenmessung sperrt die Tagessumme. Eine fehlende AC-Kurve wird nie mit heutigem η ergänzt. (UC-0013)
+
+**REQ-EVA-0062 · Zeitgerechte DC-Ausgaben nach Vorlauf**
+
+Die Integration muss bei aktivem Scoreboard frische Ausgaben für 15, 30, 60, 120, 360 und 1.440 Minuten Mindestvorlauf auf vorab geplanten Tageslichtviertelstunden je Serie getrennt festhalten.
+
+**Abnahme** Eine Ausgabe um 09:00 UTC kann die Viertelstunde 09:15 für den kürzesten Vorlauf belegen. Eine Mikrosekunde später kommt dafür frühestens 09:30 infrage. Je Ziel bleibt die jüngste gültige Ausgabe mit ihren ursprünglichen Eingaben erhalten. Unbrauchbare Wetterintervalle, spätere Messmerkmale und fremde Serien dürfen keinen Wert ergänzen. (UC-0013)
+
+**REQ-EVA-0063 · Gemeinsamer Soll-Ist-Vergleich der Prognosestufen**
+
+Jede Auswertung muss die DC-Energie vor Korrektur, nach langsamen Korrekturen und bei Ausgabe gegen dieselben vollständigen Messviertelstunden prüfen. Je Vorlauf müssen Anzahl, Abdeckung, MAE, Bias und WAPE sowie die zusätzliche Schnittmenge aller Vorläufe erkennbar sein.
+
+**Abnahme** Drei eindeutige Fünfminutenwerte je Modul sind Pflicht. Eine fehlende Nachtkurve verhindert keine gültigen Kurzfristpaare. Eine spätere Dublette entzieht dem betroffenen Intervall die Wertung. Ein anhaltend unplausibler Kanal sperrt unabhängig von der Kanalreihenfolge den Tag. Nach Änderung der Modulleistung bleiben frühere Messbelege unverändert. Eine echte Null bleibt erhalten. Bei ausschließlich null gemessenen Wh ist WAPE unbekannt. Fehlt ein Vorlauf, zählt die Viertelstunde nur für die einzelnen belegten Vorläufe. (UC-0013)
+
 **REQ-MSR-0014 · Nachweis der Hoymiles-Ruhephasen**
 
 Die Moduldiagnose muss einen Schlafübergang nur bei übereinstimmenden Recorder-Belegen zweier eindeutig gebundener Ports desselben Geräts bestätigen.
 
 **Abnahme** Ein synchroner Übergang binnen zwei Sekunden nahe dem Sonnenstand von höchstens vier Grad absolut mit höchstens 1 W und belegten Zählern kann bestätigt werden, ein widersprüchlicher Zählerbeleg bleibt unbestätigt. (UC-0013)
+
+**REQ-MSR-0023 · Gemeinsame Messintervalle der AC-Wege**
+
+Die Prüfung muss die AC-Ausgänge je Wechselrichter mit ihrer zugeordneten DC-Energie und die vollständige Summe der AC-Ausgänge mit dem Anlagenzähler auf jeweils identischen gültigen Fünfminutenintervallen vergleichen.
+
+**Abnahme** Bei 600 Wh DC, 572 Wh Wechselrichter-AC und 564 Wh Anlagen-AC über dieselben Intervalle beträgt die Messwegdifferenz −8 Wh. Eine Lücke verkürzt das betroffene Fenster für alle Operanden. Bei fehlender Gruppe gibt es keine Anlagensumme. Ein bei Ausgabe ungruppiertes Modul verhindert die vollständige Bilanz auch nach seinem Entfernen. Dunkelheit, ungesicherte Ränder, Schlafhinweise und Quellenwechsel bleiben erkennbar. (UC-0013)
 
 </details>
 
@@ -6233,6 +6277,48 @@ Hierfür liest die Integration nur die benötigten Zählerpaare, ohne
 erneutes Training, AC-Scoring oder Kalibrierung. Fehlende Randdaten
 nach Recorder-Bereinigung lassen den Tag offen.
 
+**AC-Messwege und Nachprüfung.** Die Aktion `review_ac_day` liest die Fünfminutenstatistik eines abgeschlossenen Ortstags auf Anfrage. Der Tagesfehler in Wh ist die archivierte AC-Prognose abzüglich der vorzeichenrichtigen Anlagenmessung. Es gelten die Zeit-, Vorab- und Vollständigkeitsregeln des AC-Tagesvergleichs einschließlich der Dunkelheitsprüfung. Veraltete oder fehlende Kurzzeitstatistiken lassen sich durch Stundenwerte allein nicht bestätigen. Bei gültiger Prognose zeigt `hourly` die Stundenpaare in Wh mit UTC-Schlüsseln und unbekannten Werten bei Lücken. Die Felder `expected_hours` und `meter.complete_hours` zeigen den Umfang. Ein gespeicherter AC-Score bleibt unter `stored_score` von der Nachprüfung getrennt. Auch ein pausiertes Scoreboard erlaubt die ausdrückliche Nachprüfung.
+
+Der private Archivschlüssel `inverter_ac_source` bindet bei konfigurierten Wechselrichtersensoren die konkrete Zuordnung an den Eintrag, die Gruppenmitglieder und alle damaligen Module einschließlich ungruppierter Module. Quelle und Vorzeichen des Anlagenzählers sowie DC-Messbindung und Modellfingerprint werden separat geprüft. Eine neue Zusatzquelle lässt bisherige AC-Tageswertungen unberührt. Unbelegte oder geänderte Quellen sperren den jeweils betroffenen Vergleich.
+
+`inverters.groups` stellt je Gruppe die gemeldete AC-Energie der DC-Energie sämtlicher zugeordneter Ports gegenüber. `inverters.paths` vergleicht Anlagen-AC und Summe der Wechselrichter-AC nur bei Zuordnung aller Module und Messung aller Gruppen. Die Messwegdifferenz `site_minus_inverter_wh` ist Anlagen-AC minus Wechselrichter-AC. `with_dc` beschränkt beide AC-Messwege zusätzlich auf gemeinsame vollständige DC-Messung und zeigt beide Quotienten der Energiesummen bei positivem Nenner. Die Quotienten beschreiben die gemeldeten Messwerte und sind keine Kalibrierparameter.
+
+Je Vergleich zählen ausschließlich gemeinsam belegte Fünfminutenintervalle mit Sonnenhöhe über −7° in der Mitte. Ungültige Messwerte, fehlende Ränder und innere Lücken werden getrennt gezählt. Anhaltende scheinbare AC-Erzeugung im Dunkeln sperrt den betroffenen Weg für den Tag. Der optionale DC-Randnachweis `sleep_consistent` ist ein Hinweis auf Gerätebetrieb und ersetzt keine Messung. Die vollständige AC-Tagesprüfung bleibt vom kleineren gemeinsamen Fenster unabhängig.
+
+**Vorlauf der DC-Prognose.** Bei aktivem Scoreboard und eindeutig gemessenen
+Modulen gilt als Tagesplan jede vollständige UTC-Viertelstunde des Ortstags
+mit positiver Sonnenhöhe in der Intervallmitte. Maßgeblich ist die letzte
+Wetterprüfung nach Aufbau der Tagesprojektion. Der Vorlauf zwischen echter
+Ausgabe und Zielbeginn liegt in [L, L + 15) Minuten für L aus 15, 30, 60,
+120, 360 und 1.440. Je Zeitfenster zählt die jüngste frische Ausgabe mit
+gültigem Wetter. Zeitumstellungen verändern den lokalen Tagesumfang. Wechsel
+von Software, Modellvertrag, Konfigurationsserie, Messbindung oder Zeitzone
+ergeben keine Mischserie im bereits begonnenen Zieltag. Die Nachprüfung
+vergleicht zusätzlich die Prüfsumme der Leistungsgrenzen je Modul mit dem
+Stand zur Ausgabezeit. Geänderte Grenzen erlauben keine neue Bewertung
+und lassen vorhandene Messbelege erhalten.
+
+Je Ziel werden Rohwert, langsame Prognose und veröffentlichter Wert als
+DC-Energie in Wh festgehalten. Dazu kommen Wetterkomponenten, Temperatur,
+Wetterklasse und Wetterlage, Wetterzeit, Ausgabestempel, Intraday-Faktor
+und Prüfsummen für Wetter und Lernstand. Das optionale robuste und das
+leistungsgewichtete Panelverhältnis stammen aus derselben Modulmenge. Sie
+müssen bei Ausgabe vorliegen und dürfen höchstens 90 Sekunden alt sein.
+
+Die nächtliche Prüfung verwendet die ohnehin gelesenen Fünfminutenwerte,
+auch ohne archivierte Nachtkurve. Nur drei eindeutige gültige Intervalle
+jedes gebundenen Moduls ergeben einen Messwert. Abgelaufene Statistik
+löscht keine gültige Beobachtung. Nachgewiesene Dubletten oder ungültige
+Werte entziehen dem betroffenen Intervall seine Wertung. Ein eingefrorener
+oder anhaltend unplausibler Kanal sperrt die Messung des ganzen Tages. Ausfall, Schlaf und bestätigter Produktionseinbruch ergeben keine
+synthetische Null. Je Vorlauf werden erfasste und gepaarte Viertelstunden,
+Anteil der Paare am Plan der erfassten Tage, MAE und Bias in Wh und WAPE in
+Prozent ausgegeben. Zusätzlich erscheinen die Fehler nach prognostizierter
+Wetterlage und auf der Schnittmenge aller sechs Vorläufe (`common_targets`).
+Die Differenzen zwischen Prognosestufen erlauben keine kausale Zuordnung
+des Fehlers zu Wetter oder Modell. Prognose, Wertung und Training bleiben
+unverändert.
+
 ### §15.5 Sensorik
 
 <a id="req-dia-0029"></a>
@@ -6428,7 +6514,7 @@ statt geraten.
 <a id="req-sto-0021"></a>
 **REQ-STO-0021** · Begrenzte Ringe halten die ursprüngliche RAW-, Slow-only-, korrigierte DC- und AC-Ausgabe samt Herkunft sowie Messungen und Rücksetzpunkte getrennt fest.
 
-[REQ-STO-0007](requirements/STO.md#req-sto-0007) [REQ-STO-0011](requirements/STO.md#req-sto-0011) [REQ-STO-0012](requirements/STO.md#req-sto-0012) [REQ-STO-0013](requirements/STO.md#req-sto-0013) [REQ-STO-0014](requirements/STO.md#req-sto-0014) [REQ-STO-0025](requirements/STO.md#req-sto-0025) [REQ-STO-0026](requirements/STO.md#req-sto-0026) [REQ-STO-0027](requirements/STO.md#req-sto-0027) [REQ-STO-0028](requirements/STO.md#req-sto-0028) [REQ-STO-0032](requirements/STO.md#req-sto-0032) [REQ-STO-0033](requirements/STO.md#req-sto-0033) [REQ-STO-0034](requirements/STO.md#req-sto-0034) [REQ-STO-0038](requirements/STO.md#req-sto-0038)
+[REQ-STO-0007](requirements/STO.md#req-sto-0007) [REQ-STO-0011](requirements/STO.md#req-sto-0011) [REQ-STO-0012](requirements/STO.md#req-sto-0012) [REQ-STO-0013](requirements/STO.md#req-sto-0013) [REQ-STO-0014](requirements/STO.md#req-sto-0014) [REQ-STO-0025](requirements/STO.md#req-sto-0025) [REQ-STO-0026](requirements/STO.md#req-sto-0026) [REQ-STO-0027](requirements/STO.md#req-sto-0027) [REQ-STO-0028](requirements/STO.md#req-sto-0028) [REQ-STO-0032](requirements/STO.md#req-sto-0032) [REQ-STO-0033](requirements/STO.md#req-sto-0033) [REQ-STO-0034](requirements/STO.md#req-sto-0034) [REQ-STO-0038](requirements/STO.md#req-sto-0038) [REQ-STO-0047](requirements/STO.md#req-sto-0047)
 
 <details><summary>Regeln und Abnahmekriterien</summary>
 
@@ -6510,6 +6596,12 @@ Beim Laden müssen der Ausgabering und der Rücksetzring auf ihre getrennten Auf
 
 **Abnahme** Ein überfüllter Ausgabering behält die letzten 90 Tage und ein überfüllter Rücksetzring die jüngsten zulässigen Snapshots. (UC-0015)
 
+**REQ-STO-0047 · Begrenzte Speicherung des Vorlaufvergleichs**
+
+Die Integration muss die Vorlaufdaten auf höchstens 45 lokale Zieltage begrenzen und mit den regulären Sicherungen speichern. Der Ausfall eines Tages darf keinen anderen Tag, Wettercache oder Lernstand verwerfen.
+
+**Abnahme** Der 46. Zieltag verdrängt den ältesten. Nach Neustart stimmen Ausgaben und Messungen. Ungültige Zeitbezüge, Prüfsummen, Zonen und unbekannte Datenfelder betreffen nur den jeweiligen Tag. (UC-0015)
+
 </details>
 
 Neue Issued-Snapshots halten zusätzlich `corrected_ac_hourly_wh`, die exakte
@@ -6562,6 +6654,13 @@ heutigen Informationen vervollständigt. Der äußere Store bleibt Version 1.
   Catch-up unabhängig vom DC-Lernmarker.
 - **`learning_health`** (§10), einschließlich `eta_last_checked_day`, damit
   ein verspäteter alter Kalibrierungsbefund keinen neueren Zustand überschreibt.
+
+`forecast_leads` hält höchstens 45 lokale Zieltage einschließlich bereits
+angelegter Zukunftstage. Die Tage besitzen eigene Prüfsummen und werden nur
+mit gültiger Struktur, zeitlich passenden Ausgaben und zugehörigen Messungen
+geladen. Bei fehlendem Ring beginnt die Erfassung leer. Die Einträge nutzen
+dieselbe Schreibbündelung wie das Wetterarchiv. Sie gehören nicht zum
+Lernstand und werden bei einem Lern-Rollback nicht zurückgesetzt.
 
 ### §16.3 Schreibsemantik
 
@@ -7243,7 +7342,7 @@ auf den gewählten Kanal. Die beiden neuen Arrays werden nicht aufgezeichnet.
 <a id="req-ui-0022"></a>
 **REQ-UI-0022** · Die Verlaufskarte vergleicht zugelassene Messreihen mit zeitlich passenden Live- oder Archivwerten und zeigt Teilabdeckung und Abruffehler an.
 
-[REQ-API-0009](requirements/API.md#req-api-0009) [REQ-API-0010](requirements/API.md#req-api-0010) [REQ-API-0011](requirements/API.md#req-api-0011) [REQ-API-0021](requirements/API.md#req-api-0021) [REQ-API-0023](requirements/API.md#req-api-0023) [REQ-SEC-0007](requirements/SEC.md#req-sec-0007) [REQ-SEC-0008](requirements/SEC.md#req-sec-0008) [REQ-SEC-0009](requirements/SEC.md#req-sec-0009) [REQ-SEC-0011](requirements/SEC.md#req-sec-0011) [REQ-UI-0009](requirements/UI.md#req-ui-0009) [REQ-UI-0014](requirements/UI.md#req-ui-0014) [REQ-UI-0015](requirements/UI.md#req-ui-0015) [REQ-UI-0024](requirements/UI.md#req-ui-0024) [REQ-UI-0028](requirements/UI.md#req-ui-0028) [REQ-UI-0029](requirements/UI.md#req-ui-0029) [REQ-UI-0030](requirements/UI.md#req-ui-0030) [REQ-UI-0031](requirements/UI.md#req-ui-0031) [REQ-UI-0032](requirements/UI.md#req-ui-0032) [REQ-UX-0010](requirements/UX.md#req-ux-0010) [REQ-UX-0011](requirements/UX.md#req-ux-0011)
+[REQ-API-0009](requirements/API.md#req-api-0009) [REQ-API-0010](requirements/API.md#req-api-0010) [REQ-API-0011](requirements/API.md#req-api-0011) [REQ-API-0021](requirements/API.md#req-api-0021) [REQ-API-0023](requirements/API.md#req-api-0023) [REQ-API-0030](requirements/API.md#req-api-0030) [REQ-DIA-0041](requirements/DIA.md#req-dia-0041) [REQ-SEC-0007](requirements/SEC.md#req-sec-0007) [REQ-SEC-0008](requirements/SEC.md#req-sec-0008) [REQ-SEC-0009](requirements/SEC.md#req-sec-0009) [REQ-SEC-0011](requirements/SEC.md#req-sec-0011) [REQ-UI-0009](requirements/UI.md#req-ui-0009) [REQ-UI-0014](requirements/UI.md#req-ui-0014) [REQ-UI-0015](requirements/UI.md#req-ui-0015) [REQ-UI-0024](requirements/UI.md#req-ui-0024) [REQ-UI-0028](requirements/UI.md#req-ui-0028) [REQ-UI-0029](requirements/UI.md#req-ui-0029) [REQ-UI-0030](requirements/UI.md#req-ui-0030) [REQ-UI-0031](requirements/UI.md#req-ui-0031) [REQ-UI-0032](requirements/UI.md#req-ui-0032) [REQ-UI-0033](requirements/UI.md#req-ui-0033) [REQ-UX-0010](requirements/UX.md#req-ux-0010) [REQ-UX-0011](requirements/UX.md#req-ux-0011)
 
 <details><summary>Regeln und Abnahmekriterien</summary>
 
@@ -7276,6 +7375,18 @@ Die Kurzrevisionshistorie muss Panelwetter nur mit zeitlich passender Herkunft a
 Der Archivservice muss vorhandene stündliche Standortenergie ohne Modulmetadaten ausliefern und daraus keine modulbezogene Tagesenergie erfinden.
 
 **Abnahme** Ein Altarchiv ohne Modulkurven behält die Standortstunden, während der modulbezogene Vergleich keine Tagessumme liefert. (UC-0016)
+
+**REQ-API-0030 · Archivierte Tageswerte und Differenzen**
+
+Die Archivantwort darf nur bei angeforderter Historie die tatsächlich veröffentlichten Tagesprognosen in kWh für AC und DC mit Ausgabezeit, Änderung zum vorigen angezeigten Stand und Herkunftshinweis liefern. Eine fehlende Nachtprognose darf sie weder aus der Kurve noch mit einem heutigen Wirkungsgrad rekonstruieren.
+
+**Abnahme** Der erste verfügbare Wert bleibt ohne Delta. Aus identischen Tageswerten mit wechselnder Leistung entsteht kein weiterer Eintrag. Eine Änderung um 0,001 kWh bleibt sichtbar. Ein altes Archiv ohne Nachtwertepaar beginnt mit der ersten belegten Folgeausgabe. Nach dem Neustart stimmen Zeiten und Werte weiterhin. Ein Zonenwechsel sperrt die Ausgabe. (UC-0016)
+
+**REQ-DIA-0041 · Belege für Änderungen der Tagesprognose**
+
+Die Integration muss Änderungen der veröffentlichten Tageswerte nur bei gleicher Vergleichsserie, gleichem Modell und gleicher Version den belegbar veränderten Wetterdaten des Ortstags, dem aktiven Lernstand für Tageswerte oder beiden zuordnen. In allen anderen Fällen muss der Grund unbekannt bleiben.
+
+**Abnahme** Ein Wechsel nur des Wetters, nur des Lernstands oder beider Eingaben liefert jeweils den passenden Hinweis. Ohne gültigen Beleg, bei Serienwechsel oder bei unveränderten Eingaben bleibt der Grund unbekannt. Intraday-Skalar, untrainierte oder in beiden Ausgaben ungenutzte Bias-Zellen, Änderungen außerhalb der Sonnenbahn und Wetteränderungen des Folgetags zählen nicht als Lernänderung. Eine neue Wetterklasse bei gleichen Koeffizienten liefert nur den Wetterhinweis. (UC-0016)
 
 **REQ-SEC-0007 · Einzelrechte beim Messhistorienabruf**
 
@@ -7354,6 +7465,12 @@ Die aktuelle Linie muss die Berechnungszeit der angezeigten Kurve in Anlagenzeit
 Die Verlaufskarte muss die DC-Energie aus eindeutigen, gültigen, abgeschlossenen Fünfminutenwerten integrieren und gemeldete von vollständig belegten Stunden unterscheiden. Tages- und Wochenansicht müssen Teilwerte und Schätzungen aus älteren Stundenmitteln kennzeichnen.
 
 **Abnahme** Bei acht Modulen mit neun gemeldeten und sieben vollständigen Produktionsstunden zeigt die Karte sieben vollständig belegte Stunden. Ein einzelner Wert von 120 W ergibt 10 Wh. Zwölf echte Nullwerte belegen 0 Wh. Lücken, Duplikate, unplausible oder offene Intervalle liefern keine Energie. Einzelne Stundenmittel ohne Feindaten bleiben als Schätzung mit unbekannter Abdeckung erkennbar. An Zeitumstellungstagen bleiben 23 bzw. 25 Stunden unterscheidbar. Ein Teilwert erlaubt keinen vollständigen Anlagenvergleich. (UC-0016)
+
+**REQ-UI-0033 · Verlauf der Tagesprognose in der Karte**
+
+Die Tagesansicht muss bei vergleichbarer Anlage den Verlauf auf Anforderung in Anlagenzeit mit UTC-Versatz, getrennten AC- und DC-Werten, Differenzen und verständlichen Eingabehinweisen zeigen. Die gewählte DC-Kurve muss dabei erhalten bleiben.
+
+**Abnahme** Beim Aufklappen laden die Werte für den gewählten Tag. Die beiden 02:15-Uhr-Ausgaben am Herbstzeitwechsel sind unterscheidbar. Deutsch und Englisch, Tastaturfokus und eine schmale Ansicht bleiben nutzbar. Fehlende Werte und Abruffehler sind unterscheidbar. Nach Mitternacht, Rechte- und Ansichtswechsel kann eine alte Antwort keine fremden Werte einblenden. (UC-0016)
 
 **REQ-UX-0010 · Getrennte Abrufzustände**
 
@@ -7546,6 +7663,47 @@ Aktualisierung bzw. beim nächsten Besuch erneut versucht. Recorderfehler sind
 von einer erfolgreichen leeren Antwort unterscheidbar. Bleiben alte Daten
 sichtbar, zeigt die Karte deren letzte erfolgreiche Aktualisierung.
 
+Bei `include_history: true` enthält `daily_revisions` die veröffentlichten
+Tagesprognosen in zeitlicher Folge, sofern mindestens ein Stand belegt ist.
+Die Nachtarchivierung hält zusätzlich zur Kurve die beiden tatsächlich
+veröffentlichten Tageswerte fest. Die Berechnung und die Ausgabe müssen
+zum angefragten Ortstag gehören und der Tag muss vollständig abgedeckt sein.
+Die Tagessumme der Kurve kann durch die Intraday-Korrektur abweichen.
+Ohne gespeichertes Nachtwertepaar beginnt der Verlauf mit der ersten
+erhaltenen Folgeausgabe. Für ein v1-Archiv entfällt der Verlauf.
+
+Jede Zeile enthält `issued_at` in UTC, `energy_today_kwh_ac` für AC,
+`energy_today_kwh` für DC und die Differenzen `delta_ac_kwh` und
+`delta_dc_kwh` zum vorherigen angezeigten Stand. Die erste Zeile trägt
+`kind: night` oder ohne Nachtwert `kind: initial` und beide Differenzen
+sind `null`. Weitere Zeilen tragen `kind: revision`. Aus den höchstens
+100 Folgepunkten erscheinen nur Änderungen mindestens eines Tageswerts,
+auch unterhalb der Prüfschwelle des Kurven-Audits. Der Zähler bleibt
+unverändert.
+
+`reason` bezeichnet geänderte Eingaben. `weather` steht für die Wetterdaten
+des Ortstags, `learner` für den wirksamen Lernstand der Tagesprognose und
+`mixed` für beides. Bei fehlenden, unveränderten oder unvergleichbaren
+Belegen gilt `unknown`, auch beim ersten Wert. Der Vergleich setzt dieselbe
+Konfigurationsserie, denselben Modellvertrag und dieselbe Integrationsversion
+voraus. Der Bias-Vergleich prüft gleiche Zellenschlüssel in beiden Ständen.
+Er berücksichtigt die trainierten Koeffizienten, die in mindestens einem
+Stand mit positivem Gewicht zu einem nichtneutralen Faktor einer
+Viertelstunde mit positiver Tagesprognose beitragen. Das schließt die
+Übergänge zwischen den solaren Tagesabschnitten ein. Eine wetterbedingt
+andere Zellenauswahl allein gilt als Wetteränderung. Für die Shademap
+zählen die wirksamen Transmissionsgrade der Ebenen entlang der Sonnenbahn
+des Ortstags über dem Horizont, unabhängig von der Direktstrahlung.
+Hinzu kommt der verwendete gelernte Wirkungsgrad. Intraday-Faktor und
+Prognosebänder zählen nicht dazu. Die privaten Prüfmerkmale bleiben im
+Archiv. Die Hinweise beziffern keinen Ursachenanteil.
+
+Bei aktivierter Prognose und vergleichbarer Messbasis lädt die Tagesansicht
+den Verlauf beim Aufklappen für das ausgewählte Datum. Sie zeigt die
+Ausgabezeit mit UTC-Versatz in Anlagenzeit, die Differenz je Eintrag sowie
+die gesamte Änderung seit der Nachtprognose oder dem ersten belegten Wert.
+Die Auswahl der gestrichelten DC-Linie bleibt davon unabhängig.
+
 ### §18.5 Auslieferung und Registrierung
 
 <a id="req-rel-0011"></a>
@@ -7597,7 +7755,7 @@ einzige bewusst optionale HACS-Artefakt; Details in `docs/DASHBOARD.md`.
 <a id="req-api-0020"></a>
 **REQ-API-0020** · HA registriert die Aktionen einmal und prüft je Aufruf Einzelziel oder Anlagenfilter, Antwortmodus und erforderliche Adminrechte vor Zugriff.
 
-[REQ-API-0006](requirements/API.md#req-api-0006) [REQ-API-0012](requirements/API.md#req-api-0012) [REQ-API-0013](requirements/API.md#req-api-0013) [REQ-API-0014](requirements/API.md#req-api-0014) [REQ-API-0015](requirements/API.md#req-api-0015) [REQ-API-0016](requirements/API.md#req-api-0016) [REQ-API-0025](requirements/API.md#req-api-0025) [REQ-API-0026](requirements/API.md#req-api-0026) [REQ-API-0027](requirements/API.md#req-api-0027) [REQ-BST-0050](requirements/BST.md#req-bst-0050) [REQ-LRN-0073](requirements/LRN.md#req-lrn-0073) [REQ-SEC-0010](requirements/SEC.md#req-sec-0010) [REQ-SEC-0014](requirements/SEC.md#req-sec-0014) [REQ-SEC-0016](requirements/SEC.md#req-sec-0016) [REQ-STO-0018](requirements/STO.md#req-sto-0018) [REQ-UX-0013](requirements/UX.md#req-ux-0013)
+[REQ-API-0006](requirements/API.md#req-api-0006) [REQ-API-0012](requirements/API.md#req-api-0012) [REQ-API-0013](requirements/API.md#req-api-0013) [REQ-API-0014](requirements/API.md#req-api-0014) [REQ-API-0015](requirements/API.md#req-api-0015) [REQ-API-0016](requirements/API.md#req-api-0016) [REQ-API-0025](requirements/API.md#req-api-0025) [REQ-API-0026](requirements/API.md#req-api-0026) [REQ-API-0027](requirements/API.md#req-api-0027) [REQ-BST-0050](requirements/BST.md#req-bst-0050) [REQ-DIA-0040](requirements/DIA.md#req-dia-0040) [REQ-LRN-0073](requirements/LRN.md#req-lrn-0073) [REQ-SEC-0010](requirements/SEC.md#req-sec-0010) [REQ-SEC-0014](requirements/SEC.md#req-sec-0014) [REQ-SEC-0016](requirements/SEC.md#req-sec-0016) [REQ-STO-0018](requirements/STO.md#req-sto-0018) [REQ-UX-0013](requirements/UX.md#req-ux-0013)
 
 <details><summary>Regeln und Abnahmekriterien</summary>
 
@@ -7661,6 +7819,12 @@ Die Importaktion muss genau eine Quelle akzeptieren und deren Inhalt als JSON-Ob
 
 **Abnahme** Eine Objektübergabe und dasselbe Objekt als JSON liefern dieselben Daten. Mehrere Quellen, Nichtobjekte, Syntaxfehler und nicht unterstützte Ziele werden abgewiesen. (UC-0012)
 
+**REQ-DIA-0040 · Wertungs- und Kalibrierungsnachweise für einen AC-Tag**
+
+Die nur lesende Adminaktion `review_ac_day` muss gespeicherte AC-Wertungen und nachweisbare η-Beteiligung getrennt von der erneuten Prüfung der heute verfügbaren Messpaare zeigen.
+
+**Abnahme** Abweichende nachträgliche Messungen lassen den gespeicherten AC-Score und Lerndaten unverändert. Bei fehlender Ausgabe oder fehlender AC-Bindung der Prognose bleiben separat quellengebundene Belege sichtbar. Ohne passenden Trainingsnachweis bleibt die damalige η-Beteiligung ungeklärt. Die Paarprüfung benennt fehlende Stunden, zu geringe Last, Nähe zum AC-Limit und Werte außerhalb des η-Bands. (UC-0013)
+
 **REQ-LRN-0073 · Begrenzte Bias-Rücksetzung**
 
 reset_day_ahead_bias darf ausschließlich die gelernten θ-Zellen löschen.
@@ -7714,7 +7878,8 @@ unterscheiden sich im Fehlerbild:
 
 - **Einzelziel-Aktionen** (`import_bootstrap`, `rollback_learners`,
   `reset_day_ahead_bias`, `install_dashboard`, `suggest_shade_groups`,
-  `get_shade_profile`, `get_issued_forecast`, `review_dc_day`, `run_bootstrap`) lösen über
+  `get_shade_profile`, `get_issued_forecast`, `review_dc_day`, `review_ac_day`,
+  `review_forecast_leads`, `run_bootstrap`) lösen über
   `_resolve_single_coordinator` genau **einen** Coordinator auf und verlangen bei
   mehreren Anlagen ein explizites `entry_id`. Das betrifft **alle schreibenden**
   Aktionen und zusätzlich die lesenden, die sich auf genau eine Anlage beziehen
@@ -7739,6 +7904,8 @@ bzw. `OPTIONAL`).
 | Aktion | Antwort | Wirkung | Definition |
 |---|---|---|---|
 | `get_forecast` | `ONLY` | servierte Kurve (15-min + stündlich), Bänder nur wenn vorhanden — inkl. `band_source`/`band_source_by_day` | §14.4, §11.2 |
+| `review_ac_day` | `ONLY` | Admin, abgeschlossenen AC-Tag und Messwege aus Archiv und Recorder prüfen, ohne Speicherung | §15.2 |
+| `review_forecast_leads` | `ONLY` | Admin, lokale Vorlaufdaten eines abgeschlossenen Ortstags exportieren | §15.2 |
 | `review_dc_day` | `ONLY` | Admin, geschlossenen DC-Tag aus Archiv und Recorder prüfen, ohne Speicherung | §15.2 |
 | `get_issued_forecast` | `ONLY` | eingefrorene **as-issued**-Tageskurve aus dem 90-Tage-Ring (DC + `hourly_wh_ac`, `cloud_class_by_hour`, `applied_factor_by_hour`); Fehltreffer ist kein Fehler | §18.4, §16.2 |
 | `get_shade_profile` | `ONLY` | Verschattungsprofil für Modul/Datum **ohne** Änderung der Live-Auswahl und ohne den Memo zu verdrängen | §17, §18.3 |
@@ -7750,7 +7917,7 @@ bzw. `OPTIONAL`).
 | `reset_day_ahead_bias` | `OPTIONAL` | alle gelernten θ-Zellen löschen; die Kurve fällt sofort auf Physik + Shademap | §9.5 |
 | `install_dashboard` | `OPTIONAL` | Observability-Dashboard mit den echten Entity-IDs schreiben (Marker-Gate, idempotent) | §18.2 |
 
-**Berechtigungen.** Für `review_dc_day`, `run_bootstrap` einschließlich Probelauf,
+**Berechtigungen.** Für `review_dc_day`, `review_ac_day`, `review_forecast_leads`, `run_bootstrap` einschließlich Probelauf,
 `import_bootstrap`, `rollback_learners`, `reset_day_ahead_bias` und
 `install_dashboard` gilt der HA-Adminvertrag. Ein unbekannter oder nicht
 administrativer Benutzer wird vor Datei-, Recorder- und Netzwerkzugriff
@@ -7764,6 +7931,15 @@ Import-Modus), legen vorher einen Rollback-Snapshot ab; `rollback_learners` lies
 aus demselben Ring. `reset_day_ahead_bias` ist bewusst ein **gezielter** Eingriff:
 es löscht nur die θ-Zellen und lässt Schalter, Shademap, Drift-Zustand und den
 Rollback-Ring unberührt.
+
+`review_ac_day` verlangt `date` im Format JJJJ-MM-TT, bei mehreren Anlagen zusätzlich `entry_id`. Die Antwort unter `result` enthält den Tagesstatus und bei prüfbarer Quelle die AC-Stundenwerte. `calibration.recorded` meldet `trained` nur mit passender gespeicherter Quelle und Tagesmarke, sonst `unverified`. Ohne archivierte Ausgabe oder ohne AC-Bindung der Prognose bleibt die erneute AC-Tagesprüfung gesperrt. Erhaltene Wertungs- und Trainingsbelege werden anhand ihrer jeweils eigenen Quellenbindung angezeigt. Ein vorhandener Ausreißer des Tagesmedians wird separat ausgewiesen. `calibration.pair_check` zeigt die aktuelle Prüfung vollständiger Stunden auf Mindestlast, Abstand zum Gruppenlimit und η-Band. Diese Prüfung belegt keine damalige Lernentscheidung. Die Aktion ändert weder Messungen noch Training oder Wertung und liest keine externen Dienste.
+
+`review_forecast_leads` verlangt ebenfalls `date` und bei mehreren Anlagen
+`entry_id`. Unter `result` stehen Datum und Status. Bei belegtem Zieltag
+folgen `schema_version: 1`, `evidence`, `checksum` und `summary`.
+Der Tag muss auch in der ursprünglichen Anlagenzeitzone beendet sein.
+`missing_capture` bedeutet fehlende Aufzeichnung. Es gibt keinen nachträglichen
+Abruf von Wetter oder Recorder und keine Änderung gespeicherter Lerndaten.
 
 ## §20 Konventionen und Inbetriebnahme-Checkliste
 
@@ -7871,7 +8047,7 @@ einem klaren Tag prüfen:
 <a id="req-qua-0032"></a>
 **REQ-QUA-0032** · Getrennte Testtage, vergleichbare Messintervalle, Referenzvektoren und Vertragswächter sichern die Bewertung ab. Die Werkzeugtests prüfen Installation, isolierten Browserstart, Freigabe am validierten Stand und Abweichungen von der Typfehler-Baseline.
 
-[REQ-EVA-0027](requirements/EVA.md#req-eva-0027) [REQ-EVA-0028](requirements/EVA.md#req-eva-0028) [REQ-EVA-0029](requirements/EVA.md#req-eva-0029) [REQ-EVA-0030](requirements/EVA.md#req-eva-0030) [REQ-EVA-0035](requirements/EVA.md#req-eva-0035) [REQ-EVA-0036](requirements/EVA.md#req-eva-0036) [REQ-EVA-0040](requirements/EVA.md#req-eva-0040) [REQ-EVA-0041](requirements/EVA.md#req-eva-0041) [REQ-EVA-0042](requirements/EVA.md#req-eva-0042) [REQ-EVA-0043](requirements/EVA.md#req-eva-0043) [REQ-EVA-0044](requirements/EVA.md#req-eva-0044) [REQ-EVA-0045](requirements/EVA.md#req-eva-0045) [REQ-EVA-0046](requirements/EVA.md#req-eva-0046) [REQ-EVA-0047](requirements/EVA.md#req-eva-0047) [REQ-EVA-0048](requirements/EVA.md#req-eva-0048) [REQ-EVA-0049](requirements/EVA.md#req-eva-0049) [REQ-EVA-0050](requirements/EVA.md#req-eva-0050) [REQ-EVA-0051](requirements/EVA.md#req-eva-0051) [REQ-EVA-0052](requirements/EVA.md#req-eva-0052) [REQ-EVA-0053](requirements/EVA.md#req-eva-0053) [REQ-EVA-0054](requirements/EVA.md#req-eva-0054) [REQ-MSR-0020](requirements/MSR.md#req-msr-0020) [REQ-QUA-0013](requirements/QUA.md#req-qua-0013) [REQ-QUA-0014](requirements/QUA.md#req-qua-0014) [REQ-QUA-0015](requirements/QUA.md#req-qua-0015) [REQ-QUA-0016](requirements/QUA.md#req-qua-0016) [REQ-QUA-0017](requirements/QUA.md#req-qua-0017) [REQ-QUA-0018](requirements/QUA.md#req-qua-0018) [REQ-QUA-0019](requirements/QUA.md#req-qua-0019) [REQ-QUA-0020](requirements/QUA.md#req-qua-0020) [REQ-QUA-0021](requirements/QUA.md#req-qua-0021) [REQ-QUA-0022](requirements/QUA.md#req-qua-0022) [REQ-QUA-0023](requirements/QUA.md#req-qua-0023) [REQ-QUA-0024](requirements/QUA.md#req-qua-0024) [REQ-QUA-0025](requirements/QUA.md#req-qua-0025) [REQ-QUA-0033](requirements/QUA.md#req-qua-0033) [REQ-QUA-0035](requirements/QUA.md#req-qua-0035) [REQ-QUA-0036](requirements/QUA.md#req-qua-0036) [REQ-QUA-0037](requirements/QUA.md#req-qua-0037) [REQ-QUA-0038](requirements/QUA.md#req-qua-0038) [REQ-QUA-0039](requirements/QUA.md#req-qua-0039) [REQ-QUA-0040](requirements/QUA.md#req-qua-0040) [REQ-QUA-0041](requirements/QUA.md#req-qua-0041) [REQ-QUA-0042](requirements/QUA.md#req-qua-0042) [REQ-QUA-0043](requirements/QUA.md#req-qua-0043) [REQ-QUA-0044](requirements/QUA.md#req-qua-0044) [REQ-QUA-0045](requirements/QUA.md#req-qua-0045) [REQ-QUA-0046](requirements/QUA.md#req-qua-0046) [REQ-QUA-0047](requirements/QUA.md#req-qua-0047) [REQ-QUA-0048](requirements/QUA.md#req-qua-0048) [REQ-QUA-0049](requirements/QUA.md#req-qua-0049) [REQ-QUA-0050](requirements/QUA.md#req-qua-0050) [REQ-REL-0010](requirements/REL.md#req-rel-0010) [REQ-SEC-0015](requirements/SEC.md#req-sec-0015)
+[REQ-EVA-0027](requirements/EVA.md#req-eva-0027) [REQ-EVA-0028](requirements/EVA.md#req-eva-0028) [REQ-EVA-0029](requirements/EVA.md#req-eva-0029) [REQ-EVA-0030](requirements/EVA.md#req-eva-0030) [REQ-EVA-0035](requirements/EVA.md#req-eva-0035) [REQ-EVA-0036](requirements/EVA.md#req-eva-0036) [REQ-EVA-0040](requirements/EVA.md#req-eva-0040) [REQ-EVA-0041](requirements/EVA.md#req-eva-0041) [REQ-EVA-0042](requirements/EVA.md#req-eva-0042) [REQ-EVA-0043](requirements/EVA.md#req-eva-0043) [REQ-EVA-0044](requirements/EVA.md#req-eva-0044) [REQ-EVA-0045](requirements/EVA.md#req-eva-0045) [REQ-EVA-0046](requirements/EVA.md#req-eva-0046) [REQ-EVA-0047](requirements/EVA.md#req-eva-0047) [REQ-EVA-0048](requirements/EVA.md#req-eva-0048) [REQ-EVA-0049](requirements/EVA.md#req-eva-0049) [REQ-EVA-0050](requirements/EVA.md#req-eva-0050) [REQ-EVA-0051](requirements/EVA.md#req-eva-0051) [REQ-EVA-0052](requirements/EVA.md#req-eva-0052) [REQ-EVA-0053](requirements/EVA.md#req-eva-0053) [REQ-EVA-0054](requirements/EVA.md#req-eva-0054) [REQ-EVA-0064](requirements/EVA.md#req-eva-0064) [REQ-MSR-0020](requirements/MSR.md#req-msr-0020) [REQ-QUA-0013](requirements/QUA.md#req-qua-0013) [REQ-QUA-0014](requirements/QUA.md#req-qua-0014) [REQ-QUA-0015](requirements/QUA.md#req-qua-0015) [REQ-QUA-0016](requirements/QUA.md#req-qua-0016) [REQ-QUA-0017](requirements/QUA.md#req-qua-0017) [REQ-QUA-0018](requirements/QUA.md#req-qua-0018) [REQ-QUA-0019](requirements/QUA.md#req-qua-0019) [REQ-QUA-0020](requirements/QUA.md#req-qua-0020) [REQ-QUA-0021](requirements/QUA.md#req-qua-0021) [REQ-QUA-0022](requirements/QUA.md#req-qua-0022) [REQ-QUA-0023](requirements/QUA.md#req-qua-0023) [REQ-QUA-0024](requirements/QUA.md#req-qua-0024) [REQ-QUA-0025](requirements/QUA.md#req-qua-0025) [REQ-QUA-0033](requirements/QUA.md#req-qua-0033) [REQ-QUA-0035](requirements/QUA.md#req-qua-0035) [REQ-QUA-0036](requirements/QUA.md#req-qua-0036) [REQ-QUA-0037](requirements/QUA.md#req-qua-0037) [REQ-QUA-0038](requirements/QUA.md#req-qua-0038) [REQ-QUA-0039](requirements/QUA.md#req-qua-0039) [REQ-QUA-0040](requirements/QUA.md#req-qua-0040) [REQ-QUA-0041](requirements/QUA.md#req-qua-0041) [REQ-QUA-0042](requirements/QUA.md#req-qua-0042) [REQ-QUA-0043](requirements/QUA.md#req-qua-0043) [REQ-QUA-0044](requirements/QUA.md#req-qua-0044) [REQ-QUA-0045](requirements/QUA.md#req-qua-0045) [REQ-QUA-0046](requirements/QUA.md#req-qua-0046) [REQ-QUA-0047](requirements/QUA.md#req-qua-0047) [REQ-QUA-0048](requirements/QUA.md#req-qua-0048) [REQ-QUA-0049](requirements/QUA.md#req-qua-0049) [REQ-QUA-0050](requirements/QUA.md#req-qua-0050) [REQ-REL-0010](requirements/REL.md#req-rel-0010) [REQ-SEC-0015](requirements/SEC.md#req-sec-0015)
 
 <details><summary>Regeln und Abnahmekriterien</summary>
 
@@ -8000,6 +8176,12 @@ Die Phasenauswertung muss vorab deklarierte Viertelstunden je Modul und Schatten
 Die Schattenstichprobe muss eine eindeutige Folge gültiger Viertelstunden verwenden.
 
 **Abnahme** Leere, doppelte, rasterfremde oder physikalisch ungültige Wetterintervalle werden zurückgewiesen. (UC-0013)
+
+**REQ-EVA-0064 · Historischer Vergleich auf belegten Eingaben**
+
+Die lokale Auswertung muss bis zu 365 aufeinanderfolgende Ortstage aus archivierten Vorlaufexporten prüfen, fehlende Tage ausweisen und Kandidaten auf denselben belegten Ausgaben und Messwerten je Serie vergleichen.
+
+**Abnahme** Bei einem gültigen Export in einem Jahresplan bleiben 364 Tage offen. Eine beschädigte Eingabe sperrt die Auswertung. Für die kurzen Vorläufe verwenden alle Persistenzvarianten ausschließlich zur Ausgabe bekannte Messmerkmale. Das Ergebnis kann kein Modell freischalten. (UC-0013)
 
 **REQ-MSR-0020 · Anlagengebundene Datenaufnahme**
 
@@ -8220,6 +8402,17 @@ Datenverfügbarkeit und, wo vorhanden, Bandgüte getrennt berichtet. Ein
 Nullnenner ergibt keine WAPE. Echte gemessene Nullen bleiben im Vergleich.
 Eine fehlende Beobachtung oder ein Platzhalter für unbrauchbare Wetterdaten
 gilt nie als Nullmessung. Überlappende Ausgaben zählen nicht als unabhängige Tage.
+
+**Historische Vorlaufdaten.** Das lokale Werkzeug `scripts.validation.forecast_leads`
+prüft einen vorgegebenen Zeitraum von einem bis 365 Ortstagen aus
+Tagesexporten nach §19. Es nennt fehlende Tage und Datei-Prüfsummen,
+trennt die Vergleichsserien und prüft je Serie Ausgaben und Messungen nach
+§15.2. Für die Vorläufe unter zwei Stunden vergleicht es die Ausgabe mit
+drei Persistenzvarianten auf denselben Viertelstunden mit beiden belegten
+Panelverhältnissen. Die Kennzahl `wape` im Kandidatenvergleich ist ein
+Verhältnis, `wape_pct` in der Zusammenfassung ein Prozentwert.
+Fehlende historische Merkmale dürfen nicht mit späterem Wetter oder heutigen
+Lernwerten ergänzt werden. Der Bericht ist deskriptiv.
 
 **Entscheidung.** Nur die auf den vorab geplanten Intervallen vollständig
 vergleichbaren lokalen Testtage zählen. Ohne expliziten Teilplan muss jede

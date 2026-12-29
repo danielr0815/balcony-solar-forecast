@@ -53,6 +53,8 @@ class WeatherEvidence:
     fog_likely: bool = False
     persistent_damping: bool = False
     forecast_regime: str = "unknown"
+    # Same eligible channels as residual_ratio, weighted by their reference watts.
+    sum_ratio: float | None = None
 
     def to_dict(self) -> dict[str, object]:
         return {name: getattr(self, name) for name in self.__dataclass_fields__}
@@ -190,6 +192,7 @@ class PanelWeatherMonitor:
                                forecast_regime=frame.forecast_regime,
                                fog_likely=(persistent and frame.forecast_class == "fog"
                                            and frame.forecast_regime == "visibility_fog"),
+                               sum_ratio=sum(p.watts for p in usable) / sum(p.reference_watts for p in usable),
                                persistent_damping=persistent)
 
 

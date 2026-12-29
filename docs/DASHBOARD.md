@@ -520,3 +520,92 @@ Fehlen historische Belege, bleibt die Auswertung eingeschränkt.
 Im Diagnosedownload dokumentiert `shadow_trial.wall_phases` die gemeinsamen
 Viertelstunden von M4 und M8 vor, während und nach dem Übergang zur Hauswand.
 Nur ab Einführung dieser Archivierung stehen die Werte zur Verfügung.
+
+## Wie gut war die Prognose?
+
+Für die Tagesansicht genügt die Power-History-Karte. Für die genauere
+Prüfung stehen zwei nur lesende Adminaktionen zur Verfügung.
+
+### Änderungen der Tagesprognose
+
+Öffne in der Tagesansicht der Power-History-Karte **Änderungen der
+Tagesprognose**. Dort siehst du die zuletzt gespeicherte Änderung gegenüber
+der Nachtprognose sowie alle verfügbaren Zwischenstände. AC und DC stehen
+getrennt in kWh. Die Zahl in Klammern gibt die Änderung seit dem jeweils
+vorigen Eintrag an. Die Uhrzeit gilt für den Anlagenstandort.
+
+Die Hinweise zeigen, ob sich Wetterdaten, Lernstand oder beide geändert
+haben. Wählt das Wetter nur eine andere bereits gelernte Korrektur aus,
+erscheint der Wetterhinweis. Wie viel jede Eingabe beigetragen hat, lässt sich daraus nicht
+ablesen. Fehlen die Belege, erscheint „Grund unbekannt“. Bei älteren
+Archiven kann der Verlauf erst mit der ersten gespeicherten Folgeausgabe
+beginnen. Die Tagesprognose kann von der Summe der Viertelstunden abweichen,
+weil die kurzfristige Korrektur nur in der Verlaufskurve steckt.
+
+Für Automationen liefert `get_issued_forecast` mit `include_history: true`
+die Liste `daily_revisions`, sofern Tageswerte vorliegen.
+
+### Einen AC-Tag prüfen
+
+In Home Assistant unter **Entwicklerwerkzeuge → Aktionen → AC-Tag prüfen** ein abgeschlossenes lokales Datum wählen. Die Aktion ist für Administratoren verfügbar. Bei mehreren Anlagen zusätzlich den Konfigurationseintrag angeben.
+
+```yaml
+action: balcony_solar_forecast.review_ac_day
+data:
+  date: "2026-09-08"
+```
+
+Unter `result.hourly` stehen die ursprünglich ausgegebene AC-Prognose und die erneut aus dem Recorder gelesene Anlagenmessung in Wh. Der Tagesfehler ist Prognose minus Messung. `stored_score` zeigt eine noch gespeicherte Wertung. Auch ohne archivierte Prognose können ein gespeicherter Score und ein Trainingsbeleg noch vorhanden sein. Eine Lücke oder abgelaufene Fünfminutenstatistiken können verhindern, dass sich diese Wertung heute erneut belegen lässt. `calibration` weist belegte Lernbeiträge und die heute prüfbaren AC/DC-Paare separat aus.
+
+Optional im Einrichtungsassistenten pro Wechselrichter dessen AC-Ausgangsleistung angeben. Bei einer bestehenden Anlage im erweiterten Standortobjekt das Feld `ac_actual_entity` der jeweiligen Gruppe ergänzen. Geeignet ist ein eigener, bei Erzeugung positiver Leistungssensor in W oder kW. Den Anlagenzähler weiterhin separat angeben.
+
+`inverters.paths.site_minus_inverter_wh` zeigt, wie viel mehr oder weniger der Anlagenzähler auf gemeinsamen Intervallen meldet als alle Wechselrichter zusammen. Der Wert −8 Wh bedeutet, dass der Anlagenzähler 8 Wh weniger erfasst hat. Unter `with_dc` lassen sich beide AC/DC-Verhältnisse auf denselben Intervallen vergleichen. Abweichungen können auch an der Messung oder Gerätefirmware liegen. Schlafende Geräte und Messlücken erzeugen keine künstlichen Nullwerte. Die Prüfung verändert weder Lernwerte noch Prognose.
+
+### Prognosefehler nach Vorlauf vergleichen
+
+Aktiviere das Scoreboard und ordne jedem Modul einen eigenen DC-Leistungssensor
+zu. Im Diagnosedownload zeigt `forecast_leads` die letzten 14 abgeschlossenen
+Tage. Vergleiche bei `leads` zunächst `common_targets`. Dort haben alle sechs
+Vorläufe dieselben Viertelstunden vorhergesagt. Die Vorläufe sind Mindestwerte.
+Bei 15 Minuten liegt die Ausgabe 15 bis knapp 30 Minuten vor Messbeginn.
+
+- `raw_wh` ist die Rohprognose, `day_ahead_wh` die langsam korrigierte Prognose
+  und `served_wh` die ausgegebene Prognose, jeweils in Wh pro Viertelstunde.
+- `mae_wh` misst den mittleren absoluten Fehler. Positiver `bias_wh` bedeutet
+  Überschätzung. `wape_pct` bezieht die absolute Abweichung auf den Ertrag.
+- `matched` zählt Messpaare. `coverage_pct` bezieht sie auf die geplanten
+  Tageslichtintervalle erfasster Tage. Prüfe deshalb auch die Tagesliste.
+  Ein schlafender Wechselrichter liefert keine Nullmessung.
+
+Für einen längeren Vergleich regelmäßig abgeschlossene Tage exportieren.
+Der Puffer umfasst 45 Zieltage einschließlich schon angelegter Folgetage.
+Beim Abschalten des Scoreboards pausiert die Erfassung. Die Aktion liest
+vorhandene Daten und kann eine fehlende Prognose nicht nachträglich erzeugen.
+
+```yaml
+action: balcony_solar_forecast.review_forecast_leads
+data:
+  date: "2026-09-08"
+```
+
+Speichere die Antwort oder ihren `result`-Inhalt als `2026-09-08.json` in
+einem privaten Verzeichnis je Anlage. Die Daten enthalten Zeitreihen und
+können Rückschlüsse auf die Anlage zulassen. Keine Dateien veröffentlichen.
+Starte im Projektverzeichnis beispielsweise
+
+```sh
+python -m scripts.validation.forecast_leads /pfad/zum/privaten/archiv --start 2025-09-09 --end 2026-09-08
+```
+
+Das Werkzeug prüft bis zu 365 Tage einschließlich beider Grenzen. Es weist
+fehlende Tage aus und trennt Versionen, Modellverträge, Konfigurationen,
+Messquellen und Zeitzonen. `persistence` vergleicht die bisherige Ausgabe mit
+Varianten auf Basis der Gesamtabweichung, des robusten Panelverhältnisses
+und des Panelverhältnisses mit Wetterklasse. Sein `wape` ist ein Anteil.
+0,10 bedeutet 10 %. Die Varianten verwenden nur Eingaben, die damals vorlagen.
+
+Bereits vorhandene Originalprognosen eignen sich auch vor Ablauf eines Jahres
+für einen rückblickenden Vergleich. Ältere Stundenarchive ohne diese
+Vorlaufdaten erlauben nur die dort belegten Zeitfenster. Eine Freigabe
+erfordert eine unabhängige Testperiode und die [Kriterien aus §21](SPEC.md).
+Keine der Prüfungen verändert das aktive Modell.

@@ -60,6 +60,8 @@ class ForecastGeneration:
     fetched_at: datetime | None
     last_error: str | None
     ac_meter_source: str | None
+    # Private identities of the series, local weather and day-ahead learners.
+    daily_origin: tuple[str, ...] | None = None
 
 
 def has_current_time_zone(coord: Any, generation: ForecastGeneration) -> bool:

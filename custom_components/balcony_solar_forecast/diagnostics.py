@@ -106,8 +106,10 @@ async def async_get_config_entry_diagnostics(
     diagnostics["scoreboard"] = async_redact_data(
         _scoreboard_summary(coordinator, scoreboard_data), TO_REDACT
     )
-    from . import _dc_review
+    from . import _dc_review, _lead_time
 
+    if hasattr(getattr(coordinator, "_store", None), "lead_day"):
+        diagnostics["forecast_leads"] = _lead_time.diagnostics(coordinator)
     if days := _dc_review.recent(coordinator):
         diagnostics["dc_reviews"] = days
     if exclusions := _dc_review.exclusions(coordinator):
