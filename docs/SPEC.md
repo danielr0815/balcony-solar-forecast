@@ -1,6 +1,6 @@
 # Spezifikation: Balcony Solar Forecast — Mehrebenen-PV-Prognose mit Selbstlernen
 
-> **Gilt für Version: 0.39.1** · Zuletzt aktualisiert: 2026-12-29
+> **Gilt für Version: 0.40.0** · Zuletzt aktualisiert: 2026-12-29
 >
 > Diese Spezifikation beschreibt **ausschließlich den Ist-Stand dieser Version**:
 > was die Integration `balcony_solar_forecast` heute tut und tun muss. Sie
@@ -1646,9 +1646,10 @@ strukturelle Kopien werden im selben Update aus `entry.options` entfernt.
 `async_update_entry` erhält die vollständig zusammengeführten `data`, keine
 `data_updates`. Genau der Update-Listener übernimmt das anschließende Neuladen.
 
-Nur **Laufzeitschalter** (Kill-Switches der Lernschichten §9, der Quantile
-§11.2, der Ensemble-Bänder §11.3) leben in
-den Options — ein strukturelles Feld dort verschattet `entry.data` dauerhaft.
+Die **Laufzeitschalter** für Lernschichten (§9), die optionale Begrenzung
+nächtlicher Lernschritte (§9.5), Quantile (§11.2) und Ensemble-Bänder
+(§11.3) liegen in `entry.options`. Strukturelle Felder dort würden die
+Angaben in `entry.data` dauerhaft überdecken.
 
 **Entry-Migration (Feststellung).** Die Integration implementiert aktuell
 **kein** `async_migrate_entry` — das Entry-Schema (`version = 1`) hat seit
@@ -2149,7 +2150,7 @@ gestufte Umsetzung. Die Herleitung der Referenzzahlen steht in `docs/HISTORIE.md
 <a id="req-wth-0025"></a>
 **REQ-WTH-0025** · Wetterklasse und solarer Tagesabschnitt bilden gemeinsame Lernzellen, bei einer neuen Klassifizierung wird der vorige Stand zuerst gesichert.
 
-[REQ-FCT-0001](requirements/FCT.md#req-fct-0001) [REQ-FCT-0002](requirements/FCT.md#req-fct-0002) [REQ-LRN-0004](requirements/LRN.md#req-lrn-0004) [REQ-LRN-0094](requirements/LRN.md#req-lrn-0094) [REQ-STO-0001](requirements/STO.md#req-sto-0001) [REQ-WTH-0016](requirements/WTH.md#req-wth-0016) [REQ-WTH-0017](requirements/WTH.md#req-wth-0017) [REQ-WTH-0018](requirements/WTH.md#req-wth-0018) [REQ-WTH-0019](requirements/WTH.md#req-wth-0019) [REQ-WTH-0020](requirements/WTH.md#req-wth-0020) [REQ-WTH-0021](requirements/WTH.md#req-wth-0021) [REQ-WTH-0026](requirements/WTH.md#req-wth-0026) [REQ-WTH-0027](requirements/WTH.md#req-wth-0027)
+[REQ-FCT-0001](requirements/FCT.md#req-fct-0001) [REQ-FCT-0002](requirements/FCT.md#req-fct-0002) [REQ-LRN-0004](requirements/LRN.md#req-lrn-0004) [REQ-LRN-0094](requirements/LRN.md#req-lrn-0094) [REQ-STO-0001](requirements/STO.md#req-sto-0001) [REQ-WTH-0016](requirements/WTH.md#req-wth-0016) [REQ-WTH-0017](requirements/WTH.md#req-wth-0017) [REQ-WTH-0018](requirements/WTH.md#req-wth-0018) [REQ-WTH-0019](requirements/WTH.md#req-wth-0019) [REQ-WTH-0020](requirements/WTH.md#req-wth-0020) [REQ-WTH-0021](requirements/WTH.md#req-wth-0021) [REQ-WTH-0026](requirements/WTH.md#req-wth-0026) [REQ-WTH-0027](requirements/WTH.md#req-wth-0027) [REQ-WTH-0044](requirements/WTH.md#req-wth-0044) [REQ-WTH-0045](requirements/WTH.md#req-wth-0045)
 
 <details><summary>Regeln und Abnahmekriterien</summary>
 
@@ -2197,7 +2198,7 @@ Gemessene Sicht unter 1000 Metern oder tiefe Bewölkung oberhalb der Nebelschwel
 
 **REQ-WTH-0018 · Fehlende Sichtweite**
 
-Fehlende Sichtweite muss als unbekannt behandelt werden.
+Fehlende, negative oder ungültige Sichtweite muss als unbekannt behandelt werden.
 
 **Abnahme** Im ansonsten gleichen Wetterfall führt numerisch null Meter zur Nebelklasse und ein fehlendes Sichtfeld löst die Sichtregel nicht aus. (UC-0010)
 
@@ -2231,6 +2232,18 @@ Die Wolkenklassifikation muss für ihre unterstützten Wetterlagen ausschließli
 
 **Abnahme** Jedes ausgewertete Wetterbeispiel liefert eine der vier zulässigen Klassen. (UC-0010)
 
+**REQ-WTH-0044 · Wetterlage und Sichtnachweis**
+
+Die Wetterdiagnose muss vorhergesagte Sicht unter 1000 Metern von tiefer Winterbewölkung, fehlender Sichtangabe und wechselnder Bewölkung unterscheiden. Der lokale Nebelverdacht setzt zusätzlich zur anhaltenden Abschwächung einen gültigen Sichtnebelhinweis voraus.
+
+**Abnahme** Bei identischer tiefer Wolkendecke und anhaltender Abschwächung löst eine Sichtprognose von 999 Metern einen Verdacht aus, 1000 Meter oder eine fehlende Angabe dagegen nicht. Eine echte Sicht von null Metern bleibt gültig. (UC-0010)
+
+**REQ-WTH-0045 · Wechsel innerhalb einer Wetterklasse**
+
+Neue Nachtprognosen müssen auch den Wechsel der Wetterlage innerhalb derselben Lernklasse als Übergang erkennen und solche Stunden vom Bias- und Quantiltraining ausschließen. Die prognostizierte Energie und die bisherige Klassenbezeichnung bleiben erhalten.
+
+**Abnahme** Eine vollständige Stunde mit Übergang zwischen Sichtnebel und tiefen Wolken behält ihre Klasse fog und erscheint als wechselhaft. Auch bei stündlich gleichbleibendem Wolken- und Sichtkontext muss ein Wechsel des Klarheitsindex über die Aufhellungsgrenze bei tiefen Winterwolken erkannt werden. Eine einheitliche Stunde bleibt lernfähig. Altarchive erhalten keine nachträglich abgeleiteten Wetterangaben. (UC-0010)
+
 </details>
 
 Day-ahead-Bias (§9.5), Quantilbänder (§11.1), Scoreboard-Strata (§15.2) und der
@@ -2259,13 +2272,29 @@ willkürlich — ein März-Hochnebel landet in der `overcast`- statt in der
 `fog`-Zelle — und wird dokumentiert statt auf historische Nebelhäufigkeit
 gefittet.
 
-**Keine Sentinel-Werte.** Eine fehlende Sichtweite ist **unbekannt** (`None`),
-nicht „0 m": die Nebel-Regel feuert nur auf eine **gemessene** Sicht unter
+**Keine Sentinel-Werte.** Fehlende, negative und ungültige Sichtweiten gelten
+als **unbekannt** (`None`). Der Sichtnebelhinweis erfordert gültige Sicht unter
 `FOG_VISIBILITY_M` — ein echter 0-m-Wert ist dichter Nebel, eine
 Provider-Lücke dagegen kein Nebelbeleg und löst die Regel nie aus (sonst
 klassifizierte jede Datenlücke als Nebel und vergiftete die fog-Zelle). Der
 Bootstrap (§12.4) mappt das Alt-Sentinel `0,0` historischer Daten weiterhin
 auf „unbekannt".
+
+**Wetterlage für die Diagnose und das Training.** Die Lernklasse `fog`
+umfasst sowohl vorhergesagte Sicht unter 1000 m (`visibility_fog`) als
+auch die winterliche Tiefbewölkung (`low_cloud`). Bei tiefer Bewölkung
+und Sicht ab 1000 m kennzeichnet `low_cloud_breaks` einen möglichen
+Aufhellungsabschnitt mit vorhandenem GHI, mindestens 5° Sonnenhöhe zur
+Intervallmitte und k_c > 0,30. Fehlt die Sichtangabe, tragen beide
+Wolkenlagen die Endung `_unknown_visibility`. Eine Sicht von genau 0 m
+ist gültig. Für andere Lernklassen gilt ihr bisheriger Name als Wetterlage.
+Bei fehlender nutzbarer Prognose meldet die Panel-Diagnose `unknown`.
+
+Wechselt die Wetterlage innerhalb einer vollständigen Stunde, zeichnet
+die Nachtprognose `changing` auf. Die vorherrschende Wolkenklasse bleibt
+für die Auswertung erhalten. Die Stunde scheidet für das Lernen von Bias
+und Quantilen aus. Alte Ausgaben ohne Wetterdetail bleiben unverändert.
+Die Kennungen der Lernzellen, ihre Faktoren und der Klassifikator 3 bleiben erhalten.
 
 `CLASSIFIER_VERSION` versioniert die **Bedeutung** dieser Klassen. Eine Änderung
 veraltet alle je Klasse gelernten Inhalte semantisch und geht deshalb in den
@@ -2997,7 +3026,7 @@ DC-Modulbezug sowie Ratenbegrenzung und zeitliches Abklingen gelten weiter.
 <a id="req-lrn-0079"></a>
 **REQ-LRN-0079** · θ lernt je eindeutiger Wetter- und Sonnenzeitzelle gegen die gemessene Teilmenge der Slow-only-Kurve und wirkt erst nach ausreichendem Training.
 
-[REQ-DIA-0004](requirements/DIA.md#req-dia-0004) [REQ-LRN-0039](requirements/LRN.md#req-lrn-0039) [REQ-LRN-0040](requirements/LRN.md#req-lrn-0040) [REQ-LRN-0041](requirements/LRN.md#req-lrn-0041) [REQ-LRN-0042](requirements/LRN.md#req-lrn-0042) [REQ-LRN-0043](requirements/LRN.md#req-lrn-0043) [REQ-LRN-0044](requirements/LRN.md#req-lrn-0044) [REQ-LRN-0045](requirements/LRN.md#req-lrn-0045) [REQ-LRN-0046](requirements/LRN.md#req-lrn-0046) [REQ-LRN-0083](requirements/LRN.md#req-lrn-0083) [REQ-LRN-0091](requirements/LRN.md#req-lrn-0091) [REQ-LRN-0092](requirements/LRN.md#req-lrn-0092) [REQ-LRN-0093](requirements/LRN.md#req-lrn-0093)
+[REQ-DIA-0004](requirements/DIA.md#req-dia-0004) [REQ-LRN-0039](requirements/LRN.md#req-lrn-0039) [REQ-LRN-0040](requirements/LRN.md#req-lrn-0040) [REQ-LRN-0041](requirements/LRN.md#req-lrn-0041) [REQ-LRN-0042](requirements/LRN.md#req-lrn-0042) [REQ-LRN-0043](requirements/LRN.md#req-lrn-0043) [REQ-LRN-0044](requirements/LRN.md#req-lrn-0044) [REQ-LRN-0045](requirements/LRN.md#req-lrn-0045) [REQ-LRN-0046](requirements/LRN.md#req-lrn-0046) [REQ-LRN-0083](requirements/LRN.md#req-lrn-0083) [REQ-LRN-0091](requirements/LRN.md#req-lrn-0091) [REQ-LRN-0092](requirements/LRN.md#req-lrn-0092) [REQ-LRN-0093](requirements/LRN.md#req-lrn-0093) [REQ-LRN-0120](requirements/LRN.md#req-lrn-0120) [REQ-LRN-0121](requirements/LRN.md#req-lrn-0121)
 
 <details><summary>Regeln und Abnahmekriterien</summary>
 
@@ -3015,7 +3044,7 @@ Der Day-ahead-Lerner muss pro Wolkenklasse und solarem Tagesabschnitt einen RLS-
 
 **REQ-LRN-0040 · Einheitliches Stundenlabel**
 
-Bias und Quantile dürfen eine Stunde nur bei vier verwendbaren Viertelstunden mit derselben Wolkenklasse und demselben solaren Tagesabschnitt trainieren.
+Bias und Quantile dürfen eine Stunde nur bei vier verwendbaren Viertelstunden mit derselben Wolkenklasse, bei neuen Ausgaben derselben Wetterlage und demselben solaren Tagesabschnitt trainieren.
 
 **Abnahme** Eine Stunde mit drei klaren und einer bedeckten Viertelstunde bleibt für beide Zelltrainings unbenutzt. (UC-0010)
 
@@ -3079,11 +3108,23 @@ Ein RLS-Trainingslauf muss einen neuen Zustand mit unveränderter Schemaversion 
 
 **Abnahme** Nach einem gültigen Beispiel enthält die ursprüngliche Zellentabelle weiter keine Zellen und die Ausgangsversion bleibt erhalten. (UC-0010)
 
+**REQ-LRN-0120 · Begrenzte nächtliche Lernschritte**
+
+Bei ausdrücklich gewählter Schrittbegrenzung muss die nächtliche RLS-Aktualisierung jeder bereits anwendbaren Zelle die Änderung ihres Faktors je akzeptierter Tagesbeobachtung auf ±0,15 begrenzen. Kovarianz, Zählung, Ablehnungsregeln und globales Faktorband bleiben erhalten.
+
+**Abnahme** Nach Wiederöffnung mit θ = 0,5 liefert ein Beobachtungsverhältnis von 1,4 höchstens 0,65. Die Gegenrichtung ist ebenfalls begrenzt. Wiederholte gleichgerichtete Beobachtungen erlauben weitere Anpassungen. Ohne Auswahl sowie für die ersten drei Proben bleibt die bisherige Rekursion erhalten. (UC-0010)
+
+**REQ-LRN-0121 · Ausdrückliche Wahl der Schrittbegrenzung**
+
+Die Option `limit_day_ahead_updates` muss bei bestehenden und neuen Anlagen standardmäßig aus sein. Ihre Änderung muss in Diagnose und Vergleichsserie erkennbar sein und vorhandene Faktoren, Quantile und Geometrie erhalten.
+
+**Abnahme** Nur ein ausdrücklich gesetztes true aktiviert den Schutz. Das Speichern, erneute Öffnen und Deaktivieren erhält die übrigen Einstellungen. Eine alte Anlage behält ohne Auswahl dieselbe Berechnungsidentität. (UC-0010)
+
 </details>
 
 Bias und Quantile lernen nur dann aus einer Stunde, wenn alle vier
-verwendbaren Viertelstunden dieselbe Wolkenklasse und denselben solaren
-Tagesabschnitt haben. Für die Wetterstatistik der Ausgabe zählt bei einem
+verwendbaren Viertelstunden dieselbe Wolkenklasse, bei neuen Ausgaben
+dieselbe Wetterlage (§8) und denselben solaren Tagesabschnitt haben. Für die Wetterstatistik der Ausgabe zählt bei einem
 Wechsel die Klasse mit der höchsten Summe der prognostizierten DC-Energie
 in der Stunde. Bei Gleichstand zählt die erste dieser Klassen. Die
 physikalische Offline-Wiedergabe verwendet dieselbe Zuordnung.
@@ -3114,6 +3155,16 @@ nächtlich trainiert, per Default aktiv, über den Options-Flow abschaltbar.
   `DAY_AHEAD_BIAS_NEUTRAL`.
 - **Clamps:** das gelernte θ liegt in
   `[DAY_AHEAD_BIAS_MIN, DAY_AHEAD_BIAS_MAX]`.
+- **Optionale Schrittbegrenzung.** Nur die ausdrückliche Wahl von
+  `limit_day_ahead_updates` im Optionsdialog aktiviert den Testbetrieb.
+  Ab drei zuvor akzeptierten Lerntagen begrenzt das Nachttraining jede
+  weitere Änderung auf ±0,15 gegenüber dem vorigen θ. Das gilt auch
+  nach Wiederöffnung der Kovarianz. Der globale Faktorbereich bleibt
+  verbindlich. Kovarianz und Zähler folgen der bisherigen Rekursion.
+  Die ersten drei Beobachtungen, die Ablehnungsregeln und Bootstrap
+  bleiben unverändert. Die Option ist standardmäßig aus. Ihr Wechsel
+  ändert die Vergleichsserie und erscheint im Lernstatus der Diagnose.
+  Er setzt weder Bias noch Quantile, Drift oder Schattenkarte zurück.
 - **Vergessensfaktor** λ = `RLS_FORGETTING_FACTOR`.
 - Angewandt wird θ **stetig** über die Abschnittsgrenzen (§8).
 - Ein vom Drift-Monitor automatisch deaktivierter Day-ahead-Lerner wird weder
@@ -5284,7 +5335,7 @@ dann keinen Overlay statt eines stillen Altwerts (§13).
 <a id="req-dia-0027"></a>
 **REQ-DIA-0027** · Der redigierte Diagnosedownload dokumentiert Lernstand, Bandbereitschaft und den nur beobachtenden Panelindikator aus dem passenden Rechenstand.
 
-[REQ-DIA-0014](requirements/DIA.md#req-dia-0014) [REQ-DIA-0015](requirements/DIA.md#req-dia-0015) [REQ-DIA-0016](requirements/DIA.md#req-dia-0016) [REQ-DIA-0024](requirements/DIA.md#req-dia-0024) [REQ-DIA-0031](requirements/DIA.md#req-dia-0031) [REQ-DIA-0032](requirements/DIA.md#req-dia-0032) [REQ-DIA-0034](requirements/DIA.md#req-dia-0034) [REQ-SEC-0003](requirements/SEC.md#req-sec-0003)
+[REQ-DIA-0014](requirements/DIA.md#req-dia-0014) [REQ-DIA-0015](requirements/DIA.md#req-dia-0015) [REQ-DIA-0016](requirements/DIA.md#req-dia-0016) [REQ-DIA-0024](requirements/DIA.md#req-dia-0024) [REQ-DIA-0031](requirements/DIA.md#req-dia-0031) [REQ-DIA-0032](requirements/DIA.md#req-dia-0032) [REQ-DIA-0034](requirements/DIA.md#req-dia-0034) [REQ-EVA-0060](requirements/EVA.md#req-eva-0060) [REQ-SEC-0003](requirements/SEC.md#req-sec-0003)
 
 <details><summary>Regeln und Abnahmekriterien</summary>
 
@@ -5330,6 +5381,12 @@ Der Diagnosedownload muss fehlende oder fehlerhafte Auskunftsgeber blockweise al
 
 **Abnahme** Ohne Coordinator weist die Antwort coordinator_missing aus, bei einzelnen Getterfehlern bleiben andere Blöcke abrufbar. (UC-0014)
 
+**REQ-EVA-0060 · Aktualität und Ausschlüsse des DC-Betriebsfensters**
+
+Der Tages-MAE-Sensor und die Diagnose müssen die Fensterfehler je Datum sowie gleich gewichtete Mittelwerte, Stundenabdeckung, Datenalter und Ausschlüsse über höchstens 14 abgeschlossene Ortskalendertage ausweisen.
+
+**Abnahme** Zwei zugelassene Fenster mit −10 und +100 Wh ergeben 55 Wh MAE und +45 Wh Bias. Fehlt der Quellennachweis zu einer älteren Ausgabe, erscheint auch ohne gespeicherten Bericht `unverified_binding`. Teilvergleiche und zurückgezogene oder abgelaufene Tage zählen weder zum Mittel noch zum Bezugsdatum. Ohne zugelassene Fenster bleiben Fehler und Alter unbekannt. (UC-0013)
+
 **REQ-SEC-0003 · Redigierter Download**
 
 Der Diagnose-Export muss Standortkoordinaten auf oberster Ebene und in verschachtelten Daten redigieren.
@@ -5357,8 +5414,10 @@ behauptet. `unknown` gilt unter anderem bei ungültiger Zeit, veralteten oder
 zeitlich inkohärenten Kanälen, fehlender Prognose und unzureichender Vielfalt.
 
 `panel_weather.persistent_damping` meldet anhaltende lokale Abschwächung
-auch bei vorhergesagtem Sonnenschein. Bei aktueller Wetterklasse `fog`
-kennzeichnet zusätzlich `fog_likely` einen lokalen Nebelverdacht. Der Quotient
+auch bei vorhergesagtem Sonnenschein. Nur bei der Wetterklasse `fog`
+und der prognostizierten Wetterlage `forecast_regime: visibility_fog`
+kennzeichnet zusätzlich `fog_likely` einen lokalen Nebelverdacht.
+Tiefe Wolken allein reichen dafür nicht aus. Der Quotient
 aus Messung und Referenz muss in jeder nutzbaren Wechselrichtergruppe
 zehn Minuten durchgehend über 0,05 und unter 0,8 liegen. Eine gemeinsame
 Aufhellung, eine Lücke über 90 Sekunden, unzureichende Messqualität oder
@@ -5405,6 +5464,13 @@ Unload beendet den Zeitlistener; Rohframes gehen nicht in Recorder oder Store.
   Servier-Gate aus §11.1).
 - `scoreboard`- und `ensemble`-Blöcke sind konstruktionsbedingt koordinatenfrei,
   laufen aber dennoch durch den Redactor.
+- `scoreboard.dc_operating_window` und das gleichnamige recorderfreie Attribut
+  am Tages-MAE-Sensor zeigen den Energiefehler im gemeinsamen DC-Betriebsfenster
+  (§15.2). `by_date` unterscheidet gewertete Tage, Teilvergleiche und
+  Ausschlüsse. `latest`, `days_behind` und `stale` beziehen sich nur auf
+  gewertete Fenster. Die Aktualität des strengen Tageswerts bleibt separat.
+  Eine fehlende historische Quellenzuordnung erscheint auch ohne
+  gespeicherten Stundenbericht unter `dc_review_exclusions`.
 - Der `day_ahead_bias_status`-Sensor führt je Zelle zusätzlich `clamped: true`,
   wenn θ am Bandrand (`DAY_AHEAD_BIAS_MIN`/`MAX`) klebt.
 
@@ -5555,7 +5621,7 @@ Die Scoreboard-Schichtung muss die Tageswetterklasse aus passendem archiviertem 
 <a id="req-eva-0033"></a>
 **REQ-EVA-0033** · Zeitgerechte Ausgaben, passende Quellen und belegte Intervalle entscheiden einzeln über DC- und AC-Wertung, Randzeiten, Parallel- und Zählervergleiche.
 
-[REQ-API-0007](requirements/API.md#req-api-0007) [REQ-EVA-0009](requirements/EVA.md#req-eva-0009) [REQ-EVA-0010](requirements/EVA.md#req-eva-0010) [REQ-EVA-0011](requirements/EVA.md#req-eva-0011) [REQ-EVA-0012](requirements/EVA.md#req-eva-0012) [REQ-EVA-0013](requirements/EVA.md#req-eva-0013) [REQ-EVA-0014](requirements/EVA.md#req-eva-0014) [REQ-EVA-0015](requirements/EVA.md#req-eva-0015) [REQ-EVA-0016](requirements/EVA.md#req-eva-0016) [REQ-EVA-0017](requirements/EVA.md#req-eva-0017) [REQ-EVA-0018](requirements/EVA.md#req-eva-0018) [REQ-EVA-0019](requirements/EVA.md#req-eva-0019) [REQ-EVA-0020](requirements/EVA.md#req-eva-0020) [REQ-EVA-0021](requirements/EVA.md#req-eva-0021) [REQ-EVA-0022](requirements/EVA.md#req-eva-0022) [REQ-EVA-0023](requirements/EVA.md#req-eva-0023) [REQ-EVA-0024](requirements/EVA.md#req-eva-0024) [REQ-EVA-0025](requirements/EVA.md#req-eva-0025) [REQ-EVA-0037](requirements/EVA.md#req-eva-0037) [REQ-EVA-0038](requirements/EVA.md#req-eva-0038) [REQ-EVA-0039](requirements/EVA.md#req-eva-0039) [REQ-EVA-0055](requirements/EVA.md#req-eva-0055) [REQ-EVA-0056](requirements/EVA.md#req-eva-0056) [REQ-EVA-0057](requirements/EVA.md#req-eva-0057) [REQ-EVA-0058](requirements/EVA.md#req-eva-0058) [REQ-MSR-0014](requirements/MSR.md#req-msr-0014)
+[REQ-API-0007](requirements/API.md#req-api-0007) [REQ-EVA-0009](requirements/EVA.md#req-eva-0009) [REQ-EVA-0010](requirements/EVA.md#req-eva-0010) [REQ-EVA-0011](requirements/EVA.md#req-eva-0011) [REQ-EVA-0012](requirements/EVA.md#req-eva-0012) [REQ-EVA-0013](requirements/EVA.md#req-eva-0013) [REQ-EVA-0014](requirements/EVA.md#req-eva-0014) [REQ-EVA-0015](requirements/EVA.md#req-eva-0015) [REQ-EVA-0016](requirements/EVA.md#req-eva-0016) [REQ-EVA-0017](requirements/EVA.md#req-eva-0017) [REQ-EVA-0018](requirements/EVA.md#req-eva-0018) [REQ-EVA-0019](requirements/EVA.md#req-eva-0019) [REQ-EVA-0020](requirements/EVA.md#req-eva-0020) [REQ-EVA-0021](requirements/EVA.md#req-eva-0021) [REQ-EVA-0022](requirements/EVA.md#req-eva-0022) [REQ-EVA-0023](requirements/EVA.md#req-eva-0023) [REQ-EVA-0024](requirements/EVA.md#req-eva-0024) [REQ-EVA-0025](requirements/EVA.md#req-eva-0025) [REQ-EVA-0037](requirements/EVA.md#req-eva-0037) [REQ-EVA-0038](requirements/EVA.md#req-eva-0038) [REQ-EVA-0039](requirements/EVA.md#req-eva-0039) [REQ-EVA-0055](requirements/EVA.md#req-eva-0055) [REQ-EVA-0056](requirements/EVA.md#req-eva-0056) [REQ-EVA-0057](requirements/EVA.md#req-eva-0057) [REQ-EVA-0058](requirements/EVA.md#req-eva-0058) [REQ-EVA-0059](requirements/EVA.md#req-eva-0059) [REQ-MSR-0014](requirements/MSR.md#req-msr-0014)
 
 <details><summary>Regeln und Abnahmekriterien</summary>
 
@@ -5635,7 +5701,7 @@ Der Parallelversuch muss aus derselben veröffentlichten Generation eine zusätz
 
 Der stündliche Parallelvergleich muss nur gemeinsame Mess- und Prognosestunden der beiden Module derselben Konfiguration berücksichtigen.
 
-**Abnahme** Fehlt eine der beiden Messungen, trägt diese Stunde zu keinem Variantenfehler bei und getrennte Wetterstrata zählen nur den Stunden eindeutig zugeordnete Klassen. (UC-0013)
+**Abnahme** Fehlt eine der beiden Messungen, trägt diese Stunde zu keinem Variantenfehler bei. Wechsel der Wetterlage innerhalb einer Klasse schließen die Stunde nur aus der Wettergliederung des Parallelversuchs aus. Im Gesamtvergleich zählen vollständig gepaarte Stunden weiter. (UC-0013)
 
 **REQ-EVA-0021 · Geometrischer Viertelstundenplan**
 
@@ -5708,6 +5774,12 @@ Die DC-Nachprüfung muss je archivierter Wetterklasse die Stunden-MAE von Rohmod
 Die Diagnose darf eine Differenz zwischen beobachteter DC-Energie und bestätigtem Hoymiles-Tageszähler nur bei durchgehender Leistungsmessung über die belegten Zähleranstiege ausweisen.
 
 **Abnahme** Eine doppelte oder fehlende Innenmessung zeigt die Lücke. Fehlt der Anfang oder das Ende, entfällt der Zahlenvergleich. (UC-0013)
+
+**REQ-EVA-0059 · Fehler der DC-Energie im Betriebsfenster**
+
+Das Scoreboard muss die ausgegebene DC-Energie je geschlossenem Ortstag über dieselben vollständigen Produktionsstunden aller zugeordneten Messkanäle vergleichen. Mindestens drei gemeinsame Stunden und 75 % der Pflichtstunden sind erforderlich. Nur vollständige oder an allen fehlenden Rändern schlafkompatible Tage ohne Innenlücke zählen zum Mittel. Bei Teilanlagen muss jede für den Vergleich verwendete Modulkurve gültig sein.
+
+**Abnahme** Bei sieben von neun Stunden mit 1.470 Wh Prognose und 1.480 Wh Messung beträgt der Fensterfehler −10 Wh. Eine ungeklärte Randstunde erlaubt höchstens einen getrennten Teilvergleich, auch bei Ausfall eines Einzelports außerhalb des Fensters. Eine geänderte Pflichtstundenmenge oder fehlende RAW-Referenz sperrt die Wiederverwendung. Beginnt das erste positive Fünfminutenintervall um 05:30 Uhr, scheidet eine erst um 05:40 Uhr berechnete Ausgabe auch bei einem gespeicherten Bericht aus. Lücken im Fenster, fehlende Quellenbelege, verspätete Ausgaben und unplausible Messungen verhindern die Wertung. Strenge Tageswertung und Lernen bleiben unabhängig. (UC-0013)
 
 **REQ-MSR-0014 · Nachweis der Hoymiles-Ruhephasen**
 
@@ -5849,6 +5921,58 @@ erhalten. Solche Tage zählen nicht zum aktuellen nRMSE. Ein gemessener
 Fehler von null ist gültig. Die Kennzahl ändert weder die strenge
 Tageswertung noch das Lernen.
 
+**DC-Energie im Betriebsfenster.** `dc_operating_window` vergleicht pro
+geschlossenem Ortstag die Energiesummen auf denselben vollständigen
+Pflichtstunden aller gemessenen Module. In `by_date` ist `error_wh` die
+Differenz der im Stundenbericht auf 0,001 Wh gerundeten DC-Energien
+`forecast_paired_wh` minus `paired_wh`. Angebrochene Randstunden und
+Schätzungen fehlen auf beiden Seiten. Es gelten die Quellen-, Zeit-, Wetter-
+und Plausibilitätsprüfungen der DC-Stundenwertung. Die Auswertung liest die
+vorhandenen Berichte und Ausgaben ohne zusätzliche Recorder-Abfrage.
+
+Vor der Wiederverwendung müssen die RAW-Referenz, die ausgegebene korrigierte
+Kurve und die Pflichtstundenmenge weiterhin belegt sein. Bei Teilanlagen
+müssen die zur Summierung verwendeten Modulwerte beider Kurven einzeln
+endlich und nicht negativ sein. Jede positive Standortstunde benötigt
+Werte aller gemessenen Module. Der Vergleich prüft die Pflichtstunden auf
+hinzugekommene und entfallene Stunden. Dazu enthalten die DC-Berichte in
+`positive_meter_hours` die Stunden mit mindestens einem vollständig
+gemessenen positiven Modulwert. Fehlt diese Angabe im Altbericht, müssen
+Tageslicht und Prognose allein die gespeicherte Pflichtmenge erklären.
+
+Die Zeitprüfung berücksichtigt auch nach einem Neustart den Beginn des
+ersten positiven Fünfminutenintervalls aller Messkanäle
+(`first_positive_interval` in UTC, ohne positive Messung `null`). Eine
+Ausgabe nach diesem Zeitpunkt ist verspätet, auch wenn die erste vollständig
+gemessene Produktionsstunde später beginnt. Ein Altbericht ohne dieses Feld
+belegt die Rechtzeitigkeit nur für seine ursprüngliche Ausgabe. Bei einer
+nachträglich belegten späteren Berechnung muss diese spätestens zum Beginn
+des frühesten belegten Messintervalls abgeschlossen sein.
+Bei ungeklärtem Zeitbezug entfällt die Wertung mit `unverified`.
+
+Für `status: scored` sind mindestens drei vollständige gemeinsame Stunden
+und mindestens 75 % aller Pflichtstunden nötig. Alle Pflichtstunden sind
+belegt (`complete_hours`) oder ausschließlich die Ränder fehlen und die
+Ruhezeiten sind auf allen Kanälen bestätigt (`sleep_consistent`).
+Bei ungeklärten Rändern (`unverified_edges`) erscheint der Fehler separat
+als `partial`. Ein belegter Meldeausfall innerhalb des Vergleichsfensters
+sperrt auch diesen Teilvergleich, selbst wenn alle Fünfminutenwerte
+vorliegen. Bei gemeinsamem Ausfallstatus eines Portpaars entscheiden die
+Übergangszeiten des betroffenen Ports. Fehlen Zeitbelege für den gesamten
+Ausfall, entfällt der Teilvergleich. Eine innere Lücke, ein unterschrittenes Abdeckungsminimum oder
+ein fehlender Quellenbeleg führen ebenfalls zu `excluded` mit `exclusion`.
+
+Das Fenster umfasst die letzten `window_days` abgeschlossenen Ortskalendertage
+gemäß Scoreboard-Einstellung, höchstens 14. `by_date` enthält die Tage mit
+archivierter Ausgabe. Nur gewertete Fenster zählen zu `days`, den Summen der
+belegten und erwarteten Stunden `n` und `expected` sowie zum ersten und
+letzten Datum `first` und `latest`. Für `mae_wh` und `bias_wh` zählt jeder
+Fensterfehler einmal, absolut bzw. mit Vorzeichen. `days_behind` misst den
+Abstand des jüngsten gewerteten Fensters zu gestern. Ab einem Tag Abstand
+ist `stale` wahr. Ohne gewertete Fenster sind beide Fehlermaße, Bezugsdaten
+und Alter einschließlich `stale` unbekannt. Die Auswertung ändert weder
+strenge Tages- und Stundenwertung noch Drift, Trainingsdaten oder Lernstände.
+
 Die Dashboard-Bewertung nennt den DC-nRMSE mit Stundenzahl und zeigt
 bei Lücken für den zuletzt geprüften Tag einen Hinweis zur Nachprüfung
 im Recorder oder mit `review_dc_day`. Zu den Messgrenzen passende
@@ -5860,7 +5984,10 @@ Bias (Prognose minus Messung), belegte und fehlende Stunden sowie pro Modul
 die Anzahl gültiger Messintervalle, ihre Grenzen und innere Lücken.
 Bei verworfenen Auswertungen nennt `dc_review_exclusions` pro Datum den
 Grund, etwa `late`, `production_collapse`, `dead_channel` oder
-`frozen_channel`. Diese Tage zählen nicht zum Stundenmittel.
+`frozen_channel`. Fehlt einer älteren Ausgabe aus den letzten 14 abgeschlossenen
+Ortskalendertagen der historische Zuordnungsbeleg, erscheint
+`unverified_binding` auch ohne gespeicherte Prüfung. Diese Tage zählen nicht
+zum Stundenmittel.
 `observed_wh` summiert alle vorhandenen plausiblen Fünfminutenmittel mit
 5/60 h einschließlich angebrochener Stunden. Diese Beobachtung kann bei
 Übergängen innerhalb eines Intervalls vom exakten Integral abweichen.
@@ -5969,9 +6096,11 @@ Fehlersumme über alle gewerteten Tage durch `n` und ergeben mittlere
 absolute Fehler in Wh DC. Bei fehlenden Paaren sind beide Werte `null`.
 
 `shadow_trial.hourly_by_weather` trennt gemeinsame DC-Stunden je Modul
-nach archivierter Wetterklasse. Stunden mit Zellwechsel, unbekannter Klasse
-oder ausschließlich Nullwerten entfallen. Die Fehler werden über die Zahl
-der gültigen Stunden gewichtet.
+nach archivierter Wetterklasse. Stunden mit Zellwechsel, einem Wechsel der
+Wetterlage innerhalb derselben Klasse (§8), unbekannter Klasse oder ausschließlich
+Nullwerten entfallen. Die Fehler werden über die Zahl der gültigen Stunden
+gewichtet. Ein Wetterlagenwechsel lässt den gemeinsamen Stundenvergleich
+ohne Wettergliederung und die Zuordnung in `correction_by_weather` unberührt.
 
 **Viertelstundenvergleich an der Wand.** Neue Archive von `m48-beam5-v1`
 speichern im selben Ausgabeschritt die korrigierten DC-Viertelstunden beider
@@ -7057,7 +7186,7 @@ aus einem expliziten Integrationssensor abgeleitet. Bei mehreren Anlagen ohne
 eindeutige Auswahl verweisen beide Karten auf die Auswahl über `entry_id`. Der Dashboard-Generator trägt die
 Entry-ID ein; alle Profil- und Archivaufrufe bleiben an diese Anlage gebunden.
 Beide Diagramme erhalten bei Zustandsupdates Tastaturfokus und aufgeklappte
-Wertetabellen. Stundenlücken bleiben „—“; Wochen-Teilsummen werden mit `*`
+Wertetabellen. Stundenlücken bleiben „—“. Teilsummen werden mit `*`
 markiert und Tagesansichten nennen die Messabdeckung abgeschlossener Stunden.
 Eine Archivcaption verwendet den tatsächlichen gespeicherten Ausgabezeitpunkt,
 soweit vorhanden, und behauptet keinen festen 01:30-Zeitpunkt.
@@ -7114,7 +7243,7 @@ auf den gewählten Kanal. Die beiden neuen Arrays werden nicht aufgezeichnet.
 <a id="req-ui-0022"></a>
 **REQ-UI-0022** · Die Verlaufskarte vergleicht zugelassene Messreihen mit zeitlich passenden Live- oder Archivwerten und zeigt Teilabdeckung und Abruffehler an.
 
-[REQ-API-0009](requirements/API.md#req-api-0009) [REQ-API-0010](requirements/API.md#req-api-0010) [REQ-API-0011](requirements/API.md#req-api-0011) [REQ-API-0021](requirements/API.md#req-api-0021) [REQ-API-0023](requirements/API.md#req-api-0023) [REQ-SEC-0007](requirements/SEC.md#req-sec-0007) [REQ-SEC-0008](requirements/SEC.md#req-sec-0008) [REQ-SEC-0009](requirements/SEC.md#req-sec-0009) [REQ-SEC-0011](requirements/SEC.md#req-sec-0011) [REQ-UI-0009](requirements/UI.md#req-ui-0009) [REQ-UI-0014](requirements/UI.md#req-ui-0014) [REQ-UI-0015](requirements/UI.md#req-ui-0015) [REQ-UI-0024](requirements/UI.md#req-ui-0024) [REQ-UI-0028](requirements/UI.md#req-ui-0028) [REQ-UI-0029](requirements/UI.md#req-ui-0029) [REQ-UI-0030](requirements/UI.md#req-ui-0030) [REQ-UI-0031](requirements/UI.md#req-ui-0031) [REQ-UX-0010](requirements/UX.md#req-ux-0010) [REQ-UX-0011](requirements/UX.md#req-ux-0011)
+[REQ-API-0009](requirements/API.md#req-api-0009) [REQ-API-0010](requirements/API.md#req-api-0010) [REQ-API-0011](requirements/API.md#req-api-0011) [REQ-API-0021](requirements/API.md#req-api-0021) [REQ-API-0023](requirements/API.md#req-api-0023) [REQ-SEC-0007](requirements/SEC.md#req-sec-0007) [REQ-SEC-0008](requirements/SEC.md#req-sec-0008) [REQ-SEC-0009](requirements/SEC.md#req-sec-0009) [REQ-SEC-0011](requirements/SEC.md#req-sec-0011) [REQ-UI-0009](requirements/UI.md#req-ui-0009) [REQ-UI-0014](requirements/UI.md#req-ui-0014) [REQ-UI-0015](requirements/UI.md#req-ui-0015) [REQ-UI-0024](requirements/UI.md#req-ui-0024) [REQ-UI-0028](requirements/UI.md#req-ui-0028) [REQ-UI-0029](requirements/UI.md#req-ui-0029) [REQ-UI-0030](requirements/UI.md#req-ui-0030) [REQ-UI-0031](requirements/UI.md#req-ui-0031) [REQ-UI-0032](requirements/UI.md#req-ui-0032) [REQ-UX-0010](requirements/UX.md#req-ux-0010) [REQ-UX-0011](requirements/UX.md#req-ux-0011)
 
 <details><summary>Regeln und Abnahmekriterien</summary>
 
@@ -7186,7 +7315,7 @@ Die Verlaufskarte muss Datum und Stunden anhand der HA-Zeitzone bestimmen und nu
 
 **REQ-UI-0015 · Wochenwerte nur aus gültigen Modulstunden**
 
-Die Wochenansicht muss Tagesbalken aus gültigen Stundenmitteln bilden und unvollständige Messabdeckung als Teilsumme kennzeichnen.
+Die Wochenansicht muss Tagesbalken aus denselben gültigen DC-Energiewerten wie die Tagesansicht bilden und unvollständige Messabdeckung als Teilsumme kennzeichnen.
 
 **Abnahme** Eine Stunde mit Wert oberhalb der jeweiligen Modulgrenze wird vor Summierung entfernt und der aktuelle Teiltag wird nicht auf 24 Stunden extrapoliert. (UC-0016)
 
@@ -7210,7 +7339,7 @@ Die Verlaufskarte muss übersetzte Sensor-IDs über die eindeutige Kennung der I
 
 **REQ-UI-0030 · Tagesabdeckung im Produktionsfenster**
 
-Die Tageskarte muss abgeschlossene Stunden im belegten Produktionsfenster zählen und darin fehlende Modulstunden sichtbar machen.
+Die Tageskarte muss abgeschlossene Stunden im belegten Produktionsfenster zählen und darin fehlende oder unvollständige Modulstunden sichtbar machen.
 
 **Abnahme** 8 Module melden alle 7 Produktionsstunden trotz fehlender Nachtstunden. Eine fehlende Innenstunde oder vollständig fehlende Messung bei erwarteter Produktion erzeugt weiterhin einen Hinweis. (UC-0016)
 
@@ -7219,6 +7348,12 @@ Die Tageskarte muss abgeschlossene Stunden im belegten Produktionsfenster zähle
 Die aktuelle Linie muss die Berechnungszeit der angezeigten Kurve in Anlagenzeit verwenden.
 
 **Abnahme** Bei unterschiedlichen Berechnungs- und HA-Änderungszeiten wird die Berechnungszeit gezeigt. Bei fehlendem Attribut wird die Quellenangabe ohne Zeit angezeigt. (UC-0016)
+
+**REQ-UI-0032 · DC-Energie und belegte Messdauer im Verlauf**
+
+Die Verlaufskarte muss die DC-Energie aus eindeutigen, gültigen, abgeschlossenen Fünfminutenwerten integrieren und gemeldete von vollständig belegten Stunden unterscheiden. Tages- und Wochenansicht müssen Teilwerte und Schätzungen aus älteren Stundenmitteln kennzeichnen.
+
+**Abnahme** Bei acht Modulen mit neun gemeldeten und sieben vollständigen Produktionsstunden zeigt die Karte sieben vollständig belegte Stunden. Ein einzelner Wert von 120 W ergibt 10 Wh. Zwölf echte Nullwerte belegen 0 Wh. Lücken, Duplikate, unplausible oder offene Intervalle liefern keine Energie. Einzelne Stundenmittel ohne Feindaten bleiben als Schätzung mit unbekannter Abdeckung erkennbar. An Zeitumstellungstagen bleiben 23 bzw. 25 Stunden unterscheidbar. Ein Teilwert erlaubt keinen vollständigen Anlagenvergleich. (UC-0016)
 
 **REQ-UX-0010 · Getrennte Abrufzustände**
 
@@ -7236,7 +7371,7 @@ Die Verlaufskarte muss beim Tageswechsel dem aktuellen Ortstag nur in der Live-A
 
 `custom:balcony-power-history-card` (`frontend/power_history_card.js`) zeigt im
 Stil des Energie-Dashboards **gestapelte stündliche Balken der gemessenen
-Produktion je Modul** (aus den Recorder-Stundenstatistiken der
+DC-Produktion je Modul** (aus den Recorder-Statistiken der
 `actual_entity`-Sensoren), überlagert von einer **gestrichelten Prognoselinie**,
 mit einem **Hover-Panel** je Stunde (Werte je Modul, Gesamt, Prognose). Die
 Modulkanäle werden auch bei einem aktuellen Zustand `unavailable` über die Entry-Zuordnung des Summensensors ermittelt. `balcony_solar_forecast/measurement_sources` liefert die lesbaren Kanäle. `balcony_solar_forecast/measurement_history` prüft das Leserecht des Benutzers auf den Summensensor und auf jede einzelne Quelle und beschränkt die angeforderte Historie auf die konfigurierte Anlage. Eine Abfrage umfasst höchstens acht Tage und enthält nur einzeln zugelassene Modulreihen. Die Karte lädt das gewählte Fenster
@@ -7256,14 +7391,40 @@ und technischer Ausfall werden soweit unterscheidbar getrennt angezeigt.
 **Tages-/Wochennavigation** (karten-lokal, nicht persistiert): eine Kopfzeile
 `◀ [Label] ▶` blättert den gewählten Tag (▶ deaktiviert am heutigen Tag); ein
 **Tag|Woche**-Umschalter zeigt eine Wochenansicht mit sieben gestapelten
-Tagesbalken. Alle sieben Tage werden aus **Stunden**statistiken summiert
-(Stundenmittel × 1 h). Vor der Summation verwirft die Karte negative,
-nicht-endliche oder oberhalb des indexgleichen `source_limits_w` liegende
-Modulstunden. Die Stundenauflösung ist auch für abgeschlossene Tage verbindlich:
-ein einzelner Ausreißer darf nicht durch einen Tagesmittelwert verdünnt und
-dadurch unentdeckt in den Balken gelangen. Zugleich wird der laufende Tag nicht
-auf 24 Stunden extrapoliert. Das Fenster endet am gewählten Tag und springt in
+Tagesbalken. Das Fenster endet am gewählten Tag und springt in
 7-Tages-Schritten.
+
+**Messenergie und Abdeckung.** Neben den bisherigen Stundenmitteln in
+`statistics` liefert `measurement_history` für jede zugelassene Quelle
+`hourly_energy`. Jede Zeile enthält den Beginn der UTC-Stunde als `start`
+in Unix-Millisekunden, die DC-Energie `wh` und die Anzahl `samples` der
+gültigen abgeschlossenen Fünfminutenintervalle. Die Abfrage endet für
+die Integration beim früheren Zeitpunkt aus angefordertem Ende und
+Abfragezeitpunkt. Für jedes eindeutige Intervall im UTC-Raster zählt das
+arithmetische Leistungsmittel in Watt geteilt durch zwölf. Minimum,
+Mittelwert und Maximum müssen endlich, nichtnegativ und geordnet sein.
+Es gilt dieselbe Rundungstoleranz wie bei der DC-Messprüfung. Das Maximum
+darf die Modulgrenze `source_limits_w` nicht überschreiten. Ein mehrfach
+vorhandenes Intervall entfällt vollständig. Eine Stunde mit ausschließlich
+unbrauchbaren Fünfminutenwerten bleibt leer.
+
+Zwölf gültige Intervalle belegen die volle Stunde, auch bei 0 Wh. Ein
+bis elf Intervalle ergeben eine Teilsumme ohne Hochrechnung. Fehlen die
+Fünfminutenstatistiken einer abgeschlossenen Stunde ganz, kann ein
+eindeutiges, plausibles Stundenmittel als Schätzung für eine Stunde
+dienen (`samples: null`). Bei einer älteren Antwort ohne `hourly_energy`
+berücksichtigt die Karte auch aus `statistics` ausschließlich bereits
+abgeschlossene Stunden als Schätzung. Solche Werte
+belegen keine vollständige Stunde. Bei vorhandener Erweiterung bleibt
+sie auch für Lücken maßgeblich.
+
+Die Wochenansicht summiert dieselben Stundenwerte wie die Tagesansicht.
+Nur ein vollständig belegter Ortstag erlaubt eine vollständige Tagessumme.
+Wertetabelle und Diagrammabfrage markieren Teilsummen mit `*` und
+geschätzte Werte sowie Summen mit Schätzanteil mit `≈`. Die Gesamtenergie
+bleibt unbekannt, wenn ein angezeigtes Modul keinen Wert hat. Die
+Prognose gilt für den gesamten Zeitraum. Ein Hinweis schränkt den
+Vergleich mit Teilsummen ein.
 
 **Zeitbezug.** Beim Wechsel des Ortstags verwirft die Live-Ansicht das
 bisherige Fenster, auch bei laufendem Mess- oder Archivabruf. Bis zur neuen
@@ -7283,7 +7444,7 @@ zeigt die lokale Startzeit einschließlich abweichender Minuten. Schneidet
 eine Ortsmitternacht eine UTC-Stunde, entfällt diese Stunde. Ein Hinweis
 erklärt die Einschränkung, die Woche markiert den Messwert als Teilsumme
 und zeigt an diesem Tag keinen Vergleich mit der Ganztagesprognose.
-Die Tagesabdeckung zählt nur abgeschlossene volle Stunden zwischen der ersten und letzten positiven gültigen Modulstunde oder positiven Stunde der sichtbaren vergleichbaren DC-Prognose. Nullen gelten als gemeldet. Innenlücken bleiben sichtbar. Fehlende Nachtstunden außerhalb des Fensters lösen keine Warnung aus. Ohne belegtes Fenster meldet die Karte die unbekannte Abdeckung. Bei Lücken nennt sie die betroffenen Module und verweist auf den Recorder. Die Wochenbilanz bleibt unabhängig davon.
+Die Tagesabdeckung zählt nur abgeschlossene volle Stunden zwischen der ersten und letzten positiven gültigen Modulstunde oder positiven Stunde der sichtbaren vergleichbaren DC-Prognose. Sie nennt die Zahl der Stunden mit Werten aller angezeigten Module und die Zahl der vollständig belegten Stunden. Bei ausschließlich geschätzten Werten ist die vollständige Abdeckung unbekannt. Nullen gelten als gemeldet. Innenlücken bleiben sichtbar. Fehlende Nachtstunden außerhalb des Fensters lösen keine Warnung aus. Ohne belegtes Fenster meldet die Karte die unbekannte Abdeckung. Bei Lücken nennt sie die betroffenen Module und verweist auf den Recorder. Die Wochenbilanz bleibt unabhängig davon.
 
 Bei unbekannter Live-Tagessumme bleiben gültige Stunden der Linie sichtbar. Sie begründen allein keine Warnung über fehlende Messungen. Die aktuelle Linie zeigt `computed_at` mit expliziter Zeitzone in Anlagenzeit. Bei fehlendem oder ungültigem Zeitpunkt erscheint nur die Herkunft. Die archivierte Linie zeigt weiter `issued_at`.
 
@@ -7326,7 +7487,11 @@ Bei historischen Snapshots ohne AC-Kurve schätzt die Integration AC aus DC × �
 aktuellen Standort-Schätzwert (`eta_source: "current"`). `cloud_class_by_hour`
 (Day-ahead-Wetterklasse je Stunde) und `applied_factor_by_hour`
 (`hourly_wh / raw_hourly_wh`, Stunden mit raw ≈ 0 ausgelassen) machen die
-angewandte Korrektur sichtbar. Ein Fehltreffer ist **kein Fehler**.
+angewandte Korrektur sichtbar. Bei neuen Ausgaben ergänzt
+`forecast_regime_by_hour` die Wetterlage nach §8 für gültige Stunden des
+angefragten Ortstages. Der Wert `changing` setzt einen archivierten
+Wechsel voraus. Fehlende oder widersprüchliche Details werden ausgelassen.
+Ein Fehltreffer ist **kein Fehler**.
 
 Für neue Archive ist die Tagesabdeckung ausdrücklich gespeichert. Die Antwort
 enthält `daily_wh` auf DC-Basis und `daily_coverage` mit `complete`,
@@ -7347,7 +7512,8 @@ Konfiguration und derselben bei Nachtarchivierung fixierten Zeitzone
 mit Ausgabezeit, DC- und AC-Tagesprognose, momentaner
 DC- und AC-Prognoseleistung und Intraday-Faktor aufbewahrt. Identische
 Folgewerte entfallen. Der optionale Block `panel_weather` hält
-`state`, `reason`, `forecast_class`, `persistent_damping`, `fog_likely`,
+`state`, `reason`, `forecast_class`, bei neuen Einträgen `forecast_regime`,
+`persistent_damping`, `fog_likely`,
 `sampled_at`, `captured_at`, `reference_issued_at` und die prozesslokale
 `forecast_generation` der beobachteten Referenz fest. Diese kann der
 vorherigen Ausgabe entsprechen. Die Stichprobe muss nach der Archivierung

@@ -31,6 +31,10 @@
 //       node is not on PATH).
 
 
+// Six ordinary days and at least eight closed UTC hours today.
+import { mock } from "node:test";
+mock.timers.enable({ apis: ["Date"], now: Date.parse("2026-12-17T15:15:00Z") });
+
 // --- browser stubs ---------------------------------------------------------
 globalThis.window = { customCards: [] };
 let CardClass = null;
@@ -338,9 +342,9 @@ const STATES = {
         return resultWithBindings({
           "sensor.m1": [
             ...[-6, -5, -4, -3, -2, -1].flatMap((o) =>
-              Array.from({ length: 24 }, () => ({ start: dayMs(o), mean: 400 })),
+              Array.from({ length: 24 }, (_, i) => ({ start: dayMs(o) + i * 3600000, mean: 400 })),
             ),
-            ...Array.from({ length: 8 }, () => ({ start: dayMs(0), mean: 300 })),
+            ...Array.from({ length: 8 }, (_, i) => ({ start: dayMs(0) + i * 3600000, mean: 300 })),
           ],
         });
       }

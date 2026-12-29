@@ -210,3 +210,33 @@ def test_observer_and_dashboard_use_canonical_unambiguous_ports(monkeypatch, rol
     expected = [("0", "sensor.p0"), ("2", "sensor.p2")] if role == "AC" else [("2", "sensor.p2")]
     actual = ([panel.source for panel in frames[0].panels], _measured_entities(coord))
     assert actual == ([entity for _, entity in expected], expected)
+
+
+@pytest.mark.parametrize(("visibility", "regime", "likely"), [
+    (0, "visibility_fog", True), (999, "visibility_fog", True),
+    (1000, "low_cloud", False), (None, "low_cloud_unknown_visibility", False),
+])
+def test_winter_clouds_need_visibility_for_a_local_fog_hint(monkeypatch, visibility, regime, likely):
+    monitor, coord, states, summer = observer()
+    at = summer.replace(month=12)
+    slot = WeatherSlot(at, 30, 0, 30, 4, cloud_low=100, visibility_m=visibility)
+    monkeypatch.setattr(_panel_weather.solpos, "sun_position", lambda *args: (135, 45))
+    starts = tuple(t.replace(month=12) for t in coord._last_result.slot_starts)
+    result = SimpleNamespace(slot_starts=starts, plane_results=[
+        SimpleNamespace(name=p.name, slow_watts=[100]*len(starts)) for p in coord._site.planes
+    ])
+    coord._last_result = result
+    coord._generation = SimpleNamespace(
+        result=result, site=coord._site, weather=SimpleNamespace(slots=(slot,)),
+        day_factor={}, provenance={"weather_sha256": "winter"},
+    )
+    for minute in range(11):
+        now = at + timedelta(minutes=minute)
+        for state in states.values():
+            state.last_reported = now
+            state.state = "55"
+        monitor.sample(now)
+    evidence = monitor.summary()
+    assert evidence["forecast_class"] == "fog" and evidence["persistent_damping"]
+    assert evidence["fog_likely"] is likely
+    assert evidence.get("forecast_regime") == regime

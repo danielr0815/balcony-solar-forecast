@@ -61,11 +61,19 @@ def solar_hour_part(hour: datetime, longitude: float) -> str | None:
 def hourly_learning_weather(
     site: SiteConfig, weather: WeatherSeries, result: ForecastResult | None, iso: str, tz: tzinfo,
 ) -> tuple[dict[str, str], tuple[str, ...], tuple[str, ...]]:
-    """Summarize issued weather without treating a mixed hour as one learning cell."""
+    """Preserve the three-value API used by offline learning replays."""
+    classes, transitions, snow, _ = hourly_weather_evidence(site, weather, result, iso, tz)
+    return classes, transitions, snow
+
+
+def hourly_weather_evidence(
+    site: SiteConfig, weather: WeatherSeries, result: ForecastResult | None, iso: str, tz: tzinfo,
+) -> tuple[dict[str, str], tuple[str, ...], tuple[str, ...], dict[str, str]]:
+    """One pass over the published slots for both training and diagnostics."""
     hours = complete_utc_hours(slot.start for slot in weather.slots if slot.usable)
     production = dict(zip(result.slot_starts, result.total_watts, strict=True)) if result else {}
     weights: dict[str, dict[str, float]] = {}
-    first_cloud: dict[str, str] = {}
+    regimes: dict[str, str] = {}
     transitions = {
         hour.isoformat() for hour in hours
         if hour.astimezone(tz).date().isoformat() == iso and solar_hour_part(hour, site.longitude) is None
@@ -80,7 +88,9 @@ def hourly_learning_weather(
             slot, latitude=site.latitude, longitude=site.longitude, month=start.astimezone(tz).month,
         )
         key = hour.isoformat()
-        if first_cloud.setdefault(key, cloud) != cloud:
+        detail = bias.forecast_regime(slot, cloud, latitude=site.latitude, longitude=site.longitude)
+        if regimes.setdefault(key, detail) != detail:
+            regimes[key] = "changing"
             transitions.add(key)
         if snow_blocks_geometry(slot.snow_depth_m):
             snow.add(key)
@@ -89,7 +99,7 @@ def hourly_learning_weather(
         by_class = weights.setdefault(key, {})
         by_class[cloud] = by_class.get(cloud, 0.0) + production.get(start, 0.0)
     classes = {h: max(w, key=w.__getitem__) for h, w in weights.items()}
-    return classes, tuple(sorted(transitions)), tuple(sorted(snow))
+    return classes, tuple(sorted(transitions)), tuple(sorted(snow)), regimes
 
 
 def hour_crosses_horizon(

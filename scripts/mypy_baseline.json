@@ -1,8 +1,6 @@
 [
   "custom_components/balcony_solar_forecast/core/bias.py::_parse_iso_hour [unreachable] Statement is unreachable",
   "custom_components/balcony_solar_forecast/core/bias.py::apply_intraday_scalar [unreachable] Statement is unreachable",
-  "custom_components/balcony_solar_forecast/core/bias.py::classify_cloud [arg-type] Argument 1 to \"_is_finite\" has incompatible type \"float | None\"; expected \"float\"",
-  "custom_components/balcony_solar_forecast/core/bias.py::classify_cloud [arg-type] Argument 1 to \"float\" has incompatible type \"float | None\"; expected \"str | Buffer | SupportsFloat | SupportsIndex\"",
   "custom_components/balcony_solar_forecast/core/bias.py::compute_intraday_scalar [arg-type] Argument 1 to \"_is_finite\" has incompatible type \"Any | None\"; expected \"float\"",
   "custom_components/balcony_solar_forecast/core/bias.py::compute_intraday_scalar [arg-type] Argument 1 to \"_is_finite\" has incompatible type \"Any | None\"; expected \"float\"",
   "custom_components/balcony_solar_forecast/core/bias.py::compute_intraday_scalar [arg-type] Argument 1 to \"float\" has incompatible type \"Any | None\"; expected \"str | Buffer | SupportsFloat | SupportsIndex\"",

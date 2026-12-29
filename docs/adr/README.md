@@ -1,6 +1,6 @@
 # Architekturentscheidungen
 
-Stand 28.12.2026. Maßgeblich ist die [SPEC](../SPEC.md).
+Stand 29.12.2026. Maßgeblich ist die [SPEC](../SPEC.md).
 Die [Historie, §H6](../HISTORIE.md#h6-entscheidungspunkte-d-p1--d-p11)
 bewahrt die ursprünglichen Ziele und Betreiberentscheidungen. Die folgenden
 Codepfade beginnen unter `custom_components/balcony_solar_forecast/`.
@@ -33,5 +33,9 @@ Codepfade beginnen unter `custom_components/balcony_solar_forecast/`.
 - [ADR-0030](ADR-0030-intraday-schwachlicht.md) begründet die gedämpfte Intraday-Korrektur bei anhaltendem Schwachlicht.
 
 - [ADR-0031](ADR-0031-ci-pruefprofile.md) ordnet Tests nach Anlass und erhält die vollständige Freigabeprüfung.
+- [ADR-0032](ADR-0032-naechtliche-lernschritte.md) begründet die optionale Schrittgrenze des Nachtlernens.
+- [ADR-0033](ADR-0033-wetterlage-und-lernklasse.md) trennt Wetterdiagnose und bestehende Lernzellen.
+- [ADR-0034](ADR-0034-verlauf-und-messdauer.md) bindet DC-Energie im Verlauf an die Messdauer.
+- [ADR-0035](ADR-0035-dc-betriebsfenster.md) beschreibt den Vergleich über gemeinsame Betriebsstunden.
 
 Die [Prüfmatrix](../traceability/README.md) führt von der SPEC zu Tests und Implementierung.

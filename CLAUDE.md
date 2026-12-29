@@ -128,6 +128,9 @@ Zahl aus einer älteren Analyse ist eine Momentaufnahme, kein heutiger Zustand.
 
 Nach jedem verifizierten Release den lokalen Stand synchronisieren und
 als letzten Schritt die [lokale Bereinigung](docs/project-knowledge/07-entwicklung-tests-release.md#release-cleanup)
-durchführen. Nur geprüfte, entbehrliche Testartefakte und abgeschlossene
-Worktrees entfernen. Private Arbeiten und Nachweise sichern und prüfen.
+durchführen. Auch abgeschlossene Test-Worktrees mit lokalen Änderungen
+prüfen. Nachweislich entbehrliche Testkopien ohne Sicherung entfernen.
+Private Daten und benötigte Nachweise erhalten, vorhandene geprüfte Kopien
+nutzen und nur fehlende schützenswerte Inhalte sichern. Bei Zweifel den
+Worktree behalten.
 Freigegebenen Platz und zurückgestellte Kandidaten im Release-Protokoll nennen.

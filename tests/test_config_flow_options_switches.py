@@ -21,7 +21,7 @@ import copy
 import pytest
 
 ha = pytest.importorskip("homeassistant")
-pytest.importorskip("voluptuous")
+vol = pytest.importorskip("voluptuous")
 
 from balcony_solar_forecast.config_flow import (  # noqa: E402
     BalconySolarForecastOptionsFlow,
@@ -289,3 +289,22 @@ async def test_options_flow_renders_form_with_switches(monkeypatch) -> None:
     fields = form_fields(captured["schema"])
     by_name = {f.get("name"): f for f in fields}
     assert by_name[CONF_FAST_LEARNER_ENABLED].get("default") is False
+
+
+async def test_nightly_limit_needs_explicit_selection_and_roundtrips(monkeypatch):
+    key = "limit_day_ahead_updates"
+    fields = {f["name"]: f for f in form_fields(_options_schema())}
+    assert key in fields and fields[key]["default"] is False
+    assert fields[key]["selector"] == {"boolean": {}}
+    for invalid in ("false", "off", "0", "true", 1, ["false"], None):
+        with pytest.raises(vol.Invalid):
+            _options_schema()({key: invalid})
+    entry = _FakeEntry(data=_structural_data())
+    flow, captured = _options_flow(monkeypatch, entry)
+    for value in (True, False):
+        await flow.async_step_init(_options_schema()({key: value, CONF_FAST_LEARNER_ENABLED: False}))
+        options = captured["data"]
+        assert options[key] is value
+        assert _current_values(None, existing=options)[key] is value
+        assert options[CONF_FAST_LEARNER_ENABLED] is False
+        entry.options = options

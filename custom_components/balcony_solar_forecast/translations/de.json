@@ -521,6 +521,7 @@
           "fast_learner_enabled": "Schneller Lerner (Intraday-Korrektur)",
           "slow_learner_enabled": "Shademap-Lerner (kanalweise Verschattungskarte)",
           "day_ahead_bias_enabled": "Day-ahead-Bias-Korrektur",
+          "limit_day_ahead_updates": "Nächtliche Lernschritte begrenzen (Testbetrieb)",
           "quantiles_enabled": "Quantilbänder (P10/P50/P90)",
           "ensemble_enabled": "Ensemble-Wetter-Unsicherheitsbänder"
         },
@@ -528,6 +529,7 @@
           "fast_learner_enabled": "Wendet eine kurzlebige Intraday-Korrektur im Clear-Sky-Index-Raum auf die nächsten Stunden an (rettet Nebelmorgen).",
           "slow_learner_enabled": "Lernt über eine Saison die kanalweise Beam-Transmittanz je Sonnenstand (Verschattung, Bäume, Gebäudekante).",
           "day_ahead_bias_enabled": "Wendet einen nächtlich trainierten multiplikativen Bias je Wolkenklasse und Tagesabschnitt an.",
+          "limit_day_ahead_updates": "Begrenzt die Änderung eines bereits aktiven Tagesfaktors je Lerntag auf ±0,15. Das kann einzelne Ausreißer dämpfen und die Anpassung verlangsamen. Standardmäßig aus.",
           "quantiles_enabled": "Gibt empirische P10/P50/P90-Unsicherheitsbänder aus dem 90-Tage-Fehlerring aus (kollabiert auf P50, bis ein Bin genügend Samples hat).",
           "ensemble_enabled": "Weitet die P10/P90-Bänder mit der heutigen Open-Meteo-Ensemble-Streuung (Envelope-Max mit den gelernten Bändern). Standardmäßig aus; berührt nie P50, die Kennzahl oder das Scoreboard."
         }

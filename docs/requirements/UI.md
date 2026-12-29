@@ -131,7 +131,7 @@ Die Verlaufskarte muss Datum und Stunden anhand der HA-Zeitzone bestimmen und nu
 <a id="req-ui-0015"></a>
 ### REQ-UI-0015 · Wochenwerte nur aus gültigen Modulstunden
 
-Die Wochenansicht muss Tagesbalken aus gültigen Stundenmitteln bilden und unvollständige Messabdeckung als Teilsumme kennzeichnen.
+Die Wochenansicht muss Tagesbalken aus denselben gültigen DC-Energiewerten wie die Tagesansicht bilden und unvollständige Messabdeckung als Teilsumme kennzeichnen.
 
 **Abnahme** Eine Stunde mit Wert oberhalb der jeweiligen Modulgrenze wird vor Summierung entfernt und der aktuelle Teiltag wird nicht auf 24 Stunden extrapoliert.
 
@@ -203,7 +203,7 @@ Die Verlaufskarte muss übersetzte Sensor-IDs über die eindeutige Kennung der I
 <a id="req-ui-0030"></a>
 ### REQ-UI-0030 · Tagesabdeckung im Produktionsfenster
 
-Die Tageskarte muss abgeschlossene Stunden im belegten Produktionsfenster zählen und darin fehlende Modulstunden sichtbar machen.
+Die Tageskarte muss abgeschlossene Stunden im belegten Produktionsfenster zählen und darin fehlende oder unvollständige Modulstunden sichtbar machen.
 
 **Abnahme** 8 Module melden alle 7 Produktionsstunden trotz fehlender Nachtstunden. Eine fehlende Innenstunde oder vollständig fehlende Messung bei erwarteter Produktion erzeugt weiterhin einen Hinweis.
 
@@ -215,5 +215,14 @@ Die Tageskarte muss abgeschlossene Stunden im belegten Produktionsfenster zähle
 Die aktuelle Linie muss die Berechnungszeit der angezeigten Kurve in Anlagenzeit verwenden.
 
 **Abnahme** Bei unterschiedlichen Berechnungs- und HA-Änderungszeiten wird die Berechnungszeit gezeigt. Bei fehlendem Attribut wird die Quellenangabe ohne Zeit angezeigt.
+
+**Bezug** §18.4 · UC-0016
+
+<a id="req-ui-0032"></a>
+### REQ-UI-0032 · DC-Energie und belegte Messdauer im Verlauf
+
+Die Verlaufskarte muss die DC-Energie aus eindeutigen, gültigen, abgeschlossenen Fünfminutenwerten integrieren und gemeldete von vollständig belegten Stunden unterscheiden. Tages- und Wochenansicht müssen Teilwerte und Schätzungen aus älteren Stundenmitteln kennzeichnen.
+
+**Abnahme** Bei acht Modulen mit neun gemeldeten und sieben vollständigen Produktionsstunden zeigt die Karte sieben vollständig belegte Stunden. Ein einzelner Wert von 120 W ergibt 10 Wh. Zwölf echte Nullwerte belegen 0 Wh. Lücken, Duplikate, unplausible oder offene Intervalle liefern keine Energie. Einzelne Stundenmittel ohne Feindaten bleiben als Schätzung mit unbekannter Abdeckung erkennbar. An Zeitumstellungstagen bleiben 23 bzw. 25 Stunden unterscheidbar. Ein Teilwert erlaubt keinen vollständigen Anlagenvergleich.
 
 **Bezug** §18.4 · UC-0016

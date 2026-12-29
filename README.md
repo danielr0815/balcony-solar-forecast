@@ -81,6 +81,10 @@ Nachträglich lassen sich über **Konfigurieren** (Optionen) anpassen:
 
 - die **Lernschalter** (schneller Bias-Lerner, langsamer Shademap-Lerner,
   Day-ahead-Bias),
+- **Nächtliche Lernschritte begrenzen** (Testbetrieb, standardmäßig aus).
+  Bei bereits aktiven Wetterzellen ändert sich der Faktor dann je Lerntag
+  um höchstens 0,15. Das dämpft einzelne Ausreißer und kann die Anpassung
+  an eine anhaltende Änderung verlangsamen. Die bisherigen Lernwerte bleiben erhalten,
 - die **Quantilbänder** (P10/P50/P90) an- oder abschalten,
 - die **Ensemble-Wetter-Unsicherheitsbänder** (Opt-in, Standard AUS) — weiten die
   P10/P90-Bänder per Envelope-Max mit der heutigen Open-Meteo-Ensemble-Streuung,

@@ -126,7 +126,9 @@ from ..const import (
     MIDDAY_SOLAR_HALFWIDTH_H,
     RLS_FORGETTING_FACTOR,
     RLS_INIT_COVARIANCE,
+    RLS_MAX_ACTIVE_STEP,
     RLS_MIN_DAY_SECTION_MODELED_WH,
+    RLS_MIN_SAMPLES,
     SLOT_MINUTES,
 )
 from . import solpos
@@ -469,6 +471,13 @@ def _parse_iso_hour(key: str) -> datetime | None:
 # ---------------------------------------------------------------------------
 
 
+def valid_visibility(value: float | None) -> float | None:
+    """Keep actual zero visibility distinct from missing or invalid context."""
+    if isinstance(value, (int, float)) and not isinstance(value, bool) and 0 <= value < math.inf:
+        return value
+    return None
+
+
 def classify_cloud(
     *,
     cloud_low: float,
@@ -508,7 +517,7 @@ def classify_cloud(
     GHI / elevation falls back to the layer cover, and unusable cover components
     are treated as 0.
     """
-    vis = float(visibility_m) if _is_finite(visibility_m) else float("inf")
+    vis = valid_visibility(visibility_m)
     low = float(cloud_low) if _is_finite(cloud_low) else 0.0
     mid = float(cloud_mid) if _is_finite(cloud_mid) else 0.0
     high = float(cloud_high) if _is_finite(cloud_high) else 0.0
@@ -518,7 +527,7 @@ def classify_cloud(
         m = 0
 
     # Fog first — it overrides both the k_c and the cover-based split.
-    if vis < FOG_VISIBILITY_M or (low > FOG_CLOUD_LOW_PCT and m in FOG_MONTHS):
+    if (vis is not None and vis < FOG_VISIBILITY_M) or (low > FOG_CLOUD_LOW_PCT and m in FOG_MONTHS):
         return CLOUD_CLASS_FOG
 
     # Clear-sky-index split when GHI and a usable sun elevation are available.
@@ -558,6 +567,41 @@ def classify_forecast_slot(
         cloud_low=slot.cloud_low, cloud_mid=slot.cloud_mid, cloud_high=slot.cloud_high,
         visibility_m=slot.visibility_m, month=month, ghi=slot.ghi, elevation_deg=elevation,
     )
+
+
+# Finer evidence for diagnosis and transition guards only. The four learned
+# cell keys are unchanged, so previously trained factors retain their meaning.
+_FOG_REGIMES = (
+    "visibility_fog", "low_cloud", "low_cloud_unknown_visibility",
+    "low_cloud_breaks", "low_cloud_breaks_unknown_visibility",
+)
+
+
+def regime_matches(cloud_class: str, regime: object) -> bool:
+    """Only accept archived detail compatible with the original cell."""
+    if cloud_class == CLOUD_CLASS_FOG:
+        return regime in _FOG_REGIMES
+    return cloud_class in (CLOUD_CLASS_CLEAR, CLOUD_CLASS_OVERCAST, CLOUD_CLASS_MIXED, "unknown") and regime == cloud_class
+
+
+def forecast_regime(
+    slot: WeatherSlot, cloud_class: str, *, latitude: float, longitude: float,
+) -> str:
+    """Distinguish a visibility forecast from the winter low-cloud proxy."""
+    if not slot.usable:
+        return "unknown"
+    if cloud_class != CLOUD_CLASS_FOG:
+        return cloud_class
+    visibility = valid_visibility(slot.visibility_m)
+    if visibility is not None and visibility < FOG_VISIBILITY_M:
+        return "visibility_fog"
+    # Winter cloud cover can hide alternating dark and bright intervals in
+    # one fog cell. Reuse the same midpoint and clear-sky threshold as §8.
+    _, elevation = solpos.sun_position(slot.midpoint, latitude, longitude)
+    if (slot.ghi_present and elevation >= CLOUD_KC_MIN_ELEVATION_DEG
+            and clear_sky_index(slot.ghi, elevation) > CLOUD_KC_OVERCAST_MAX):
+        return "low_cloud_breaks" if visibility is not None else "low_cloud_breaks_unknown_visibility"
+    return "low_cloud" if visibility is not None else "low_cloud_unknown_visibility"
 
 
 def day_part_for_hour(local_hour: int) -> str:
@@ -700,7 +744,9 @@ def day_ahead_factor(
     return state.get_bias(cloud_class, day_part_for_hour(h))
 
 
-def _rls_step(cell: BiasCell, modeled_wh: float, measured_wh: float) -> BiasCell:
+def _rls_step(
+    cell: BiasCell, modeled_wh: float, measured_wh: float, *, limit_update: bool = False,
+) -> BiasCell:
     """One single-parameter RLS update of a bias cell (theta ~ measured/modeled).
 
     Model: ``measured = theta * modeled`` with regressor x = modeled_wh,
@@ -742,6 +788,11 @@ def _rls_step(cell: BiasCell, modeled_wh: float, measured_wh: float) -> BiasCell
         return cell
     # Floor the covariance strictly positive so the estimator never freezes.
     p_new = p_new if p_new > 0.0 else RLS_INIT_COVARIANCE
+    # Reopening P can give the next observation nearly all the weight, even
+    # after years of training. Bound the movement of an active anchor only.
+    # The sample still contributes its measured information to P exactly once.
+    if limit_update and cell.n >= RLS_MIN_SAMPLES:
+        theta_new = _clamp(theta_new, theta - RLS_MAX_ACTIVE_STEP, theta + RLS_MAX_ACTIVE_STEP)
     theta_clamped = _clamp(theta_new, DAY_AHEAD_BIAS_MIN, DAY_AHEAD_BIAS_MAX)
     return BiasCell(theta=theta_clamped, covariance=p_new, n=cell.n + 1)
 
@@ -749,6 +800,7 @@ def _rls_step(cell: BiasCell, modeled_wh: float, measured_wh: float) -> BiasCell
 def train_day_ahead_bias(
     state: BiasState,
     samples: list[DayAheadSample],
+    *, limit_updates: bool = False,
 ) -> BiasState:
     """Nightly RLS update of the day-ahead bias cells (SPEC §9.5).
 
@@ -785,7 +837,7 @@ def train_day_ahead_bias(
 
         key = BiasState.cell_key(cloud_class, day_part)
         cell = cells.get(key, BiasCell())
-        updated = _rls_step(cell, modeled_wh, measured_wh)
+        updated = _rls_step(cell, modeled_wh, measured_wh, limit_update=limit_updates)
         # Only write back when the step was accepted (n advanced); this avoids
         # materialising an untrained neutral cell for a skipped junk sample.
         if updated is not cell:

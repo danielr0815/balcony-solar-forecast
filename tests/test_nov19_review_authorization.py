@@ -53,12 +53,13 @@ async def test_history_checks_each_source_and_rechecks_permissions(monkeypatch, 
     )
     row = SimpleNamespace(platform=DOMAIN, config_entry_id="site", unique_id="site_measured_dc_power_total", disabled_by=None)
     monkeypatch.setattr(entity_registry, "async_get", lambda _hass: SimpleNamespace(async_get=lambda _entity: row))
+    monkeypatch.setattr(dt_util, "utcnow", lambda: NOW + timedelta(hours=1))
     grants = {"sensor.total", "sensor.readable"}
     queries, replies, errors = [], [], []
 
     def read(_hass, start, end, statistic_ids, period, units, fields):
         queries.append((statistic_ids, period, units, fields))
-        row = {"start": NOW.timestamp(), "mean": 100.0}
+        row = {"start": NOW.timestamp(), "mean": 100.0, "min": 90.0, "max": 110.0}
         return {"sensor.readable": [row], "sensor.hidden": [row]}
 
     async def executor(target):
@@ -93,19 +94,25 @@ async def test_history_checks_each_source_and_rechecks_permissions(monkeypatch, 
         assert replies[0][1].get("site_comparable") is False
         assert replies[0][1]["rejected_sources"] == {"sensor.readable": "missing_statistics_metadata"}
         return
-    assert queries == [({"sensor.readable"}, "hour", {"power": "W"}, {"mean"})]
+    assert queries == [
+        ({"sensor.readable"}, "hour", {"power": "W"}, {"mean"}),
+        ({"sensor.readable"}, "5minute", {"power": "W"}, {"min", "mean", "max"}),
+    ]
     if revoke == "sensor.total":
         assert errors and errors[0][:2] == (1, "unauthorized")
         assert not replies
     elif revoke == "sensor.readable":
         assert not errors
-        assert replies == [(1, {"sources": [], "source_names": [], "source_limits_w": [], "site_comparable": False, "statistics": {}})]
+        assert replies == [(1, {"sources": [], "source_names": [], "source_limits_w": [], "site_comparable": False, "statistics": {}, "hourly_energy": {}})]
     else:
         assert not errors
         assert replies == [(1, {
             "sources": ["sensor.readable"], "source_names": ["Readable"], "source_limits_w": [500.0],
             "site_comparable": revoke == "complete",
             "statistics": {"sensor.readable": [{"start": int(NOW.timestamp() * 1000), "mean": 100.0}]},
+            "hourly_energy": {"sensor.readable": [
+                {"start": int(NOW.timestamp() * 1000), "wh": 100 / 12, "samples": 1},
+            ]},
         })]
 
 
@@ -161,7 +168,7 @@ async def test_history_rejects_more_than_eight_days_before_recorder_access(monke
     assert errors == [(2, "invalid_format", "Invalid measurement history window")]
     assert [reply[0] for reply in replies] == [1]
     assert recorder_accesses == [hass]
-    assert reads == [(NOW, limit, {"sensor.readable"})]
+    assert reads == [(NOW, limit, {"sensor.readable"})] * 2
 
 
 async def test_fallback_reports_only_active_corrections_from_its_generation(monkeypatch):
@@ -186,3 +193,73 @@ async def test_fallback_reports_only_active_corrections_from_its_generation(monk
         "cloud_class": "clear", "day_part": "midday", "theta": 1.3, "n": 99, "applied": 1.0, "clamped": False,
     }
     assert coord._intraday_scalar == 1.3
+
+
+async def test_history_integrates_only_closed_unambiguous_dc_intervals(monkeypatch):
+    """A sparse hour does not earn one hour of production or coverage."""
+    from homeassistant.components import recorder
+    from homeassistant.components.recorder import statistics
+
+    site = SimpleNamespace(planes=(PlaneConfig("East", 180, 0, 400, actual_entity="sensor.east"),))
+    hass = SimpleNamespace(data={DOMAIN: {"site": SimpleNamespace(_site=site)}})
+    row = SimpleNamespace(platform=DOMAIN, config_entry_id="site", unique_id="site_measured_dc_power_total", disabled_by=None)
+    monkeypatch.setattr(entity_registry, "async_get", lambda _hass: SimpleNamespace(async_get=lambda _entity: row))
+    replies = []
+    connection = SimpleNamespace(
+        user=SimpleNamespace(permissions=SimpleNamespace(check_entity=lambda *_: True)),
+        send_result=lambda _id, reply: replies.append(reply), send_error=lambda *_: pytest.fail("history unavailable"),
+    )
+    now = NOW + timedelta(hours=8, minutes=8)
+    monkeypatch.setattr(dt_util, "utcnow", lambda: now)
+
+    def sample(minutes, watts=120, **overrides):
+        return {"start": (NOW + timedelta(minutes=minutes)).timestamp(),
+                "mean": watts, "min": watts, "max": watts, **overrides}
+
+    def read(_hass, start, end, statistic_ids, period, units, fields):
+        assert statistic_ids == {"sensor.east"}
+        if period == "hour":
+            return {"sensor.east": [
+                *(sample(i * 60) for i in range(7)), sample(360), sample(420, 501), sample(480),
+            ]}
+        assert period == "5minute" and fields == {"min", "mean", "max"}
+        return {"sensor.east": [
+            sample(-5), sample(0), sample(5), sample(5, None), sample(10, -1), sample(15, True),
+            sample(20, 501), sample(25, max=501), sample(30, min=121), sample(35, float("nan")),
+            sample(40), sample(40), sample(46),
+            *(sample(60 + i * 5, 0) for i in range(12)),
+            sample(120, None), sample(125, -1),
+            *(sample(240 + i * 5, 150) for i in reversed(range(12))),
+            sample(301), sample(480), sample(485), sample(540),
+        ]}
+
+    async def executor(target):
+        return target()
+
+    monkeypatch.setattr(statistics, "get_metadata", power_metadata)
+    monkeypatch.setattr(statistics, "statistics_during_period", read)
+    monkeypatch.setattr(recorder, "get_instance", lambda _hass: SimpleNamespace(async_add_executor_job=executor))
+    request = {
+        "id": 1, "entity_id": "sensor.total", "entry_id": "site",
+        "start_time": NOW.isoformat(), "end_time": (NOW + timedelta(hours=10)).isoformat(),
+    }
+    await _services._websocket_measurement_history.__wrapped__(hass, connection, request)
+    result = replies[0]
+    energy = result.get("hourly_energy", {}).get("sensor.east")
+    # Read the pre-extension contract too, so the parent fails on measured
+    # energy rather than a missing field or a changed callable signature.
+    first = energy[0]["wh"] if energy else result["statistics"]["sensor.east"][0]["mean"]
+    assert first == 10, "one closed five-minute sample at 120 W supplies only 10 Wh"
+    assert energy == [
+        {"start": int((NOW + timedelta(hours=h)).timestamp() * 1000), "wh": wh, "samples": n}
+        for h, wh, n in [(0, 10, 1), (1, 0, 12), (3, 120, None), (4, 150, 12), (8, 10, 1)]
+    ]
+
+    # Query endpoints can also be earlier than the current time. Reject
+    # a split leading hour and the final bin still open at the requested end.
+    request.update(start_time=(NOW + timedelta(minutes=2)).isoformat(),
+                   end_time=(NOW + timedelta(minutes=69)).isoformat())
+    await _services._websocket_measurement_history.__wrapped__(hass, connection, request)
+    assert replies[1]["hourly_energy"]["sensor.east"] == [
+        {"start": int((NOW + timedelta(hours=1)).timestamp() * 1000), "wh": 0, "samples": 1},
+    ]

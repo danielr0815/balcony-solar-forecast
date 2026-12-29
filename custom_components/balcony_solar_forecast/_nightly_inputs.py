@@ -34,11 +34,11 @@ def cloud_class_by_hour(coord, iso: str) -> dict[str, str]:
 
 def _hourly_learning_weather(
     coord, iso: str,
-) -> tuple[dict[str, str], tuple[str, ...], tuple[str, ...]]:
+) -> tuple[dict[str, str], tuple[str, ...], tuple[str, ...], dict[str, str]]:
     generation = generation_for(coord, getattr(coord, "_last_result", None))
     if generation is None or not has_current_time_zone(coord, generation):
-        return {}, (), ()
-    return learning_inputs.hourly_learning_weather(
+        return {}, (), (), {}
+    return learning_inputs.hourly_weather_evidence(
         generation.site, generation.weather, generation.result, iso, generation.tz or UTC,
     )
 

@@ -6,7 +6,7 @@ from pathlib import Path
 from aiohttp import ClientSession
 from homeassistant.auth.const import GROUP_ID_READ_ONLY
 from homeassistant.components.recorder import get_instance
-from homeassistant.components.recorder.db_schema import Statistics
+from homeassistant.components.recorder.db_schema import Statistics, StatisticsShortTerm
 from homeassistant.components.recorder.models import StatisticMeanType
 from homeassistant.helpers import entity_registry
 from homeassistant.setup import async_setup_component
@@ -27,11 +27,13 @@ async def test_read_only_card_history_uses_recorder_units_and_timestamps(recorde
     assert total
     start = datetime(2025, 10, 26, 12, tzinfo=UTC)
     recorder = get_instance(hass)
+    metadata = {'statistic_id': 'sensor.module_dc', 'source': 'recorder', 'name': 'Test DC',
+                'unit_of_measurement': 'kW', 'unit_class': 'power',
+                'mean_type': StatisticMeanType.ARITHMETIC, 'has_sum': False}
+    row = {'start': start, 'mean': .125, 'min': .110, 'max': .140}
+    recorder.async_import_statistics(metadata, [row], Statistics)
     recorder.async_import_statistics(
-        {'statistic_id': 'sensor.module_dc', 'source': 'recorder', 'name': 'Test DC',
-         'unit_of_measurement': 'kW', 'unit_class': 'power',
-         'mean_type': StatisticMeanType.ARITHMETIC, 'has_sum': False},
-        [{'start': start, 'mean': .125, 'min': .110, 'max': .140}], Statistics,
+        metadata, [dict(row, start=start + timedelta(minutes=i * 5)) for i in range(6)], StatisticsShortTerm,
     )
     await recorder.async_block_till_done()
 

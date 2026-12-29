@@ -10,6 +10,7 @@ from homeassistant.util import dt as dt_util
 
 from ._glue_util import _parse_aware_issue_stamp
 from .const import DATA_KEY_INTRADAY_SCALAR, STATUS_FRESH
+from .core.bias import regime_matches
 from .core.measurement_quality import power_watts
 from .core.provenance import bounded_provenance, digest
 
@@ -92,8 +93,14 @@ def _weather(
             or (fog_likely and (not persistent or forecast_class != "fog"))
             or not isinstance(generation, str) or re.fullmatch(r"[1-9][0-9]{0,19}", generation) is None):
         return None
+    regime = raw.get("forecast_regime")
+    if "forecast_regime" in raw and (
+        not regime_matches(forecast_class, regime) or (fog_likely and regime != "visibility_fog")
+    ):
+        return None
     return {
         **{key: raw[key] for key in _WEATHER_VALUES},
+        **({"forecast_regime": regime} if regime is not None else {}),
         "sampled_at": sampled.isoformat(),
         "captured_at": captured.isoformat(),
         "reference_issued_at": reference.isoformat(),
@@ -105,7 +112,7 @@ def _changed(point: dict[str, Any], previous: dict[str, Any]) -> bool:
         return True
     weather = point.get(_PANEL_WEATHER, {})
     previous_weather = previous.get(_PANEL_WEATHER, {})
-    return any(weather.get(key) != previous_weather.get(key) for key in _WEATHER_VALUES)
+    return any(weather.get(key) != previous_weather.get(key) for key in (*_WEATHER_VALUES, "forecast_regime"))
 
 
 def public(raw: dict[str, Any], day: date) -> list[dict[str, Any]]:

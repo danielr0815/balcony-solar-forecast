@@ -293,7 +293,11 @@ correct in the exact commit being released:
    local checkout while preserving staged, unstaged and untracked work.
 5. **Finish with local cleanup** from the primary checkout. Follow the
    [release checklist](docs/project-knowledge/07-entwicklung-tests-release.md#release-cleanup).
-   Retain verification evidence, private data and active environments.
+   Include completed test worktrees with local changes. Check each test
+   against history and current coverage before discarding obsolete copies
+   without a backup. Preserve private data, required evidence and active
+   environments. Verify existing copies and save only missing material.
+   Keep the worktree if any change or its purpose remains unclear.
    Record what was removed, what was kept and the measured disk usage.
 
 The read-only preflight verifies main ancestry, exact checkout, version equality,

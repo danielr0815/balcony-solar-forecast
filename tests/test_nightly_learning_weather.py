@@ -17,10 +17,14 @@ from custom_components.balcony_solar_forecast.core.types import (  # noqa: E402
 from tests.helpers.coordinator import _make_coordinator  # noqa: E402
 
 
-async def _publish(coord, hour, *, snow_depth_m=0.0, cloud_transition=False):
+async def _publish(coord, hour, *, snow_depth_m=0.0, cloud_transition=False, winter_ghi=None):
     slots = []
     for index in range(4):
         start = hour + timedelta(minutes=15 * index)
+        if winter_ghi is not None:
+            ghi = winter_ghi[index]
+            slots.append(WeatherSlot(start, ghi, 0, ghi, 5, cloud_low=97, visibility_m=4000))
+            continue
         mid = start + timedelta(minutes=7.5)
         _, elevation = solpos.sun_position(mid, coord._site.latitude, coord._site.longitude)
         ghi = clearsky.haurwitz_ghi(elevation)
@@ -49,6 +53,25 @@ async def _publish(coord, hour, *, snow_depth_m=0.0, cloud_transition=False):
     coord._store.hourly_actuals[iso] = hourly
     actuals = {name: hours[hkey] for name, hours in hourly.items()}
     return iso, actuals
+
+
+@pytest.mark.parametrize(("ghi", "regime", "trains"), [
+    ((200, 200, 200, 200), "low_cloud_breaks", True),
+    ((25, 200, 200, 25), "changing", False),
+])
+async def test_winter_breaks_gate_both_learners_with_constant_hourly_context(ghi, regime, trains):
+    coord = _make_coordinator()
+    hour = datetime(2026, 12, 16, 11, tzinfo=UTC)
+    iso, actuals = await _publish(coord, hour, winter_ghi=ghi)
+    raw = coord._store.issued[iso]
+    key = hour.isoformat()
+    assert raw["cloud_class_by_hour"][key] == "fog"
+    assert raw["forecast_regime_by_hour"][key] == regime
+    assert raw["raw_hourly_wh"][key] > 0
+    coord._train_day_ahead(iso, raw, actuals)
+    coord._train_quantiles_day(hour.date())
+    assert bool(coord._bias_state.cells) is trains
+    assert bool(coord._quantile_state.bins) is trains
 
 
 async def test_horizon_crossing_cannot_train_a_fully_shaded_solar_bin():

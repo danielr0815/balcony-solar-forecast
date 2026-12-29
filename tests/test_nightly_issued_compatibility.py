@@ -365,6 +365,7 @@ async def test_archive_survives_reload_but_cannot_train_after_correction_change(
 
     restored = ForecastStore(None, "entry", store=FakeStore(backend.saved))
     await restored.async_load()
+    assert restored.get_issued(ISO)["forecast_regime_by_hour"][MIDDAY] == "clear"
     coord = _make_coordinator(restored)
     coord.data = None
     if change.endswith("_option"):

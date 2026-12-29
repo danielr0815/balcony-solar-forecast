@@ -158,7 +158,7 @@ Gemessene Sicht unter 1000 Metern oder tiefe Bewölkung oberhalb der Nebelschwel
 <a id="req-wth-0018"></a>
 ### REQ-WTH-0018 · Fehlende Sichtweite
 
-Fehlende Sichtweite muss als unbekannt behandelt werden.
+Fehlende, negative oder ungültige Sichtweite muss als unbekannt behandelt werden.
 
 **Abnahme** Im ansonsten gleichen Wetterfall führt numerisch null Meter zur Nebelklasse und ein fehlendes Sichtfeld löst die Sichtregel nicht aus.
 
@@ -370,3 +370,21 @@ Der Abruf muss die erste gültige Antwort ohne weitere Versuche zurückgeben.
 **Abnahme** Nach einem erfolgreichen ersten Versuch erhält der Aufrufer die unveränderte Antwort ohne Wartezeit oder weiteren Netzaufruf.
 
 **Bezug** §3 · UC-0003
+
+<a id="req-wth-0044"></a>
+### REQ-WTH-0044 · Wetterlage und Sichtnachweis
+
+Die Wetterdiagnose muss vorhergesagte Sicht unter 1000 Metern von tiefer Winterbewölkung, fehlender Sichtangabe und wechselnder Bewölkung unterscheiden. Der lokale Nebelverdacht setzt zusätzlich zur anhaltenden Abschwächung einen gültigen Sichtnebelhinweis voraus.
+
+**Abnahme** Bei identischer tiefer Wolkendecke und anhaltender Abschwächung löst eine Sichtprognose von 999 Metern einen Verdacht aus, 1000 Meter oder eine fehlende Angabe dagegen nicht. Eine echte Sicht von null Metern bleibt gültig.
+
+**Bezug** §8 · UC-0010
+
+<a id="req-wth-0045"></a>
+### REQ-WTH-0045 · Wechsel innerhalb einer Wetterklasse
+
+Neue Nachtprognosen müssen auch den Wechsel der Wetterlage innerhalb derselben Lernklasse als Übergang erkennen und solche Stunden vom Bias- und Quantiltraining ausschließen. Die prognostizierte Energie und die bisherige Klassenbezeichnung bleiben erhalten.
+
+**Abnahme** Eine vollständige Stunde mit Übergang zwischen Sichtnebel und tiefen Wolken behält ihre Klasse fog und erscheint als wechselhaft. Auch bei stündlich gleichbleibendem Wolken- und Sichtkontext muss ein Wechsel des Klarheitsindex über die Aufhellungsgrenze bei tiefen Winterwolken erkannt werden. Eine einheitliche Stunde bleibt lernfähig. Altarchive erhalten keine nachträglich abgeleiteten Wetterangaben.
+
+**Bezug** §8 · UC-0010

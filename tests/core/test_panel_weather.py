@@ -111,7 +111,10 @@ def test_fog_requires_ten_continuous_minutes_and_recovers_on_common_rise():
 
     def sample(i, levels=(50, 50, 50), weather='fog'):
         now = START + timedelta(minutes=i)
-        return monitor.observe(frame(now, levels, forecast_class=weather), now=now).fog_likely
+        return monitor.observe(frame(
+            now, levels, forecast_class=weather,
+            forecast_regime="visibility_fog" if weather == "fog" else weather,
+        ), now=now).fog_likely
 
     for i in range(10):
         assert not sample(i)

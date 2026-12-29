@@ -496,7 +496,7 @@ TEST-00494,tests/core/test_openmeteo_backfill.py::test_num_maps_garbage_to_none,
 TEST-00495,tests/core/test_openmeteo_backfill.py::test_parse_skips_non_string_time_stamps,REQ-BST-0033 REQ-BST-0021,,
 TEST-00496,tests/core/test_openmeteo_backfill.py::test_partial_or_mixed_context_is_reported_at_reconstruction,REQ-BST-0039 REQ-BST-0021,,
 TEST-00497,tests/core/test_panel_weather.py::test_common_drop_is_evidence_not_verified_cloud,REQ-DIA-0016,,
-TEST-00498,tests/core/test_panel_weather.py::test_fog_requires_ten_continuous_minutes_and_recovers_on_common_rise,REQ-DIA-0016,,
+TEST-00498,tests/core/test_panel_weather.py::test_fog_requires_ten_continuous_minutes_and_recovers_on_common_rise,REQ-DIA-0016 REQ-WTH-0044,,
 TEST-00499,tests/core/test_panel_weather.py::test_future_labels_cannot_enter_an_earlier_prediction,REQ-DIA-0016,,
 TEST-00500,tests/core/test_panel_weather.py::test_geometry_change_alone_is_removed_by_reference,REQ-DIA-0016,,
 TEST-00501,tests/core/test_panel_weather.py::test_learning_gate_experiment_excludes_whole_target_group,REQ-DIA-0016 REQ-QUA-0032,,
@@ -846,7 +846,7 @@ TEST-00844,tests/integration/test_guided_setup.py::test_ui_late_duplicate_keeps_
 TEST-00845,tests/integration/test_ha_lifecycle.py::test_real_flow_entities_services_reload_unload,REQ-API-0003 REQ-SYS-0001,,14
 TEST-00846,tests/integration/test_learner_import.py::test_import_action_validates_previews_and_retries_atomic_checkpoint,REQ-BST-0002 REQ-STO-0003 REQ-BST-0015,,12 12.5
 TEST-00847,tests/integration/test_learner_service_permissions.py::test_learner_action_validates_admin_before_handler,REQ-SEC-0010 REQ-SEC-0005 REQ-QUA-0019,,19 21
-TEST-00848,tests/integration/test_measurement_history.py::test_read_only_card_history_uses_recorder_units_and_timestamps,REQ-SEC-0007,,18.4
+TEST-00848,tests/integration/test_measurement_history.py::test_read_only_card_history_uses_recorder_units_and_timestamps,REQ-SEC-0007 REQ-UI-0032,,18.4
 TEST-00849,tests/integration/test_module_labels.py::test_label_change_preserves_registry_learning_and_archives,REQ-CFG-0022 REQ-CFG-0039 REQ-UI-0002,,
 TEST-00850,tests/integration/test_module_labels.py::test_ui_long_stable_id_short_select_label,REQ-CFG-0022 REQ-UI-0002 REQ-UI-0004,,7.3 17.1
 TEST-00851,tests/integration/test_power_statistics.py::test_nightly_reads_require_arithmetic_power,REQ-MSR-0013,,
@@ -1362,13 +1362,13 @@ TEST-01360,tests/test_fetcher_shapes.py::test_validate_rejects_missing_minutely_
 TEST-01361,tests/test_fetcher_shapes.py::test_validate_rejects_missing_variable,REQ-WTH-0030,,
 TEST-01362,tests/test_fetcher_shapes.py::test_validate_rejects_non_dict,REQ-WTH-0030,,
 TEST-01363,tests/test_forecast_history.py::test_history_never_carries_a_stale_weather_sample_forward,REQ-API-0021 REQ-API-0018 REQ-STO-0021,,
-TEST-01364,tests/test_forecast_history.py::test_history_omits_invalid_evidence_without_losing_forecast,REQ-API-0021 REQ-API-0018 REQ-STO-0021,,
+TEST-01364,tests/test_forecast_history.py::test_history_omits_invalid_evidence_without_losing_forecast,REQ-API-0021 REQ-API-0018 REQ-STO-0021 REQ-WTH-0044,,
 TEST-01365,tests/test_forecast_history.py::test_history_preserves_prior_reference_and_records_weather_only_changes,REQ-API-0021 REQ-API-0018 REQ-STO-0021,,
 TEST-01366,tests/test_forecast_history.py::test_history_records_displayed_revisions_without_modifying_night_forecast,REQ-API-0011 REQ-STO-0021,,16.2
 TEST-01367,tests/test_forecast_history.py::test_history_rejects_unproven_publications,REQ-API-0021 REQ-API-0018 REQ-STO-0021,,
 TEST-01368,tests/test_forecast_history.py::test_history_retains_last_hundred_and_validates_reloaded_points,REQ-API-0018 REQ-STO-0021 REQ-API-0011,,
 TEST-01369,tests/test_forecast_history.py::test_history_rides_existing_store_saves_without_scheduling_its_own,REQ-PER-0008 REQ-API-0018 REQ-STO-0021,,
-TEST-01370,tests/test_forecast_history.py::test_live_update_archives_observation_of_the_previous_weather_generation,REQ-API-0021 REQ-API-0018,,
+TEST-01370,tests/test_forecast_history.py::test_live_update_archives_observation_of_the_previous_weather_generation,REQ-API-0021 REQ-API-0018 REQ-WTH-0044,,
 TEST-01371,tests/test_frontend_harness.py::test_cards_local_day_and_profile,REQ-FCT-0007 REQ-EVA-0033 REQ-UI-0020 REQ-UI-0021 REQ-API-0010,,14.1 15.2 18.2 18.3 18.4
 TEST-01372,tests/test_frontend_harness.py::test_cards_rollover_and_health_roles,REQ-UI-0011 REQ-UX-0011,,18.2 18.4
 TEST-01373,tests/test_frontend_harness.py::test_cards_runtime_dom_regressions,REQ-UI-0005 REQ-UI-0021 REQ-UI-0022,,18 18.3 18.4
@@ -1560,7 +1560,7 @@ TEST-01558,tests/test_nightly_guards.py::test_train_shademap_without_hourly_actu
 TEST-01559,tests/test_nightly_guards.py::test_train_shademap_without_issued_or_breakdown_is_a_noop,REQ-LRN-0016 REQ-LRN-0081,,
 TEST-01560,tests/test_nightly_guards.py::test_update_drift_auto_disables_slow_layer_and_rolls_back,REQ-LRN-0067,,
 TEST-01561,tests/test_nightly_guards.py::test_update_drift_zero_totals_is_a_noop,REQ-LRN-0067,,
-TEST-01562,tests/test_nightly_issued_compatibility.py::test_archive_survives_reload_but_cannot_train_after_correction_change,REQ-LRN-0059,,
+TEST-01562,tests/test_nightly_issued_compatibility.py::test_archive_survives_reload_but_cannot_train_after_correction_change,REQ-LRN-0059 REQ-WTH-0045,,
 TEST-01563,tests/test_nightly_issued_compatibility.py::test_legacy_forecast_stays_unconsumed_after_reconfigured_entry_restarts,REQ-LRN-0058,,
 TEST-01564,tests/test_nightly_issued_compatibility.py::test_malformed_identity_is_ineligible_after_store_reload,REQ-LRN-0058,,
 TEST-01565,tests/test_nightly_issued_compatibility.py::test_nightly_catchup_uses_issued_compatibility_only_for_forecast_learners,REQ-LRN-0059,,
@@ -1615,7 +1615,7 @@ TEST-01613,tests/test_nov19_forecast_serving.py::test_short_edge_omits_energy_ho
 TEST-01614,tests/test_nov19_forecast_serving.py::test_weather_cache_follows_location_and_reuses_matching_image,REQ-WTH-0008 REQ-WTH-0010,,
 TEST-01615,tests/test_nov19_review_authorization.py::test_available_total_exposes_no_module_bindings,REQ-SEC-0013,,
 TEST-01616,tests/test_nov19_review_authorization.py::test_fallback_reports_only_active_corrections_from_its_generation,REQ-REL-0005 REQ-DIA-0028,,14.7
-TEST-01617,tests/test_nov19_review_authorization.py::test_history_checks_each_source_and_rechecks_permissions,REQ-SEC-0007,,18.4
+TEST-01617,tests/test_nov19_review_authorization.py::test_history_checks_each_source_and_rechecks_permissions,REQ-SEC-0007 REQ-UI-0032,,18.4
 TEST-01618,tests/test_observability_t8.py::test_bias_cells_summary_flags_clamped_at_band_edge,REQ-DIA-0018,,
 TEST-01619,tests/test_observability_t8.py::test_diagnostics_forecast_summary_splits_dc_and_ac,REQ-DIA-0024,,14.6
 TEST-01620,tests/test_observability_t8.py::test_diagnostics_store_and_learners_no_longer_report_unavailable,REQ-DIA-0015 REQ-DIA-0028,,
@@ -2043,7 +2043,7 @@ TEST-02041,tests/test_shadow_counter_comparison.py::test_nightly_repairs_only_mi
 TEST-02042,tests/test_shadow_counter_comparison.py::test_only_the_shared_zero_energy_wake_gap_is_accepted,REQ-EVA-0024,,
 TEST-02043,tests/test_shadow_counter_comparison.py::test_shadow_times_have_identical_cutoffs_at_all_counter_ages,REQ-EVA-0024 REQ-EVA-0025,,
 TEST-02044,tests/test_shadow_counter_comparison.py::test_unbound_counter_cannot_disqualify_archived_shadow_trial,REQ-EVA-0024,,
-TEST-02045,tests/test_shadow_counter_comparison.py::test_weather_breakout_uses_explicit_stable_common_hours_and_survives_meter_expiry,REQ-EVA-0020 REQ-EVA-0024,,
+TEST-02045,tests/test_shadow_counter_comparison.py::test_weather_breakout_uses_explicit_stable_common_hours_and_survives_meter_expiry,REQ-EVA-0020 REQ-EVA-0024 REQ-WTH-0045,,
 TEST-02046,tests/test_shadow_gate.py::test_shadow_geometry_overrides_declared_diversity_at_angle_boundary,REQ-EVA-0030,,
 TEST-02047,tests/test_shadow_gate.py::test_shadow_policy_counts_false_alarms_and_target_group_exclusion_without_mutation,REQ-EVA-0030,,
 TEST-02048,tests/test_shadow_gate.py::test_unknown_targets_and_panel_derived_truth_cannot_fake_independence,REQ-EVA-0030,,
@@ -2259,7 +2259,7 @@ TEST-02257,tests/test_dc_review.py::test_weather_corrections_use_identical_measu
 TEST-02258,tests/test_shadow_counter_comparison.py::test_counter_ratio_needs_complete_increment_span,REQ-EVA-0058,,15.2
 TEST-02259,tests/test_platforms.py::test_dc_startup_distinguished_from_later_loss,REQ-MSR-0021 REQ-MSR-0010,,14.3
 TEST-02260,tests/test_platforms.py::test_energy_sensor_calculation_stamp_is_live_curve_provenance,REQ-API-0029 REQ-STO-0004,,14.4
-TEST-02261,tests/test_frontend_harness.py::test_cards_production_window_and_calculation_time,REQ-UI-0030 REQ-UI-0031 REQ-UI-0028,,18.4
+TEST-02261,tests/test_frontend_harness.py::test_cards_production_window_and_calculation_time,REQ-UI-0030 REQ-UI-0031 REQ-UI-0028 REQ-UI-0032,,18.4
 TEST-02262,tests/core/test_winter_intraday.py::test_sustained_low_power_corrects_conservatively,REQ-LRN-0119,,9.4
 TEST-02263,tests/core/test_winter_intraday.py::test_lone_meter_spike_cannot_set_the_weak_signal_strength,REQ-LRN-0119,,9.4
 TEST-02264,tests/core/test_winter_intraday.py::test_closed_low_light_slots_can_rearm_before_the_first_live_sample,REQ-LRN-0119,,9.4
@@ -2394,3 +2394,37 @@ TEST-02392,tests/test_mutation_runner.py::test_timings_prioritize_longest_withou
 TEST-02393,tests/test_mutation_runner.py::test_unavailable_timings_fall_back,REQ-QUA-0047,,
 TEST-02394,tests/test_test_isolation.py::test_portable_collection_defers_recorder_imports,REQ-QUA-0049 REQ-QUA-0039,,
 TEST-02395,scripts/validation/browser_cards.mjs::checkSelectionTimeout,REQ-QUA-0048 REQ-UI-0008 REQ-UI-0009,,
+TEST-02396,tests/core/test_bias.py::test_step_limit_preserves_cold_start_rejections_and_uncertainty,REQ-LRN-0120,,
+TEST-02397,tests/core/test_bias.py::test_repeated_evidence_moves_limited_anchor_up_to_global_limit,REQ-LRN-0120,,
+TEST-02398,tests/test_coordinator_learning.py::test_nightly_update_option_bounds_a_reopened_active_cell,REQ-LRN-0120 REQ-LRN-0121,,
+TEST-02399,tests/test_coordinator_learning.py::test_limit_is_opt_in_and_changes_series_without_reseeding,REQ-LRN-0121,,
+TEST-02400,tests/test_config_flow_options_switches.py::test_nightly_limit_needs_explicit_selection_and_roundtrips,REQ-LRN-0121 REQ-CFG-0015,,
+TEST-02401,tests/test_panel_weather_observer.py::test_winter_clouds_need_visibility_for_a_local_fog_hint,REQ-WTH-0044 REQ-DIA-0016,,
+TEST-02402,tests/core/test_winter_regimes.py::test_fog_to_low_cloud_is_not_a_single_training_regime,REQ-WTH-0045 REQ-LRN-0040,,
+TEST-02403,tests/core/test_winter_regimes.py::test_breaks_in_low_cloud_block_training_even_without_a_visibility_forecast,REQ-WTH-0045 REQ-LRN-0040,,
+TEST-02404,tests/test_services_learning.py::test_issued_regimes_respect_original_classes_transitions_and_local_day,REQ-WTH-0045,,
+TEST-02405,tests/test_nov19_review_authorization.py::test_history_integrates_only_closed_unambiguous_dc_intervals,REQ-UI-0032,,
+TEST-02406,tests/harness/cards_production_coverage.mjs::nine reported hours include only seven complete hours in both DC views,REQ-UI-0032,,
+TEST-02407,tests/harness/cards_production_coverage.mjs::old hourly means provide an estimate with unknown five-minute coverage,REQ-UI-0032,,
+TEST-02408,tests/harness/cards_production_coverage.mjs::DST days retain all measured hours and use the same energy for the weekly bar,REQ-UI-0032,,
+TEST-02409,tests/harness/cards_production_coverage.mjs::bad or missing fine data cannot silently turn into hourly estimates,REQ-UI-0032,,
+TEST-02410,tests/harness/cards_production_coverage.mjs::late replies cannot turn an open hour into a DC estimate in either view,REQ-UI-0032,,
+TEST-02411,tests/harness/cards_production_coverage.mjs::reported five-minute counts cannot exceed elapsed intervals at the request cutoff,REQ-UI-0032,,
+TEST-02412,tests/test_dc_operating_window.py::test_sleeping_edges_compare_only_shared_energy_without_new_labels,REQ-EVA-0059 REQ-EVA-0060,,
+TEST-02413,tests/test_dc_operating_window.py::test_windows_weight_dates_equally_and_retract_with_age_and_veto,REQ-EVA-0060,,
+TEST-02414,tests/test_dc_operating_window.py::test_unverified_edges_never_count_and_outages_inside_window_forbid_comparison,REQ-EVA-0059,,
+TEST-02415,tests/test_dc_operating_window.py::test_operating_window_rejects_bad_dc_evidence,REQ-EVA-0059,,
+TEST-02416,tests/test_dc_operating_window.py::test_joint_coverage_has_its_own_minimum,REQ-EVA-0059,,
+TEST-02417,tests/test_dc_operating_window.py::test_unverified_archive_reports_reason_without_storing_a_review,REQ-EVA-0060,,
+TEST-02418,tests/test_dc_operating_window.py::test_retained_window_rechecks_source_and_publication,REQ-EVA-0059,,
+TEST-02419,tests/test_dc_operating_window.py::test_strict_late_veto_precedes_a_missing_review,REQ-EVA-0059,,
+TEST-02420,tests/test_dc_operating_window.py::test_replaced_curve_cannot_reuse_old_paired_sums_or_coverage,REQ-EVA-0059,,
+TEST-02421,tests/test_dc_operating_window.py::test_removing_forecast_only_edge_withdraws_retained_coverage,REQ-EVA-0059,,
+TEST-02422,tests/test_dc_operating_window.py::test_measurement_only_edge_needs_retained_proof,REQ-EVA-0059,,
+TEST-02423,tests/test_dc_operating_window.py::test_retained_window_needs_the_same_raw_reference_as_a_fresh_review,REQ-EVA-0059,,
+TEST-02424,tests/test_dc_operating_window.py::test_partial_site_rejects_offsetting_negative_module_forecasts,REQ-EVA-0059,,
+TEST-02425,tests/test_dc_operating_window.py::test_retained_timing_includes_positive_partial_hour_after_reload,REQ-EVA-0059,,
+TEST-02426,tests/test_dc_operating_window.py::test_legacy_timing_remains_bound_to_original_issue,REQ-EVA-0059,,
+TEST-02427,tests/test_dc_operating_window.py::test_corrupt_first_positive_interval_cannot_authorize_timing,REQ-EVA-0059,,
+TEST-02428,tests/test_classifier_migration.py::test_first_update_after_classifier_migration_respects_explicit_limit,REQ-LRN-0120 REQ-LRN-0121,,
+TEST-02429,tests/test_nightly_learning_weather.py::test_winter_breaks_gate_both_learners_with_constant_hourly_context,REQ-LRN-0040 REQ-WTH-0045,,

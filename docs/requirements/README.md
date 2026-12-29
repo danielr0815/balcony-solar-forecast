@@ -14,10 +14,10 @@ Abschnittsverträge bündeln den Kontext. Nur Einzelregeln benennen konkrete Abn
 | [CFG](CFG.md) | Konfiguration | 47 |
 | [DIA](DIA.md) | Diagnose | 34 |
 | [ELE](ELE.md) | Elektrik | 18 |
-| [EVA](EVA.md) | Bewertung | 55 |
+| [EVA](EVA.md) | Bewertung | 57 |
 | [FCT](FCT.md) | Prognose | 6 |
 | [GEO](GEO.md) | Geometrie und Schatten | 19 |
-| [LRN](LRN.md) | Lernverfahren | 110 |
+| [LRN](LRN.md) | Lernverfahren | 112 |
 | [MSR](MSR.md) | Messwerte | 20 |
 | [PER](PER.md) | Effizienz | 7 |
 | [PHY](PHY.md) | Physik | 29 |
@@ -26,10 +26,10 @@ Abschnittsverträge bündeln den Kontext. Nur Einzelregeln benennen konkrete Abn
 | [SEC](SEC.md) | Schutz und Berechtigungen | 16 |
 | [STO](STO.md) | Persistenz | 41 |
 | [SYS](SYS.md) | System und Ablauf | 8 |
-| [UI](UI.md) | Oberfläche | 24 |
+| [UI](UI.md) | Oberfläche | 25 |
 | [UNC](UNC.md) | Unsicherheit | 26 |
 | [UX](UX.md) | Bedienbarkeit | 13 |
-| [WTH](WTH.md) | Wetter | 41 |
+| [WTH](WTH.md) | Wetter | 43 |
 
 ## Nach Anwendungsfall
 
@@ -71,7 +71,7 @@ Abschnittsverträge bündeln den Kontext. Nur Einzelregeln benennen konkrete Abn
 
 ### UC-0010 · Über Nacht lernen
 
-[REQ-API-0001](API.md#req-api-0001) [REQ-CFG-0044](CFG.md#req-cfg-0044) [REQ-DIA-0003](DIA.md#req-dia-0003) [REQ-DIA-0004](DIA.md#req-dia-0004) [REQ-DIA-0005](DIA.md#req-dia-0005) [REQ-EVA-0001](EVA.md#req-eva-0001) [REQ-EVA-0002](EVA.md#req-eva-0002) [REQ-EVA-0003](EVA.md#req-eva-0003) [REQ-FCT-0001](FCT.md#req-fct-0001) [REQ-FCT-0002](FCT.md#req-fct-0002) [REQ-LRN-0004](LRN.md#req-lrn-0004) [REQ-LRN-0005](LRN.md#req-lrn-0005) [REQ-LRN-0006](LRN.md#req-lrn-0006) [REQ-LRN-0007](LRN.md#req-lrn-0007) [REQ-LRN-0008](LRN.md#req-lrn-0008) [REQ-LRN-0009](LRN.md#req-lrn-0009) [REQ-LRN-0010](LRN.md#req-lrn-0010) [REQ-LRN-0011](LRN.md#req-lrn-0011) [REQ-LRN-0012](LRN.md#req-lrn-0012) [REQ-LRN-0013](LRN.md#req-lrn-0013) [REQ-LRN-0014](LRN.md#req-lrn-0014) [REQ-LRN-0015](LRN.md#req-lrn-0015) [REQ-LRN-0016](LRN.md#req-lrn-0016) [REQ-LRN-0017](LRN.md#req-lrn-0017) [REQ-LRN-0018](LRN.md#req-lrn-0018) [REQ-LRN-0019](LRN.md#req-lrn-0019) [REQ-LRN-0020](LRN.md#req-lrn-0020) [REQ-LRN-0021](LRN.md#req-lrn-0021) [REQ-LRN-0022](LRN.md#req-lrn-0022) [REQ-LRN-0023](LRN.md#req-lrn-0023) [REQ-LRN-0024](LRN.md#req-lrn-0024) [REQ-LRN-0025](LRN.md#req-lrn-0025) [REQ-LRN-0039](LRN.md#req-lrn-0039) [REQ-LRN-0040](LRN.md#req-lrn-0040) [REQ-LRN-0041](LRN.md#req-lrn-0041) [REQ-LRN-0042](LRN.md#req-lrn-0042) [REQ-LRN-0043](LRN.md#req-lrn-0043) [REQ-LRN-0044](LRN.md#req-lrn-0044) [REQ-LRN-0045](LRN.md#req-lrn-0045) [REQ-LRN-0046](LRN.md#req-lrn-0046) [REQ-LRN-0047](LRN.md#req-lrn-0047) [REQ-LRN-0048](LRN.md#req-lrn-0048) [REQ-LRN-0049](LRN.md#req-lrn-0049) [REQ-LRN-0050](LRN.md#req-lrn-0050) [REQ-LRN-0051](LRN.md#req-lrn-0051) [REQ-LRN-0052](LRN.md#req-lrn-0052) [REQ-LRN-0053](LRN.md#req-lrn-0053) [REQ-LRN-0054](LRN.md#req-lrn-0054) [REQ-LRN-0055](LRN.md#req-lrn-0055) [REQ-LRN-0056](LRN.md#req-lrn-0056) [REQ-LRN-0057](LRN.md#req-lrn-0057) [REQ-LRN-0058](LRN.md#req-lrn-0058) [REQ-LRN-0059](LRN.md#req-lrn-0059) [REQ-LRN-0060](LRN.md#req-lrn-0060) [REQ-LRN-0061](LRN.md#req-lrn-0061) [REQ-LRN-0062](LRN.md#req-lrn-0062) [REQ-LRN-0063](LRN.md#req-lrn-0063) [REQ-LRN-0064](LRN.md#req-lrn-0064) [REQ-LRN-0065](LRN.md#req-lrn-0065) [REQ-LRN-0066](LRN.md#req-lrn-0066) [REQ-LRN-0067](LRN.md#req-lrn-0067) [REQ-LRN-0068](LRN.md#req-lrn-0068) [REQ-LRN-0069](LRN.md#req-lrn-0069) [REQ-LRN-0070](LRN.md#req-lrn-0070) [REQ-LRN-0071](LRN.md#req-lrn-0071) [REQ-LRN-0083](LRN.md#req-lrn-0083) [REQ-LRN-0091](LRN.md#req-lrn-0091) [REQ-LRN-0092](LRN.md#req-lrn-0092) [REQ-LRN-0093](LRN.md#req-lrn-0093) [REQ-LRN-0094](LRN.md#req-lrn-0094) [REQ-LRN-0095](LRN.md#req-lrn-0095) [REQ-LRN-0096](LRN.md#req-lrn-0096) [REQ-LRN-0097](LRN.md#req-lrn-0097) [REQ-LRN-0098](LRN.md#req-lrn-0098) [REQ-LRN-0099](LRN.md#req-lrn-0099) [REQ-LRN-0100](LRN.md#req-lrn-0100) [REQ-LRN-0101](LRN.md#req-lrn-0101) [REQ-LRN-0102](LRN.md#req-lrn-0102) [REQ-LRN-0103](LRN.md#req-lrn-0103) [REQ-LRN-0104](LRN.md#req-lrn-0104) [REQ-LRN-0105](LRN.md#req-lrn-0105) [REQ-LRN-0106](LRN.md#req-lrn-0106) [REQ-LRN-0107](LRN.md#req-lrn-0107) [REQ-LRN-0108](LRN.md#req-lrn-0108) [REQ-LRN-0110](LRN.md#req-lrn-0110) [REQ-LRN-0111](LRN.md#req-lrn-0111) [REQ-LRN-0113](LRN.md#req-lrn-0113) [REQ-LRN-0115](LRN.md#req-lrn-0115) [REQ-LRN-0117](LRN.md#req-lrn-0117) [REQ-MSR-0003](MSR.md#req-msr-0003) [REQ-MSR-0004](MSR.md#req-msr-0004) [REQ-MSR-0005](MSR.md#req-msr-0005) [REQ-MSR-0006](MSR.md#req-msr-0006) [REQ-MSR-0007](MSR.md#req-msr-0007) [REQ-MSR-0008](MSR.md#req-msr-0008) [REQ-MSR-0016](MSR.md#req-msr-0016) [REQ-STO-0001](STO.md#req-sto-0001) [REQ-STO-0002](STO.md#req-sto-0002) [REQ-WTH-0016](WTH.md#req-wth-0016) [REQ-WTH-0017](WTH.md#req-wth-0017) [REQ-WTH-0018](WTH.md#req-wth-0018) [REQ-WTH-0019](WTH.md#req-wth-0019) [REQ-WTH-0020](WTH.md#req-wth-0020) [REQ-WTH-0021](WTH.md#req-wth-0021) [REQ-WTH-0026](WTH.md#req-wth-0026) [REQ-WTH-0027](WTH.md#req-wth-0027) [REQ-WTH-0025](../SPEC.md#req-wth-0025) [REQ-LRN-0074](../SPEC.md#req-lrn-0074) [REQ-LRN-0075](../SPEC.md#req-lrn-0075) [REQ-LRN-0076](../SPEC.md#req-lrn-0076) [REQ-LRN-0077](../SPEC.md#req-lrn-0077) [REQ-LRN-0079](../SPEC.md#req-lrn-0079) [REQ-LRN-0080](../SPEC.md#req-lrn-0080) [REQ-LRN-0081](../SPEC.md#req-lrn-0081) [REQ-LRN-0082](../SPEC.md#req-lrn-0082)
+[REQ-API-0001](API.md#req-api-0001) [REQ-CFG-0044](CFG.md#req-cfg-0044) [REQ-DIA-0003](DIA.md#req-dia-0003) [REQ-DIA-0004](DIA.md#req-dia-0004) [REQ-DIA-0005](DIA.md#req-dia-0005) [REQ-EVA-0001](EVA.md#req-eva-0001) [REQ-EVA-0002](EVA.md#req-eva-0002) [REQ-EVA-0003](EVA.md#req-eva-0003) [REQ-FCT-0001](FCT.md#req-fct-0001) [REQ-FCT-0002](FCT.md#req-fct-0002) [REQ-LRN-0004](LRN.md#req-lrn-0004) [REQ-LRN-0005](LRN.md#req-lrn-0005) [REQ-LRN-0006](LRN.md#req-lrn-0006) [REQ-LRN-0007](LRN.md#req-lrn-0007) [REQ-LRN-0008](LRN.md#req-lrn-0008) [REQ-LRN-0009](LRN.md#req-lrn-0009) [REQ-LRN-0010](LRN.md#req-lrn-0010) [REQ-LRN-0011](LRN.md#req-lrn-0011) [REQ-LRN-0012](LRN.md#req-lrn-0012) [REQ-LRN-0013](LRN.md#req-lrn-0013) [REQ-LRN-0014](LRN.md#req-lrn-0014) [REQ-LRN-0015](LRN.md#req-lrn-0015) [REQ-LRN-0016](LRN.md#req-lrn-0016) [REQ-LRN-0017](LRN.md#req-lrn-0017) [REQ-LRN-0018](LRN.md#req-lrn-0018) [REQ-LRN-0019](LRN.md#req-lrn-0019) [REQ-LRN-0020](LRN.md#req-lrn-0020) [REQ-LRN-0021](LRN.md#req-lrn-0021) [REQ-LRN-0022](LRN.md#req-lrn-0022) [REQ-LRN-0023](LRN.md#req-lrn-0023) [REQ-LRN-0024](LRN.md#req-lrn-0024) [REQ-LRN-0025](LRN.md#req-lrn-0025) [REQ-LRN-0039](LRN.md#req-lrn-0039) [REQ-LRN-0040](LRN.md#req-lrn-0040) [REQ-LRN-0041](LRN.md#req-lrn-0041) [REQ-LRN-0042](LRN.md#req-lrn-0042) [REQ-LRN-0043](LRN.md#req-lrn-0043) [REQ-LRN-0044](LRN.md#req-lrn-0044) [REQ-LRN-0045](LRN.md#req-lrn-0045) [REQ-LRN-0046](LRN.md#req-lrn-0046) [REQ-LRN-0047](LRN.md#req-lrn-0047) [REQ-LRN-0048](LRN.md#req-lrn-0048) [REQ-LRN-0049](LRN.md#req-lrn-0049) [REQ-LRN-0050](LRN.md#req-lrn-0050) [REQ-LRN-0051](LRN.md#req-lrn-0051) [REQ-LRN-0052](LRN.md#req-lrn-0052) [REQ-LRN-0053](LRN.md#req-lrn-0053) [REQ-LRN-0054](LRN.md#req-lrn-0054) [REQ-LRN-0055](LRN.md#req-lrn-0055) [REQ-LRN-0056](LRN.md#req-lrn-0056) [REQ-LRN-0057](LRN.md#req-lrn-0057) [REQ-LRN-0058](LRN.md#req-lrn-0058) [REQ-LRN-0059](LRN.md#req-lrn-0059) [REQ-LRN-0060](LRN.md#req-lrn-0060) [REQ-LRN-0061](LRN.md#req-lrn-0061) [REQ-LRN-0062](LRN.md#req-lrn-0062) [REQ-LRN-0063](LRN.md#req-lrn-0063) [REQ-LRN-0064](LRN.md#req-lrn-0064) [REQ-LRN-0065](LRN.md#req-lrn-0065) [REQ-LRN-0066](LRN.md#req-lrn-0066) [REQ-LRN-0067](LRN.md#req-lrn-0067) [REQ-LRN-0068](LRN.md#req-lrn-0068) [REQ-LRN-0069](LRN.md#req-lrn-0069) [REQ-LRN-0070](LRN.md#req-lrn-0070) [REQ-LRN-0071](LRN.md#req-lrn-0071) [REQ-LRN-0083](LRN.md#req-lrn-0083) [REQ-LRN-0091](LRN.md#req-lrn-0091) [REQ-LRN-0092](LRN.md#req-lrn-0092) [REQ-LRN-0093](LRN.md#req-lrn-0093) [REQ-LRN-0094](LRN.md#req-lrn-0094) [REQ-LRN-0095](LRN.md#req-lrn-0095) [REQ-LRN-0096](LRN.md#req-lrn-0096) [REQ-LRN-0097](LRN.md#req-lrn-0097) [REQ-LRN-0098](LRN.md#req-lrn-0098) [REQ-LRN-0099](LRN.md#req-lrn-0099) [REQ-LRN-0100](LRN.md#req-lrn-0100) [REQ-LRN-0101](LRN.md#req-lrn-0101) [REQ-LRN-0102](LRN.md#req-lrn-0102) [REQ-LRN-0103](LRN.md#req-lrn-0103) [REQ-LRN-0104](LRN.md#req-lrn-0104) [REQ-LRN-0105](LRN.md#req-lrn-0105) [REQ-LRN-0106](LRN.md#req-lrn-0106) [REQ-LRN-0107](LRN.md#req-lrn-0107) [REQ-LRN-0108](LRN.md#req-lrn-0108) [REQ-LRN-0110](LRN.md#req-lrn-0110) [REQ-LRN-0111](LRN.md#req-lrn-0111) [REQ-LRN-0113](LRN.md#req-lrn-0113) [REQ-LRN-0115](LRN.md#req-lrn-0115) [REQ-LRN-0117](LRN.md#req-lrn-0117) [REQ-LRN-0120](LRN.md#req-lrn-0120) [REQ-LRN-0121](LRN.md#req-lrn-0121) [REQ-MSR-0003](MSR.md#req-msr-0003) [REQ-MSR-0004](MSR.md#req-msr-0004) [REQ-MSR-0005](MSR.md#req-msr-0005) [REQ-MSR-0006](MSR.md#req-msr-0006) [REQ-MSR-0007](MSR.md#req-msr-0007) [REQ-MSR-0008](MSR.md#req-msr-0008) [REQ-MSR-0016](MSR.md#req-msr-0016) [REQ-STO-0001](STO.md#req-sto-0001) [REQ-STO-0002](STO.md#req-sto-0002) [REQ-WTH-0016](WTH.md#req-wth-0016) [REQ-WTH-0017](WTH.md#req-wth-0017) [REQ-WTH-0018](WTH.md#req-wth-0018) [REQ-WTH-0019](WTH.md#req-wth-0019) [REQ-WTH-0020](WTH.md#req-wth-0020) [REQ-WTH-0021](WTH.md#req-wth-0021) [REQ-WTH-0026](WTH.md#req-wth-0026) [REQ-WTH-0027](WTH.md#req-wth-0027) [REQ-WTH-0044](WTH.md#req-wth-0044) [REQ-WTH-0045](WTH.md#req-wth-0045) [REQ-WTH-0025](../SPEC.md#req-wth-0025) [REQ-LRN-0074](../SPEC.md#req-lrn-0074) [REQ-LRN-0075](../SPEC.md#req-lrn-0075) [REQ-LRN-0076](../SPEC.md#req-lrn-0076) [REQ-LRN-0077](../SPEC.md#req-lrn-0077) [REQ-LRN-0079](../SPEC.md#req-lrn-0079) [REQ-LRN-0080](../SPEC.md#req-lrn-0080) [REQ-LRN-0081](../SPEC.md#req-lrn-0081) [REQ-LRN-0082](../SPEC.md#req-lrn-0082)
 
 ### UC-0011 · Unsicherheit einschätzen
 
@@ -83,7 +83,7 @@ Abschnittsverträge bündeln den Kontext. Nur Einzelregeln benennen konkrete Abn
 
 ### UC-0013 · Qualität vergleichen
 
-[REQ-API-0007](API.md#req-api-0007) [REQ-DIA-0020](DIA.md#req-dia-0020) [REQ-DIA-0021](DIA.md#req-dia-0021) [REQ-DIA-0022](DIA.md#req-dia-0022) [REQ-EVA-0004](EVA.md#req-eva-0004) [REQ-EVA-0005](EVA.md#req-eva-0005) [REQ-EVA-0006](EVA.md#req-eva-0006) [REQ-EVA-0007](EVA.md#req-eva-0007) [REQ-EVA-0008](EVA.md#req-eva-0008) [REQ-EVA-0009](EVA.md#req-eva-0009) [REQ-EVA-0010](EVA.md#req-eva-0010) [REQ-EVA-0011](EVA.md#req-eva-0011) [REQ-EVA-0012](EVA.md#req-eva-0012) [REQ-EVA-0013](EVA.md#req-eva-0013) [REQ-EVA-0014](EVA.md#req-eva-0014) [REQ-EVA-0015](EVA.md#req-eva-0015) [REQ-EVA-0016](EVA.md#req-eva-0016) [REQ-EVA-0017](EVA.md#req-eva-0017) [REQ-EVA-0018](EVA.md#req-eva-0018) [REQ-EVA-0019](EVA.md#req-eva-0019) [REQ-EVA-0020](EVA.md#req-eva-0020) [REQ-EVA-0021](EVA.md#req-eva-0021) [REQ-EVA-0022](EVA.md#req-eva-0022) [REQ-EVA-0023](EVA.md#req-eva-0023) [REQ-EVA-0024](EVA.md#req-eva-0024) [REQ-EVA-0025](EVA.md#req-eva-0025) [REQ-EVA-0026](EVA.md#req-eva-0026) [REQ-EVA-0030](EVA.md#req-eva-0030) [REQ-EVA-0034](EVA.md#req-eva-0034) [REQ-EVA-0035](EVA.md#req-eva-0035) [REQ-EVA-0036](EVA.md#req-eva-0036) [REQ-EVA-0037](EVA.md#req-eva-0037) [REQ-EVA-0038](EVA.md#req-eva-0038) [REQ-EVA-0039](EVA.md#req-eva-0039) [REQ-EVA-0041](EVA.md#req-eva-0041) [REQ-EVA-0042](EVA.md#req-eva-0042) [REQ-EVA-0043](EVA.md#req-eva-0043) [REQ-EVA-0044](EVA.md#req-eva-0044) [REQ-EVA-0045](EVA.md#req-eva-0045) [REQ-EVA-0046](EVA.md#req-eva-0046) [REQ-EVA-0047](EVA.md#req-eva-0047) [REQ-EVA-0048](EVA.md#req-eva-0048) [REQ-EVA-0049](EVA.md#req-eva-0049) [REQ-EVA-0050](EVA.md#req-eva-0050) [REQ-EVA-0051](EVA.md#req-eva-0051) [REQ-EVA-0052](EVA.md#req-eva-0052) [REQ-EVA-0053](EVA.md#req-eva-0053) [REQ-EVA-0054](EVA.md#req-eva-0054) [REQ-EVA-0055](EVA.md#req-eva-0055) [REQ-EVA-0056](EVA.md#req-eva-0056) [REQ-EVA-0057](EVA.md#req-eva-0057) [REQ-EVA-0058](EVA.md#req-eva-0058) [REQ-MSR-0014](MSR.md#req-msr-0014) [REQ-MSR-0020](MSR.md#req-msr-0020) [REQ-STO-0035](STO.md#req-sto-0035) [REQ-EVA-0031](../SPEC.md#req-eva-0031) [REQ-EVA-0032](../SPEC.md#req-eva-0032) [REQ-EVA-0033](../SPEC.md#req-eva-0033) [REQ-DIA-0029](../SPEC.md#req-dia-0029)
+[REQ-API-0007](API.md#req-api-0007) [REQ-DIA-0020](DIA.md#req-dia-0020) [REQ-DIA-0021](DIA.md#req-dia-0021) [REQ-DIA-0022](DIA.md#req-dia-0022) [REQ-EVA-0004](EVA.md#req-eva-0004) [REQ-EVA-0005](EVA.md#req-eva-0005) [REQ-EVA-0006](EVA.md#req-eva-0006) [REQ-EVA-0007](EVA.md#req-eva-0007) [REQ-EVA-0008](EVA.md#req-eva-0008) [REQ-EVA-0009](EVA.md#req-eva-0009) [REQ-EVA-0010](EVA.md#req-eva-0010) [REQ-EVA-0011](EVA.md#req-eva-0011) [REQ-EVA-0012](EVA.md#req-eva-0012) [REQ-EVA-0013](EVA.md#req-eva-0013) [REQ-EVA-0014](EVA.md#req-eva-0014) [REQ-EVA-0015](EVA.md#req-eva-0015) [REQ-EVA-0016](EVA.md#req-eva-0016) [REQ-EVA-0017](EVA.md#req-eva-0017) [REQ-EVA-0018](EVA.md#req-eva-0018) [REQ-EVA-0019](EVA.md#req-eva-0019) [REQ-EVA-0020](EVA.md#req-eva-0020) [REQ-EVA-0021](EVA.md#req-eva-0021) [REQ-EVA-0022](EVA.md#req-eva-0022) [REQ-EVA-0023](EVA.md#req-eva-0023) [REQ-EVA-0024](EVA.md#req-eva-0024) [REQ-EVA-0025](EVA.md#req-eva-0025) [REQ-EVA-0026](EVA.md#req-eva-0026) [REQ-EVA-0030](EVA.md#req-eva-0030) [REQ-EVA-0034](EVA.md#req-eva-0034) [REQ-EVA-0035](EVA.md#req-eva-0035) [REQ-EVA-0036](EVA.md#req-eva-0036) [REQ-EVA-0037](EVA.md#req-eva-0037) [REQ-EVA-0038](EVA.md#req-eva-0038) [REQ-EVA-0039](EVA.md#req-eva-0039) [REQ-EVA-0041](EVA.md#req-eva-0041) [REQ-EVA-0042](EVA.md#req-eva-0042) [REQ-EVA-0043](EVA.md#req-eva-0043) [REQ-EVA-0044](EVA.md#req-eva-0044) [REQ-EVA-0045](EVA.md#req-eva-0045) [REQ-EVA-0046](EVA.md#req-eva-0046) [REQ-EVA-0047](EVA.md#req-eva-0047) [REQ-EVA-0048](EVA.md#req-eva-0048) [REQ-EVA-0049](EVA.md#req-eva-0049) [REQ-EVA-0050](EVA.md#req-eva-0050) [REQ-EVA-0051](EVA.md#req-eva-0051) [REQ-EVA-0052](EVA.md#req-eva-0052) [REQ-EVA-0053](EVA.md#req-eva-0053) [REQ-EVA-0054](EVA.md#req-eva-0054) [REQ-EVA-0055](EVA.md#req-eva-0055) [REQ-EVA-0056](EVA.md#req-eva-0056) [REQ-EVA-0057](EVA.md#req-eva-0057) [REQ-EVA-0058](EVA.md#req-eva-0058) [REQ-EVA-0059](EVA.md#req-eva-0059) [REQ-EVA-0060](EVA.md#req-eva-0060) [REQ-MSR-0014](MSR.md#req-msr-0014) [REQ-MSR-0020](MSR.md#req-msr-0020) [REQ-STO-0035](STO.md#req-sto-0035) [REQ-EVA-0031](../SPEC.md#req-eva-0031) [REQ-EVA-0032](../SPEC.md#req-eva-0032) [REQ-EVA-0033](../SPEC.md#req-eva-0033) [REQ-DIA-0029](../SPEC.md#req-dia-0029)
 
 ### UC-0014 · Fehler eingrenzen
 
@@ -95,7 +95,7 @@ Abschnittsverträge bündeln den Kontext. Nur Einzelregeln benennen konkrete Abn
 
 ### UC-0016 · Dashboard bedienen
 
-[REQ-API-0009](API.md#req-api-0009) [REQ-API-0010](API.md#req-api-0010) [REQ-API-0011](API.md#req-api-0011) [REQ-API-0021](API.md#req-api-0021) [REQ-API-0023](API.md#req-api-0023) [REQ-PER-0003](PER.md#req-per-0003) [REQ-REL-0006](REL.md#req-rel-0006) [REQ-REL-0009](REL.md#req-rel-0009) [REQ-REL-0013](REL.md#req-rel-0013) [REQ-SEC-0004](SEC.md#req-sec-0004) [REQ-SEC-0005](SEC.md#req-sec-0005) [REQ-SEC-0006](SEC.md#req-sec-0006) [REQ-SEC-0007](SEC.md#req-sec-0007) [REQ-SEC-0008](SEC.md#req-sec-0008) [REQ-SEC-0009](SEC.md#req-sec-0009) [REQ-SEC-0011](SEC.md#req-sec-0011) [REQ-STO-0017](STO.md#req-sto-0017) [REQ-UI-0005](UI.md#req-ui-0005) [REQ-UI-0006](UI.md#req-ui-0006) [REQ-UI-0007](UI.md#req-ui-0007) [REQ-UI-0008](UI.md#req-ui-0008) [REQ-UI-0009](UI.md#req-ui-0009) [REQ-UI-0010](UI.md#req-ui-0010) [REQ-UI-0011](UI.md#req-ui-0011) [REQ-UI-0012](UI.md#req-ui-0012) [REQ-UI-0013](UI.md#req-ui-0013) [REQ-UI-0014](UI.md#req-ui-0014) [REQ-UI-0015](UI.md#req-ui-0015) [REQ-UI-0023](UI.md#req-ui-0023) [REQ-UI-0024](UI.md#req-ui-0024) [REQ-UI-0028](UI.md#req-ui-0028) [REQ-UI-0029](UI.md#req-ui-0029) [REQ-UI-0030](UI.md#req-ui-0030) [REQ-UI-0031](UI.md#req-ui-0031) [REQ-UX-0008](UX.md#req-ux-0008) [REQ-UX-0009](UX.md#req-ux-0009) [REQ-UX-0010](UX.md#req-ux-0010) [REQ-UX-0011](UX.md#req-ux-0011) [REQ-UX-0012](UX.md#req-ux-0012) [REQ-UI-0018](../SPEC.md#req-ui-0018) [REQ-UI-0019](../SPEC.md#req-ui-0019) [REQ-UI-0020](../SPEC.md#req-ui-0020) [REQ-UI-0021](../SPEC.md#req-ui-0021) [REQ-UI-0022](../SPEC.md#req-ui-0022) [REQ-REL-0011](../SPEC.md#req-rel-0011)
+[REQ-API-0009](API.md#req-api-0009) [REQ-API-0010](API.md#req-api-0010) [REQ-API-0011](API.md#req-api-0011) [REQ-API-0021](API.md#req-api-0021) [REQ-API-0023](API.md#req-api-0023) [REQ-PER-0003](PER.md#req-per-0003) [REQ-REL-0006](REL.md#req-rel-0006) [REQ-REL-0009](REL.md#req-rel-0009) [REQ-REL-0013](REL.md#req-rel-0013) [REQ-SEC-0004](SEC.md#req-sec-0004) [REQ-SEC-0005](SEC.md#req-sec-0005) [REQ-SEC-0006](SEC.md#req-sec-0006) [REQ-SEC-0007](SEC.md#req-sec-0007) [REQ-SEC-0008](SEC.md#req-sec-0008) [REQ-SEC-0009](SEC.md#req-sec-0009) [REQ-SEC-0011](SEC.md#req-sec-0011) [REQ-STO-0017](STO.md#req-sto-0017) [REQ-UI-0005](UI.md#req-ui-0005) [REQ-UI-0006](UI.md#req-ui-0006) [REQ-UI-0007](UI.md#req-ui-0007) [REQ-UI-0008](UI.md#req-ui-0008) [REQ-UI-0009](UI.md#req-ui-0009) [REQ-UI-0010](UI.md#req-ui-0010) [REQ-UI-0011](UI.md#req-ui-0011) [REQ-UI-0012](UI.md#req-ui-0012) [REQ-UI-0013](UI.md#req-ui-0013) [REQ-UI-0014](UI.md#req-ui-0014) [REQ-UI-0015](UI.md#req-ui-0015) [REQ-UI-0023](UI.md#req-ui-0023) [REQ-UI-0024](UI.md#req-ui-0024) [REQ-UI-0028](UI.md#req-ui-0028) [REQ-UI-0029](UI.md#req-ui-0029) [REQ-UI-0030](UI.md#req-ui-0030) [REQ-UI-0031](UI.md#req-ui-0031) [REQ-UI-0032](UI.md#req-ui-0032) [REQ-UX-0008](UX.md#req-ux-0008) [REQ-UX-0009](UX.md#req-ux-0009) [REQ-UX-0010](UX.md#req-ux-0010) [REQ-UX-0011](UX.md#req-ux-0011) [REQ-UX-0012](UX.md#req-ux-0012) [REQ-UI-0018](../SPEC.md#req-ui-0018) [REQ-UI-0019](../SPEC.md#req-ui-0019) [REQ-UI-0020](../SPEC.md#req-ui-0020) [REQ-UI-0021](../SPEC.md#req-ui-0021) [REQ-UI-0022](../SPEC.md#req-ui-0022) [REQ-REL-0011](../SPEC.md#req-rel-0011)
 
 ### UC-0017 · Anlage entfernen
 
@@ -201,7 +201,7 @@ Zuordnungen zeigen den fachlichen Bezug. Die Testzahl ist kein Nachweis bestande
 | [REQ-CFG-0012](CFG.md#req-cfg-0012) | Koordinaten im Site-Objekt | 7.1 | 1 | 2 |  |
 | [REQ-CFG-0013](CFG.md#req-cfg-0013) | Neuvorgaben | 7.1 | 2 | 9 |  |
 | [REQ-CFG-0014](CFG.md#req-cfg-0014) | Strukturelle Speicherung | 7.1 | 1 | 3 |  |
-| [REQ-CFG-0015](CFG.md#req-cfg-0015) | Laufzeitoptionen | 7.1 | 2 | 15 |  |
+| [REQ-CFG-0015](CFG.md#req-cfg-0015) | Laufzeitoptionen | 7.1 | 2 | 16 |  |
 | [REQ-CFG-0016](CFG.md#req-cfg-0016) | Site-Ebenenzahl | 7.2 | 2 | 4 | [ADR-0023](../../docs/adr/ADR-0023-onboarding-standortkonfiguration.md) |
 | [REQ-CFG-0017](CFG.md#req-cfg-0017) | AC-Messquelle | 7.2 | 1 | 8 |  |
 | [REQ-CFG-0018](CFG.md#req-cfg-0018) | Leistungsquellen-Metadaten | 7.2 | 2 | 3 |  |
@@ -237,7 +237,7 @@ Zuordnungen zeigen den fachlichen Bezug. Die Testzahl ist kein Nachweis bestande
 | [REQ-DIA-0001](DIA.md#req-dia-0001) | DC-Diagnosesensoren | 6.5 | 2 | 2 |  |
 | [REQ-DIA-0002](DIA.md#req-dia-0002) | Reseed-Hinweis | 7.7 | 1 | 2 |  |
 | [REQ-DIA-0003](DIA.md#req-dia-0003) | Polardarstellung | 9.1 | 1 | 6 |  |
-| [REQ-DIA-0004](DIA.md#req-dia-0004) | Energiedominante Wetterklasse | 9.5 | 1 | 3 |  |
+| [REQ-DIA-0004](DIA.md#req-dia-0004) | Energiedominante Wetterklasse | 9.5 | 2 | 3 |  |
 | [REQ-DIA-0005](DIA.md#req-dia-0005) | Persistente Driftwarnung | 9.8 | 1 | 3 |  |
 | [REQ-DIA-0006](DIA.md#req-dia-0006) | Messkanalpräsenz beim Start | 10 | 2 | 9 |  |
 | [REQ-DIA-0007](DIA.md#req-dia-0007) | Ursachenbezogene Verwurfssträhne | 10 | 1 | 12 |  |
@@ -249,7 +249,7 @@ Zuordnungen zeigen den fachlichen Bezug. Die Testzahl ist kein Nachweis bestande
 | [REQ-DIA-0013](DIA.md#req-dia-0013) | Tagesbezogene Revisionen | 14.4 | 3 | 9 |  |
 | [REQ-DIA-0014](DIA.md#req-dia-0014) | Quantilbereitschaft aus dem Servierstand | 14.6 | 2 | 4 |  |
 | [REQ-DIA-0015](DIA.md#req-dia-0015) | Echte Speicher- und Lernzähler | 14.6 | 3 | 9 |  |
-| [REQ-DIA-0016](DIA.md#req-dia-0016) | Beobachtender Panelindikator | 14.6 | 2 | 19 |  |
+| [REQ-DIA-0016](DIA.md#req-dia-0016) | Beobachtender Panelindikator | 14.6 | 2 | 20 | [ADR-0033](../../docs/adr/ADR-0033-wetterlage-und-lernklasse.md) |
 | [REQ-DIA-0017](DIA.md#req-dia-0017) | Nur tatsächlich wirksame Lerner | 14.7 | 7 | 12 |  |
 | [REQ-DIA-0018](DIA.md#req-dia-0018) | Gelernte und angewandte Faktoren | 14.7 | 1 | 6 |  |
 | [REQ-DIA-0019](DIA.md#req-dia-0019) | Bandquelle nur bei Band | 14.7 | 1 | 4 |  |
@@ -305,7 +305,7 @@ Zuordnungen zeigen den fachlichen Bezug. Die Testzahl ist kein Nachweis bestande
 | [REQ-EVA-0017](EVA.md#req-eva-0017) | DC-nRMSE nur für belegte Kapazität | 15.2 | 3 | 3 |  |
 | [REQ-EVA-0018](EVA.md#req-eva-0018) | Randenergieschätzung mit Schlafbeleg | 15.2 | 2 | 3 |  |
 | [REQ-EVA-0019](EVA.md#req-eva-0019) | Passiver M4-M8-Parallelversuch | 15.2 | 2 | 5 |  |
-| [REQ-EVA-0020](EVA.md#req-eva-0020) | Gemeinsame Stunden des Parallelversuchs | 15.2 | 2 | 4 |  |
+| [REQ-EVA-0020](EVA.md#req-eva-0020) | Gemeinsame Stunden des Parallelversuchs | 15.2 | 3 | 4 | [ADR-0033](../../docs/adr/ADR-0033-wetterlage-und-lernklasse.md) |
 | [REQ-EVA-0021](EVA.md#req-eva-0021) | Geometrischer Viertelstundenplan | 15.2 | 2 | 3 |  |
 | [REQ-EVA-0022](EVA.md#req-eva-0022) | Einheitliche Phasenstundenbelege | 15.2 | 3 | 7 |  |
 | [REQ-EVA-0023](EVA.md#req-eva-0023) | Betriebsfenster beider Module | 15.2 | 2 | 4 |  |
@@ -339,8 +339,10 @@ Zuordnungen zeigen den fachlichen Bezug. Die Testzahl ist kein Nachweis bestande
 | [REQ-EVA-0054](EVA.md#req-eva-0054) | Eindeutige Sonneneinstrahlung für Schattenversuche | 21 | 1 | 1 |  |
 | [REQ-EVA-0055](EVA.md#req-eva-0055) | Zeitachsenintegrität des Parallelversuchs | 15.2 | 1 | 2 |  |
 | [REQ-EVA-0056](EVA.md#req-eva-0056) | AC-Leistung bei Dunkelheit | 15.2 | 3 | 5 | [ADR-0029](../../docs/adr/ADR-0029-ac-messung-bei-dunkelheit.md) |
-| [REQ-EVA-0057](EVA.md#req-eva-0057) | Korrekturen je Wetterklasse | 15.2 | 1 | 1 |  |
+| [REQ-EVA-0057](EVA.md#req-eva-0057) | Korrekturen je Wetterklasse | 15.2 | 1 | 1 | [ADR-0033](../../docs/adr/ADR-0033-wetterlage-und-lernklasse.md) |
 | [REQ-EVA-0058](EVA.md#req-eva-0058) | Zählerbasis und Leistungsintegral | 15.2 | 2 | 1 |  |
+| [REQ-EVA-0059](EVA.md#req-eva-0059) | Fehler der DC-Energie im Betriebsfenster | 15.2 | 11 | 14 | [ADR-0035](../../docs/adr/ADR-0035-dc-betriebsfenster.md) |
+| [REQ-EVA-0060](EVA.md#req-eva-0060) | Aktualität und Ausschlüsse des DC-Betriebsfensters | 14.6 | 6 | 3 | [ADR-0035](../../docs/adr/ADR-0035-dc-betriebsfenster.md) |
 | [REQ-FCT-0001](FCT.md#req-fct-0001) | Solarer Tagesabschnitt | 8 | 2 | 2 |  |
 | [REQ-FCT-0002](FCT.md#req-fct-0002) | Stetige Überblendung | 8 | 1 | 4 |  |
 | [REQ-FCT-0003](FCT.md#req-fct-0003) | Abklingende Anwendung | 9.4 | 1 | 5 |  |
@@ -405,7 +407,7 @@ Zuordnungen zeigen den fachlichen Bezug. Die Testzahl ist kein Nachweis bestande
 | [REQ-LRN-0037](LRN.md#req-lrn-0037) | Begrenzter Skalar | 9.4 | 1 | 4 |  |
 | [REQ-LRN-0038](LRN.md#req-lrn-0038) | Ratenbegrenzung | 9.4 | 3 | 4 |  |
 | [REQ-LRN-0039](LRN.md#req-lrn-0039) | RLS je Zelle | 9.5 | 3 | 2 | [ADR-0024](../../docs/adr/ADR-0024-postclip-korrekturen-und-positive-himmelsintegration.md) |
-| [REQ-LRN-0040](LRN.md#req-lrn-0040) | Einheitliches Stundenlabel | 9.5 | 1 | 4 |  |
+| [REQ-LRN-0040](LRN.md#req-lrn-0040) | Einheitliches Stundenlabel | 9.5 | 2 | 7 | [ADR-0033](../../docs/adr/ADR-0033-wetterlage-und-lernklasse.md) |
 | [REQ-LRN-0041](LRN.md#req-lrn-0041) | Passende Bias-Trainingsbasis | 9.5 | 3 | 15 |  |
 | [REQ-LRN-0042](LRN.md#req-lrn-0042) | Mindestenergie der Biaszelle | 9.5 | 1 | 2 |  |
 | [REQ-LRN-0043](LRN.md#req-lrn-0043) | Mindestbelegung der Biaszelle | 9.5 | 1 | 6 |  |
@@ -476,6 +478,8 @@ Zuordnungen zeigen den fachlichen Bezug. Die Testzahl ist kein Nachweis bestande
 | [REQ-LRN-0117](LRN.md#req-lrn-0117) | Positive eingefrorene Messreihe | 9.8 | 1 | 3 |  |
 | [REQ-LRN-0118](LRN.md#req-lrn-0118) | Bootstrap-Geometrie der Messkanäle | 12.4 | 1 | 2 |  |
 | [REQ-LRN-0119](LRN.md#req-lrn-0119) | Anhaltendes Schwachlicht | 9.4 | 2 | 15 | [ADR-0030](../../docs/adr/ADR-0030-intraday-schwachlicht.md) |
+| [REQ-LRN-0120](LRN.md#req-lrn-0120) | Begrenzte nächtliche Lernschritte | 9.5 | 4 | 4 | [ADR-0032](../../docs/adr/ADR-0032-naechtliche-lernschritte.md) |
+| [REQ-LRN-0121](LRN.md#req-lrn-0121) | Ausdrückliche Wahl der Schrittbegrenzung | 9.5 | 9 | 4 | [ADR-0032](../../docs/adr/ADR-0032-naechtliche-lernschritte.md) |
 | [REQ-MSR-0001](MSR.md#req-msr-0001) | Drei Recorderintervalle | 9.4 | 1 | 2 |  |
 | [REQ-MSR-0002](MSR.md#req-msr-0002) | Recorder-Abfragezeitraum | 9.4 | 1 | 1 |  |
 | [REQ-MSR-0003](MSR.md#req-msr-0003) | Gültige Leistungsdimension | 9.7 | 1 | 3 |  |
@@ -593,7 +597,7 @@ Zuordnungen zeigen den fachlichen Bezug. Die Testzahl ist kein Nachweis bestande
 | [REQ-SEC-0004](SEC.md#req-sec-0004) | Privater Zugriff auf Messzustände | 18.2 | 2 | 3 |  |
 | [REQ-SEC-0005](SEC.md#req-sec-0005) | Adminberechtigung des Installers | 18.2 | 1 | 2 |  |
 | [REQ-SEC-0006](SEC.md#req-sec-0006) | Eindeutige Anlagenwahl | 18.3 | 4 | 2 |  |
-| [REQ-SEC-0007](SEC.md#req-sec-0007) | Einzelrechte beim Messhistorienabruf | 18.4 | 2 | 6 |  |
+| [REQ-SEC-0007](SEC.md#req-sec-0007) | Einzelrechte beim Messhistorienabruf | 18.4 | 2 | 6 | [ADR-0034](../../docs/adr/ADR-0034-verlauf-und-messdauer.md) |
 | [REQ-SEC-0008](SEC.md#req-sec-0008) | Sofortiges Entfernen alter Messdaten | 18.4 | 1 | 5 |  |
 | [REQ-SEC-0009](SEC.md#req-sec-0009) | Optionale Module ohne Messbindung | 18.4 | 1 | 2 |  |
 | [REQ-SEC-0010](SEC.md#req-sec-0010) | Adminprüfung vor Ressourcenzugriff | 19 | 1 | 4 |  |
@@ -674,8 +678,9 @@ Zuordnungen zeigen den fachlichen Bezug. Die Testzahl ist kein Nachweis bestande
 | [REQ-UI-0027](UI.md#req-ui-0027) | Farbgrenzen der Verschattung | 18.3 | 1 | 1 |  |
 | [REQ-UI-0028](UI.md#req-ui-0028) | Nulldaten im Verlauf | 18.4 | 1 | 3 |  |
 | [REQ-UI-0029](UI.md#req-ui-0029) | Sprachunabhängige Sensorerkennung | 18.4 | 1 | 1 |  |
-| [REQ-UI-0030](UI.md#req-ui-0030) | Tagesabdeckung im Produktionsfenster | 18.4 | 2 | 7 |  |
+| [REQ-UI-0030](UI.md#req-ui-0030) | Tagesabdeckung im Produktionsfenster | 18.4 | 2 | 7 | [ADR-0034](../../docs/adr/ADR-0034-verlauf-und-messdauer.md) |
 | [REQ-UI-0031](UI.md#req-ui-0031) | Zeit der aktuellen Prognose | 18.4 | 1 | 2 |  |
+| [REQ-UI-0032](UI.md#req-ui-0032) | DC-Energie und belegte Messdauer im Verlauf | 18.4 | 7 | 10 | [ADR-0034](../../docs/adr/ADR-0034-verlauf-und-messdauer.md) |
 | [REQ-UNC-0001](UNC.md#req-unc-0001) | Bandobergrenze | 6.4 | 1 | 6 |  |
 | [REQ-UNC-0002](UNC.md#req-unc-0002) | Zusammenspiel der Bänder | 11 | 5 | 3 |  |
 | [REQ-UNC-0003](UNC.md#req-unc-0003) | Unverschobener Median | 11 | 1 | 1 |  |
@@ -732,7 +737,7 @@ Zuordnungen zeigen den fachlichen Bezug. Die Testzahl ist kein Nachweis bestande
 | [REQ-WTH-0015](WTH.md#req-wth-0015) | Endmarkierte Anbieterintervalle | 4.7 | 1 | 4 |  |
 | [REQ-WTH-0016](WTH.md#req-wth-0016) | Gemeinsame Zellschlüssel | 8 | 2 | 4 |  |
 | [REQ-WTH-0017](WTH.md#req-wth-0017) | Vorrangige Nebelregel | 8 | 1 | 9 |  |
-| [REQ-WTH-0018](WTH.md#req-wth-0018) | Fehlende Sichtweite | 8 | 1 | 5 |  |
+| [REQ-WTH-0018](WTH.md#req-wth-0018) | Fehlende Sichtweite | 8 | 3 | 5 |  |
 | [REQ-WTH-0019](WTH.md#req-wth-0019) | Klarheitsklassifikation | 8 | 1 | 4 |  |
 | [REQ-WTH-0020](WTH.md#req-wth-0020) | Schicht-Rückfall | 8 | 1 | 11 |  |
 | [REQ-WTH-0021](WTH.md#req-wth-0021) | Sonnenstand zur Slotmitte | 8 | 1 | 1 |  |
@@ -756,6 +761,8 @@ Zuordnungen zeigen den fachlichen Bezug. Die Testzahl ist kein Nachweis bestande
 | [REQ-WTH-0041](WTH.md#req-wth-0041) | UTC-Intervallstart des Ensembles | 11.3 | 1 | 3 |  |
 | [REQ-WTH-0042](WTH.md#req-wth-0042) | Getrennte Wetter-Abrufzeitpunkte | 3 | 1 | 3 |  |
 | [REQ-WTH-0043](WTH.md#req-wth-0043) | Erfolgreicher Wetterabruf | 3 | 1 | 2 |  |
+| [REQ-WTH-0044](WTH.md#req-wth-0044) | Wetterlage und Sichtnachweis | 8 | 8 | 4 | [ADR-0033](../../docs/adr/ADR-0033-wetterlage-und-lernklasse.md) |
+| [REQ-WTH-0045](WTH.md#req-wth-0045) | Wechsel innerhalb einer Wetterklasse | 8 | 7 | 6 | [ADR-0033](../../docs/adr/ADR-0033-wetterlage-und-lernklasse.md) |
 | [REQ-QUA-0026](../SPEC.md#req-qua-0026) | Abschnittsvertrag §1 · Die SPEC hält das geltende Verhalten mit dauerhaft zitierbaren Abschnitten und passender Versionsangabe fest. | 1 | 3 | 0 |  |
 | [REQ-QUA-0027](../SPEC.md#req-qua-0027) | Abschnittsvertrag §1.1 · Der Vertragsstand entspricht der ausgelieferten Version und trennt heutiges Verhalten von der Historie. | 1.1 | 4 | 2 |  |
 | [REQ-QUA-0028](../SPEC.md#req-qua-0028) | Abschnittsvertrag §1.2 · Der Wegweiser führt jeden nummerierten Hauptabschnitt auf. | 1.2 | 1 | 0 |  |
@@ -791,13 +798,13 @@ Zuordnungen zeigen den fachlichen Bezug. Die Testzahl ist kein Nachweis bestande
 | [REQ-CFG-0052](../SPEC.md#req-cfg-0052) | Abschnittsvertrag §7.6 · Optionale Konfigurationsfelder werden nur bei Belegung gespeichert, kurvenwirksame Felder fließen in den Fingerprint ein. | 7.6 | 5 | 2 |  |
 | [REQ-CFG-0053](../SPEC.md#req-cfg-0053) | Abschnittsvertrag §7.7 · Modelländerungen öffnen die Bias-Kovarianz bei erhaltenem θ und erneuern die abhängige Evidenz unter Schutz alter Archive. | 7.7 | 6 | 4 |  |
 | [REQ-CFG-0054](../SPEC.md#req-cfg-0054) | Abschnittsvertrag §7.8 · Die Beispielanlage ist ausdrücklich wählbar, neue Einträge beginnen neutral am HA-Standort mit einem ungemessenen Modul. | 7.8 | 3 | 1 |  |
-| [REQ-WTH-0025](../SPEC.md#req-wth-0025) | Abschnittsvertrag §8 · Wetterklasse und solarer Tagesabschnitt bilden gemeinsame Lernzellen, bei einer neuen Klassifizierung wird der vorige Stand zuerst gesichert. | 8 | 11 | 9 |  |
+| [REQ-WTH-0025](../SPEC.md#req-wth-0025) | Abschnittsvertrag §8 · Wetterklasse und solarer Tagesabschnitt bilden gemeinsame Lernzellen, bei einer neuen Klassifizierung wird der vorige Stand zuerst gesichert. | 8 | 24 | 9 |  |
 | [REQ-LRN-0074](../SPEC.md#req-lrn-0074) | Abschnittsvertrag §9 · Die Lernschichten verwenden jeweils ihre eigene Referenz und lassen sich bei ungenügender Evidenz zurückhalten. | 9 | 7 | 18 |  |
 | [REQ-LRN-0075](../SPEC.md#req-lrn-0075) | Abschnittsvertrag §9.1 · Pro Modul und Sonnenstand lernt die Schattenkarte die begrenzte Transmission gegen den ungedämpften Strahl und verwirft ungeeignete Lernstunden. | 9.1 | 14 | 19 |  |
 | [REQ-LRN-0076](../SPEC.md#req-lrn-0076) | Abschnittsvertrag §9.2 · Module bewahren getrennte Verläufe und bündeln geeignete Beiträge derselben Verschattungsgruppe erst beim Lesen nach Stichprobenzahl. | 9.2 | 6 | 6 |  |
 | [REQ-LRN-0077](../SPEC.md#req-lrn-0077) | Abschnittsvertrag §9.3 · Der Gruppenvorschlag vergleicht gemeinsame Bins gewichtet und vereint Gruppen nur bei hinreichender Ähnlichkeit aller Kreuzpaare. | 9.3 | 3 | 0 |  |
 | [REQ-LRN-0078](../SPEC.md#req-lrn-0078) | Abschnittsvertrag §9.4 · Der transiente Intraday-Faktor bewertet aktuelle Messungen gegen die bereits langsam korrigierte Kurve und schließt Sättigung sowie ungeeignete Randstunden aus. | 9.4 | 17 | 5 |  |
-| [REQ-LRN-0079](../SPEC.md#req-lrn-0079) | Abschnittsvertrag §9.5 · θ lernt je eindeutiger Wetter- und Sonnenzeitzelle gegen die gemessene Teilmenge der Slow-only-Kurve und wirkt erst nach ausreichendem Training. | 9.5 | 12 | 33 |  |
+| [REQ-LRN-0079](../SPEC.md#req-lrn-0079) | Abschnittsvertrag §9.5 · θ lernt je eindeutiger Wetter- und Sonnenzeitzelle gegen die gemessene Teilmenge der Slow-only-Kurve und wirkt erst nach ausreichendem Training. | 9.5 | 22 | 33 |  |
 | [REQ-LRN-0080](../SPEC.md#req-lrn-0080) | Abschnittsvertrag §9.6 · Die an den AC-Zähler gebundene η-Kalibrierung verwendet vollständige AC/DC-Messpaare ab 100 W DC mit ausreichendem Abstand zur Gruppengrenze. | 9.6 | 9 | 15 |  |
 | [REQ-LRN-0081](../SPEC.md#req-lrn-0081) | Abschnittsvertrag §9.7 · Der Nachtlauf verarbeitet abgeschlossene Ortstage in Reihenfolge und trennt Nachmessung und Bewertung vom jeweils einmaligen Lernen. | 9.7 | 33 | 27 |  |
 | [REQ-LRN-0082](../SPEC.md#req-lrn-0082) | Abschnittsvertrag §9.8 · Unplausible Messungen und Produktionsausfall sperren das Training, anhaltende Drift kann die betroffene Schicht abschalten und zurücksetzen. | 9.8 | 23 | 19 |  |
@@ -821,11 +828,11 @@ Zuordnungen zeigen den fachlichen Bezug. Die Testzahl ist kein Nachweis bestande
 | [REQ-MSR-0015](../SPEC.md#req-msr-0015) | Abschnittsvertrag §14.3 · Ereignisgesteuerte Sensoren normieren gültige W- und kW-Leistungsquellen, summieren DC und berücksichtigen das konfigurierte AC-Vorzeichen. | 14.3 | 23 | 48 |  |
 | [REQ-API-0018](../SPEC.md#req-api-0018) | Abschnittsvertrag §14.4 · Kurven und Metadaten gehören zur veröffentlichten Generation, AC und DC sind getrennt und Revisionen werden pro Zieltag gezählt. | 14.4 | 9 | 19 |  |
 | [REQ-API-0019](../SPEC.md#req-api-0019) | Abschnittsvertrag §14.5 · Das Energy-Dashboard erhält ausschließlich aktuelle vollständige AC-Stunden in Wh oder bei fehlender Prognose keine Kurve. | 14.5 | 3 | 0 |  |
-| [REQ-DIA-0027](../SPEC.md#req-dia-0027) | Abschnittsvertrag §14.6 · Der redigierte Diagnosedownload dokumentiert Lernstand, Bandbereitschaft und den nur beobachtenden Panelindikator aus dem passenden Rechenstand. | 14.6 | 11 | 12 |  |
+| [REQ-DIA-0027](../SPEC.md#req-dia-0027) | Abschnittsvertrag §14.6 · Der redigierte Diagnosedownload dokumentiert Lernstand, Bandbereitschaft und den nur beobachtenden Panelindikator aus dem passenden Rechenstand. | 14.6 | 17 | 12 |  |
 | [REQ-DIA-0028](../SPEC.md#req-dia-0028) | Abschnittsvertrag §14.7 · Lernstatus, angewandte Faktoren und Bandquelle unterscheiden wirksame, kalte, gesperrte und unbekannte Zustände. | 14.7 | 9 | 14 |  |
 | [REQ-EVA-0031](../SPEC.md#req-eva-0031) | Abschnittsvertrag §15 · Das Scoreboard bewertet archivierte Ausgaben auf der dazugehörigen Messbasis und weist AC, DC und ergänzende Vergleiche getrennt aus. | 15 | 8 | 0 |  |
 | [REQ-EVA-0032](../SPEC.md#req-eva-0032) | Abschnittsvertrag §15.1 · Tages-MAE und Stunden-MAE bewerten Energiefehler. Der DC-nRMSE gewichtet belegte Stunden gleich und bezieht den quadratischen Mittelwert der Fehler auf die installierte Leistung der gemessenen Module für eine Stunde. | 15.1 | 7 | 2 |  |
-| [REQ-EVA-0033](../SPEC.md#req-eva-0033) | Abschnittsvertrag §15.2 · Zeitgerechte Ausgaben, passende Quellen und belegte Intervalle entscheiden einzeln über DC- und AC-Wertung, Randzeiten, Parallel- und Zählervergleiche. | 15.2 | 42 | 15 |  |
+| [REQ-EVA-0033](../SPEC.md#req-eva-0033) | Abschnittsvertrag §15.2 · Zeitgerechte Ausgaben, passende Quellen und belegte Intervalle entscheiden einzeln über DC- und AC-Wertung, Randzeiten, Parallel- und Zählervergleiche. | 15.2 | 53 | 15 |  |
 | [REQ-DIA-0029](../SPEC.md#req-dia-0029) | Abschnittsvertrag §15.5 · Die Fehleranzeigen trennen jüngste Wertung und letzte Prüfung, kennzeichnen Rückstand und dünne Wetterklassen und lassen fehlende Werte offen. | 15.5 | 14 | 5 |  |
 | [REQ-STO-0019](../SPEC.md#req-sto-0019) | Abschnittsvertrag §16 · Ein Store je Anlage hält begrenzte Archive und Lernstände, migriert additiv und bestätigt kritische Schreibvorgänge. | 16 | 7 | 0 |  |
 | [REQ-STO-0020](../SPEC.md#req-sto-0020) | Abschnittsvertrag §16.1 · Bei äußerer Store-Version 1 übernimmt das innere v3-Schema gültige v2-Lerner und ergänzt fehlende Bereiche mit neutralen Werten. | 16.1 | 10 | 17 |  |
@@ -841,7 +848,7 @@ Zuordnungen zeigen den fachlichen Bezug. Die Testzahl ist kein Nachweis bestande
 | [REQ-UI-0019](../SPEC.md#req-ui-0019) | Abschnittsvertrag §18.1 · Die YAML-Vorlage vergleicht DC mit DC über HA-Bordmittel, das generierte Dashboard vergleicht nur passende Mess- und Prognoseumfänge. | 18.1 | 3 | 1 |  |
 | [REQ-UI-0020](../SPEC.md#req-ui-0020) | Abschnittsvertrag §18.2 · Der Admin-Installer schreibt vier lokalisierte Ansichten in ein vorhandenes Storage-Dashboard und schützt fremde Inhalte ohne ausdrückliches Überschreiben. | 18.2 | 15 | 5 |  |
 | [REQ-UI-0021](../SPEC.md#req-ui-0021) | Abschnittsvertrag §18.3 · Die Profilkarte zeigt Gruppen- und Einzelwerte samt Evidenz, bestätigt die gemeinsame Auswahl und hält den lokalen Datumsvergleich davon getrennt. | 18.3 | 15 | 4 |  |
-| [REQ-UI-0022](../SPEC.md#req-ui-0022) | Abschnittsvertrag §18.4 · Die Verlaufskarte vergleicht zugelassene Messreihen mit zeitlich passenden Live- oder Archivwerten und zeigt Teilabdeckung und Abruffehler an. | 18.4 | 20 | 9 |  |
+| [REQ-UI-0022](../SPEC.md#req-ui-0022) | Abschnittsvertrag §18.4 · Die Verlaufskarte vergleicht zugelassene Messreihen mit zeitlich passenden Live- oder Archivwerten und zeigt Teilabdeckung und Abruffehler an. | 18.4 | 24 | 9 |  |
 | [REQ-REL-0011](../SPEC.md#req-rel-0011) | Abschnittsvertrag §18.5 · HA erhält versionierte lokale Kartenressourcen im Storage-Modus und im YAML-Modus einen Hinweis zur manuellen Registrierung. | 18.5 | 7 | 1 |  |
 | [REQ-API-0020](../SPEC.md#req-api-0020) | Abschnittsvertrag §19 · HA registriert die Aktionen einmal und prüft je Aufruf Einzelziel oder Anlagenfilter, Antwortmodus und erforderliche Adminrechte vor Zugriff. | 19 | 16 | 20 |  |
 | [REQ-CFG-0055](../SPEC.md#req-cfg-0055) | Abschnittsvertrag §20 · Konfigurierte Ebenen verwenden einheitliche Winkel und werden bei der Inbetriebnahme an einem klaren Tag geprüft. | 20 | 4 | 0 |  |

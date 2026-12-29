@@ -460,7 +460,7 @@ nach der Veröffentlichung korrigiert den ausgelieferten Tag nicht.
 #### Letzter Schritt jedes Releases · lokale Umgebung aufräumen
 
 6. Veröffentlichung, Tag und Commit auf GitHub abgleichen. Vor der
-   Synchronisierung lokale Änderungen, Index und unversionierte Dateien
+   Synchronisierung im Hauptcheckout lokale Änderungen, Index und neue Dateien
    außerhalb der zu entfernenden Worktrees sichern und prüfen. Den lokalen
    Hauptstand synchronisieren und vorgemerkte, unvorgemerkte sowie neue
    Dateien mit der Sicherung vergleichen. Bei Abweichungen die betroffenen
@@ -475,18 +475,45 @@ nach der Veröffentlichung korrigiert den ausgelieferten Tag nicht.
    du -sh .codex-artifacts .ha-dev .venv
    ```
 
-8. Für jeden abgeschlossenen Release- oder Test-Worktree den Commit mit
-   `git merge-base --is-ancestor HEAD main` im jeweiligen Worktree prüfen.
-   `git status --porcelain --untracked-files=all` und
-   `git ls-files --others --ignored --exclude-standard` auswerten.
-   Nur ungenutzte, saubere, vollständig integrierte Worktrees entfernen.
-   Gesperrte, fehlende oder extern eingehängte Pfade separat prüfen.
-   Vor jedem Entfernen alle erhaltenswerten ignorierten Inhalte einschließlich
-   privater Daten, Browserprofile, Exporte und Nachweise außerhalb des
-   Worktrees sichern und die Prüfsummen vergleichen. Bei fehlender Sicherung,
-   ungeklärtem Inhalt oder aktiver Nutzung den Worktree behalten. Aus dem Hauptcheckout
-   jeden bestätigten Kandidaten einzeln mit `git worktree remove` entfernen.
-   Kein Erzwingen, kein pauschales Löschen ignorierter Dateien.
+8. **Worktrees einzeln prüfen und aufräumen.** Nur abgeschlossene, ungenutzte
+   Release- und Test-Worktrees berücksichtigen. Hauptcheckout, gesperrte,
+   fehlende und extern eingehängte Pfade ausnehmen. Im Kandidaten mit
+   `git merge-base --is-ancestor HEAD main` prüfen, dass der Ausgangscommit
+   in `main` enthalten ist. Das gilt auch bei abgelöstem HEAD.
+
+   - **Bestand prüfen.** `git status --porcelain --untracked-files=all`,
+     `git diff --cached`, `git diff` und
+     `git ls-files --others --ignored --exclude-standard` auswerten.
+     Zusätzlich `git ls-files -v` prüfen. Bei `S` oder kleingeschriebenem
+     Status den Worktree behalten, da Git Änderungen ausblenden kann.
+     Neue und ignorierte Dateien inhaltlich prüfen. Auch lokale
+     Git-Verwaltungsdaten auf erhaltenswerte Zuordnungen prüfen.
+   - **Testkopien beurteilen.** Bei temporären Test-Worktrees dürfen lokale
+     Teständerungen und neue Testdateien entfallen, wenn ihr Zweck abgeschlossen
+     ist. Beispielsweise die Tests zum Fehlernachweis auf einem älteren Stand
+     mit Git-Historie und heutigen Regressionstests vergleichen. Auch bei
+     umbenannten oder überarbeiteten Tests müssen die relevanten Prüfungen
+     abgedeckt und die erforderlichen Fehlernachweise weiterhin verfügbar
+     sein. Dateiname, Alter oder ein integrierter Basiscommit allein genügen
+     nicht. Bei vorgemerkten Änderungen, eigenständiger Arbeit, ungeklärten
+     Inhalten oder fehlenden Belegen den Worktree behalten.
+   - **Nur Erhaltenswertes sichern.** Private Daten, Geometriearbeiten,
+     Browserprofile, Exporte, Wiederherstellungsdaten und benötigte Nachweise
+     müssen außerhalb des Kandidaten erhalten bleiben. Vorhandene Kopien per
+     Prüfsumme bestätigen und nur fehlende Inhalte gezielt sichern und prüfen.
+     Für entbehrliche Testkopien und reproduzierbare Caches keine Archive,
+     Patches oder Kopien der Git-Verwaltung anlegen. Im Release-Protokoll
+     genügen Basiscommit, Entscheidung, Begründung und Verweise auf Nachweise.
+   - **Gezielt entfernen.** Unmittelbar vorher Pfad, HEAD, Nutzung und
+     Dateiinhalte mit dem geprüften Stand abgleichen. Nur im bestätigten
+     Test-Worktree die einzeln freigegebenen Änderungen mit
+     `git --literal-pathspecs restore --worktree -- <Dateipfad>` zurücknehmen
+     und freigegebene unversionierte Testdateien einzeln löschen. Status und
+     ignorierte Inhalte erneut prüfen. Nur bei sauberem Git-Status und geklärten
+     Restdateien aus dem Hauptcheckout `git worktree remove <Pfad>` ausführen.
+     Bei Abweichung oder Fehler stoppen. Kein `--force`, kein pauschales
+     Zurücksetzen oder Löschen.
+
 9. Entbehrliche, reproduzierbare Test- und Typcaches sowie temporäre
    Umgebungen des abgeschlossenen Laufs gezielt entfernen. Aktive Umgebungen,
    Browserprofile, Anlagenexporte, Geometriearbeiten, Wiederherstellungsdaten
