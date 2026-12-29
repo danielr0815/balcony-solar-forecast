@@ -123,3 +123,11 @@ verbindlich ist der **Diagnostics-Download des Config-Entries**, ergänzend die
 Aktionen `dump_shademap`, `get_issued_forecast`, `get_forecast` und die
 Attribute des Day-Ahead-Bias-Sensors. Quelle und Datum immer mitnennen; jede
 Zahl aus einer älteren Analyse ist eine Momentaufnahme, kein heutiger Zustand.
+
+## Release-Abschluss
+
+Nach jedem verifizierten Release den lokalen Stand synchronisieren und
+als letzten Schritt die [lokale Bereinigung](docs/project-knowledge/07-entwicklung-tests-release.md#release-cleanup)
+durchführen. Nur geprüfte, entbehrliche Testartefakte und abgeschlossene
+Worktrees entfernen. Private Arbeiten und Nachweise sichern und prüfen.
+Freigegebenen Platz und zurückgestellte Kandidaten im Release-Protokoll nennen.

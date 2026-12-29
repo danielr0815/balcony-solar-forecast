@@ -289,6 +289,12 @@ correct in the exact commit being released:
    `validate.yml` on the resulting main commit to finish successfully.
 3. Dispatch **Release** (`.github/workflows/release.yml`) from `main`, supplying
    the version without `v` and the full 40-character commit SHA.
+4. Verify the published release and tag against that SHA. Synchronize the
+   local checkout while preserving staged, unstaged and untracked work.
+5. **Finish with local cleanup** from the primary checkout. Follow the
+   [release checklist](docs/project-knowledge/07-entwicklung-tests-release.md#release-cleanup).
+   Retain verification evidence, private data and active environments.
+   Record what was removed, what was kept and the measured disk usage.
 
 The read-only preflight verifies main ancestry, exact checkout, version equality,
 SPEC stamp, dated changelog and the latest Validate push run for that exact SHA.

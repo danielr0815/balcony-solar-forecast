@@ -13,12 +13,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.39.1] - 2026-12-29
+
 ### Changed
 
 - Speed up CI with reusable devcontainer layers, workspace-local uv installs,
   duration-aware mutation scheduling, cached Chromium and mypy analysis,
   controlled browser timers and deferred Recorder imports. Compare Validate
   timings across matching runs in a separate read-only report.
+- Finish each release with a local cleanup and verification of retained work.
 
 ## [0.39.0] - 2026-12-29
 
