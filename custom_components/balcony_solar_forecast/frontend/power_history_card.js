@@ -18,12 +18,9 @@
  *
  * DATA (all read live, never written):
  *   1. Module list      — authorized configured channels, bound to the measured total.
- *   2. Measured bars    — the same entry-scoped WebSocket returns authorized
- *                         hourly Recorder means (W) over the selected day's
- *                         [local midnight, next local midnight) HA-time-zone window; hourly Wh per module =
- *                         mean W × 1 h. Refetched on connect, every 5 minutes, and
- *                         when the local day rolls — but ONLY while viewing today /
- *                         the current week (a past view is static).
+ *   2. Measured bars    — the entry-scoped WebSocket integrates closed
+ *                         five-minute DC samples. Older hourly means are marked
+ *                         as estimates. Permissions refresh every five minutes.
  *   3. Forecast line    — TODAY: the forecast sensor's `wh_period` attribute
  *                         (15-min Wh, ISO-UTC keys) aggregated to local hours in
  *                         the card. PAST day: the ISSUED day-ahead curve archived
@@ -37,10 +34,8 @@
  *
  * NAVIGATION (card-local state, never persisted): a header ◀ [label] ▶ steps the
  * selected day (or, in week mode, the 7-day window) and a Day|Week toggle switches
- * the view. Week mode also uses hourly means and groups them by local day. This
- * both handles a running day exactly and lets the card reject a corrupt hour
- * before it is diluted into a daily aggregate. ▶ is disabled once the window
- * ends at today.
+ * the view. Week mode groups the same hourly energy by local day. ▶ is
+ * disabled once the window ends at today.
  *
  * It is self-contained and imports nothing from the sibling shade-profile card.
  */
@@ -50,7 +45,7 @@ const dependency = (name) => new URL(`./${name}${new URL(import.meta.url).search
 await import(dependency("forecast_summary.js"));
 const { connectionKey, ensureRegistry, stopRegistry, resolveEntities, callEntryService } = await import(dependency("card_data.js"));
 const { preserveUiState, pressed, describeChart, dataTable, observePlotWidth, stopPlotWidth, plotWidth, inspectChart, cardControlsCss, sameCardState, svg, AXIS_COLOR, axisLabel, plotAxes } = await import(dependency("card_ui.js"));
-const { SiteCalendar } = await import(dependency("site_calendar.js"));
+const { SiteCalendar, toDate } = await import(dependency("site_calendar.js"));
 
 const CARD_TAG = "balcony-power-history-card";
 
@@ -96,8 +91,7 @@ const ENTITY_DEFINITIONS = [
 ];
 const LEGACY_INSTALLER_TITLE = "Production per module (measured DC · forecast DC)";
 
-// Measured-statistics refetch cadence (ms) — the recorder writes hourly LTS on
-// its own schedule, so 5 min is ample and cheap.
+// Match the cadence of Recorder short-term statistics.
 const REFETCH_MS = 5 * 60 * 1000;
 
 // Tiny i18n dict keyed off the two-letter `hass.language`; English fallback.
@@ -108,7 +102,11 @@ const I18N = {
     learningPartial: "Band partly learned", learningTrained: "Band learned",
     evidenceDays: "dated evidence days",
     learningCached: "Weather data cached", learningDegraded: "Weather source degraded",
-    coverage: "{complete} of {total} displayed modules reported every closed hour in the production window ({hours} h).",
+    coverage: "{complete} of {total} displayed modules have complete data for the production window ({hours} h).",
+    reported: "Across all displayed modules, {reported} reported hours, {verified} complete.",
+    estimated: "≈ Hourly estimates from Recorder. Five-minute coverage unknown.",
+    reportedEstimate: "{reported} reported hours across all displayed modules. Complete hours unknown.",
+    partialHours: "* Partial DC energy. A full-hour forecast is not directly comparable.",
     coverageUnknown: "The production window could not be established from measurements or forecast.",
     coveragePending: "No closed hours in the production window yet.",
     coverageOpen: "The current hour in the production window is assessed once it closes.",
@@ -117,7 +115,7 @@ const I18N = {
       not_arithmetic_mean: "Hourly mean unavailable",
       not_power: "Statistic is not a power measurement",
     },
-    coverageGap: "Reported hours by module", partialTotals: "* Partial sum: hours missing or day ongoing",
+    coverageGap: "Complete hours by module", partialTotals: "* Partial DC sum. A full-day forecast is not directly comparable.",
     capturedTotal: "Measured modules",
     partialSite: "Measurement covers part of the site. Site forecast comparison is unavailable.",
     unknownSite: "Site coverage could not be verified. Site forecast comparison is unavailable.",
@@ -136,7 +134,7 @@ const I18N = {
       "No measured-power sensor found — is the Balcony Solar Forecast integration set up?",
     partialEdges: "Only full UTC hours within the local day are shown. Days with partial hours at midnight have no weekly forecast marker.",
     gapHelp: "For missing hours, check the module sensors and their Recorder statistics in Home Assistant.",
-    noStats: "No hourly statistics yet",
+    noStats: "No measurement statistics yet",
     noStatsRange: "No statistics for this range",
     // Provenance caption above the plot when a forecast line IS drawn. Bars
     // (measured per module) AND the dashed line (today: the live wh_period
@@ -167,7 +165,11 @@ const I18N = {
     learningPartial: "Band teilweise gelernt", learningTrained: "Band gelernt",
     evidenceDays: "datierte Evidenztage",
     learningCached: "Wetterdaten aus dem Cache", learningDegraded: "Wetterquelle eingeschränkt",
-    coverage: "{complete} von {total} angezeigten Modulen meldeten alle abgeschlossenen Stunden im Produktionsfenster ({hours} h).",
+    coverage: "{complete} von {total} angezeigten Modulen haben vollständige Daten im Produktionsfenster ({hours} h).",
+    reported: "Stunden mit Werten aller angezeigten Module · {reported} gemeldet, {verified} vollständig.",
+    estimated: "≈ Schätzung aus Recorder-Stundenmitteln. Die Abdeckung mit Fünfminutenwerten ist unbekannt.",
+    reportedEstimate: "Alle angezeigten Module meldeten {reported} Stunden. Die Zahl vollständiger Stunden ist unbekannt.",
+    partialHours: "* DC-Teilsumme. Die Prognose der vollen Stunde ist nur eingeschränkt vergleichbar.",
     coverageUnknown: "Aus Messung und Prognose lässt sich kein Produktionsfenster bestimmen.",
     coveragePending: "Im Produktionsfenster ist noch keine Stunde abgeschlossen.",
     coverageOpen: "Die laufende Stunde im Produktionsfenster wird nach ihrem Ende bewertet.",
@@ -176,7 +178,7 @@ const I18N = {
       not_arithmetic_mean: "Stundenmittel fehlt",
       not_power: "Statistik enthält keine Leistungsmessung",
     },
-    coverageGap: "Gemeldete Stunden je Modul", partialTotals: "* Teilsumme: Stunden fehlen oder Tag läuft",
+    coverageGap: "Vollständige Stunden je Modul", partialTotals: "* DC-Teilsumme. Die Prognose des ganzen Tages ist nur eingeschränkt vergleichbar.",
     capturedTotal: "Erfasste Module",
     partialSite: "Die Messung erfasst einen Teil der Anlage. Ein Vergleich mit der Anlagenprognose ist nicht verfügbar.",
     unknownSite: "Die Messabdeckung der Anlage ist unbestätigt. Ein Vergleich mit der Anlagenprognose ist nicht verfügbar.",
@@ -195,7 +197,7 @@ const I18N = {
       "Kein Messleistungs-Sensor gefunden — ist die Integration „Balcony Solar Forecast“ eingerichtet?",
     partialEdges: "Nur volle UTC-Stunden innerhalb des Ortstags sind dargestellt. Bei angeschnittenen Randstunden entfällt der Prognosewert in der Woche.",
     gapHelp: "Bei fehlenden Stunden die Modulsensoren und ihre Recorder-Statistiken in Home Assistant prüfen.",
-    noStats: "Noch keine Stundenstatistik",
+    noStats: "Noch keine Messstatistik",
     noStatsRange: "Keine Statistikdaten für diesen Zeitraum",
     // Provenance caption above the plot when a forecast line IS drawn. Balken
     // (gemessen je Modul) UND gestrichelte Linie (heute: die live wh_period-
@@ -270,10 +272,15 @@ function fmtTick(wh, unitKwh) {
   return `${Math.round(wh)} Wh`;
 }
 
-/** Readout value: compact kWh over 1000 Wh, whole Wh otherwise. */
+/** Round only for display, after summing all module and interval contributions. */
 function fmtVal(wh) {
   if (wh >= 1000) return `${(wh / 1000).toFixed(2)} kWh`;
-  return `${Math.round(wh)} Wh`;
+  return `${Number(wh.toFixed(2))} Wh`;
+}
+
+function measuredValue(wh, partial, estimate) {
+  if (wh == null) return "—";
+  return (estimate ? "≈ " : "") + fmtVal(wh) + (partial ? " *" : "");
 }
 
 class BalconyPowerHistoryCard extends HTMLElement {
@@ -458,6 +465,9 @@ class BalconyPowerHistoryCard extends HTMLElement {
     this._dayBars = {};
     this._weekBars = {};
     this._weekCoverage = {};
+    this._dayCoverage = {};
+    this._estimates = {};
+    this._historyCutoff = null;
     this._lastSuccess = null;
     this._weekForecastError = false;
     this._loadState = "loading";
@@ -579,13 +589,16 @@ class BalconyPowerHistoryCard extends HTMLElement {
     this._rendered = false;
   }
 
-  /** Query authorized bindings and hourly means together. */
+  /** Query authorized bindings and measured energy together. */
   async _readHistory(hass, start, end, seq) {
     const { total_sensor: entityId, entry_id: entryId } = this._resolveIds(hass);
     if (!entityId) return null;
     const current = () => seq === this._fetchSeq && connectionKey(this._hass) === connectionKey(hass)
       && this._hass?.user?.id === hass.user?.id
       && this._resolveIds(this._hass).total_sensor === entityId;
+    // A reply crossing an hour boundary cannot prove any additional samples.
+    // Keep coverage and bars tied to the same window, also after a rerender.
+    const cutoff = Math.min(end.getTime(), Date.now());
     let reply;
     this._pendingHistory = seq;
     try {
@@ -617,6 +630,7 @@ class BalconyPowerHistoryCard extends HTMLElement {
     }
     if (!current()) return null;
     this._historyError = null;
+    this._historyCutoff = cutoff;
     this._siteComparable = typeof reply.site_comparable === "boolean" ? reply.site_comparable : null;
     const sources = reply[A_SOURCES];
     if (this._modules.length !== sources.length || this._modules.some((module) => !sources.includes(module.id))) {
@@ -629,14 +643,15 @@ class BalconyPowerHistoryCard extends HTMLElement {
       const limit = Number(reply[A_SOURCE_LIMITS]?.[i]);
       if (Number.isFinite(limit) && limit > 0) this._sourceLimits[sources[i]] = limit;
     }
-    return { statistics: reply.statistics, sources };
+    return { statistics: reply.statistics, sources, energy: reply.hourly_energy };
   }
 
-  /** True for a physical hourly mean; false for corrupt/mis-scaled statistics. */
-  _validMean(id, mean) {
-    if (!Number.isFinite(mean) || mean < 0) return false;
-    const limit = this._sourceLimits && this._sourceLimits[id];
-    return !Number.isFinite(limit) || mean <= limit;
+  /** Limit the energy to the duration actually observed. */
+  _validEnergy(id, wh, samples) {
+    if (!Number.isFinite(wh) || wh < 0) return false;
+    if (samples !== null && !(Number.isInteger(samples) && samples > 0 && samples <= 12)) return false;
+    const limit = this._sourceLimits?.[id];
+    return !Number.isFinite(limit) || wh <= limit * (samples ?? 12) / 12;
   }
 
   /** Fetch the selected window (day or week) for the module sources, re-render. */
@@ -655,7 +670,7 @@ class BalconyPowerHistoryCard extends HTMLElement {
     else await this._fetchDay(hass, seq);
   }
 
-  /** Day view: hourly means over [selected 00:00, next 00:00) → Wh, +line. */
+  /** Day view: measured DC over [selected 00:00, next 00:00) → Wh, +line. */
   async _fetchDay(hass, seq) {
     const start = this._dayAt();
     const end = this._dayAt(1); // next LOCAL midnight (DST-exact)
@@ -665,7 +680,7 @@ class BalconyPowerHistoryCard extends HTMLElement {
     const result = await this._readHistory(hass, start, this._isLive() ? now : end, seq);
     if (!result || seq !== this._fetchSeq) return;
     if (this._needsRollover()) return this._fetch();
-    this._ingestDay(result.statistics, result.sources);
+    this._ingestDay(result.statistics, result.sources, result.energy);
     this._issuedRequest = null;
     // Forecast line: TODAY uses the live wh_period curve; a PAST day reads the
     // archived issued curve via the read-only service (awaited below).
@@ -687,7 +702,7 @@ class BalconyPowerHistoryCard extends HTMLElement {
     this._render();
   }
 
-  /** Week view: hourly means over the 7-day window → per-source daily Wh. */
+  /** Week view: measured DC over the 7-day window → per-source daily Wh. */
   async _fetchWeek(hass, seq) {
     // The window ENDS at the selected day; step back 6 days for its start. The
     // seven local-midnight day starts drive both the query and the bucketing.
@@ -698,7 +713,7 @@ class BalconyPowerHistoryCard extends HTMLElement {
     const result = await this._readHistory(hass, start, end, seq);
     if (!result || seq !== this._fetchSeq) return;
     if (this._needsRollover()) return this._fetch();
-    this._ingestWeek(result.statistics, result.sources, days);
+    this._ingestWeek(result.statistics, result.sources, days, result.energy);
     this._weekForecast = null;
     this._weekForecastError = false;
     // Bars render straight away; the per-day forecast overlay follows once the
@@ -851,62 +866,65 @@ class BalconyPowerHistoryCard extends HTMLElement {
     this._forecastState = result.curve_source === "legacy" ? "legacy" : "issued";
   }
 
-  /** {stat_id: [{start, mean}]} → per-source number[23/24/25] hourly Wh (mean W×1h). */
-  _ingestDay(result, sources) {
-    const bars = {};
+  /** A fine-data response is authoritative, even when it contains no usable
+   * rows. Only an old server without hourly_energy requires client fallback. */
+  _historyRows(id, statistics, energy) {
+    const legacy = energy === undefined;
+    const rows = (legacy ? statistics : energy)?.[id];
+    const byHour = new Map();
+    const cutoff = this._historyCutoff ?? Date.now();
+    if (!isArray(rows) || this._rejectedSources?.[id]) return byHour;
+    for (const row of rows) {
+      const start = toDate(row?.start)?.getTime();
+      if (!Number.isFinite(start) || start % 3600000) continue;
+      const samples = legacy ? null : row.samples;
+      const wh = energyValue(legacy ? row.mean : row.wh);
+      // A repeated bucket is ambiguous, including a corrupt second reading.
+      // Each counted interval needs five elapsed minutes. Both forms of
+      // hourly estimate (samples === null) require the entire hour to close.
+      if (byHour.has(start) || !this._validEnergy(id, wh, samples)
+          || start + (samples ?? 12) * 5 * 60000 > cutoff) {
+        byHour.set(start, null);
+      } else {
+        byHour.set(start, { wh, samples });
+      }
+    }
+    return byHour;
+  }
+
+  _ingestDay(statistics, sources, energy) {
+    const hours = this._dayHours();
+    this._dayBars = {};
+    this._dayCoverage = {};
+    this._estimates = {};
     let any = false;
     for (const id of sources) {
-      const rows = result && result[id];
-      const arr = new Array(this._dayHours().length).fill(null);
-      if (isArray(rows)) {
-        for (const row of rows) {
-          const h = this._hourIndex(row && row.start);
-          if (h < 0) continue;
-          const mean = energyValue(row?.mean);
-          if (!this._validMean(id, mean)) continue;
-          arr[h] = (arr[h] ?? 0) + mean; // mean power (W) × 1 h = Wh
-          any = true;
-        }
-      }
-      bars[id] = arr;
+      const rows = this._historyRows(id, statistics, energy);
+      const values = hours.map(hour => rows.get(+hour));
+      this._dayBars[id] = values.map(row => row?.wh ?? null);
+      this._dayCoverage[id] = values.map(row => row?.samples);
+      this._estimates[id] = values.map(row => row?.samples === null);
+      any ||= values.some(Boolean);
     }
-    this._dayBars = bars;
     this._loadState = any ? "ok" : "empty";
     this._lastSuccess = new Date();
   }
 
-  /**
-   * {stat_id: [{start, mean}]} → per-source number[7] daily Wh.
-   * Every column is summed from hourly means (mean W × 1 h). Keeping the hourly
-   * resolution is intentional: a corrupt single hour must be checked against
-   * its module's sustained-power limit before aggregation; a daily mean could
-   * dilute that same outlier and hide it from the plausibility gate.
-   */
-  _ingestWeek(result, sources, days) {
-    const index = {};
-    for (let i = 0; i < 7; i++) index[this._calendar().key(days[i])] = i;
-    const bars = {};
+  _ingestWeek(statistics, sources, days, energy) {
+    // Enumerate the site's real UTC hours so both folds of a DST day survive.
+    const windows = days.map(day => this._calendar().hours(day));
+    this._weekBars = {};
     this._weekCoverage = {};
+    this._estimates = {};
     let any = false;
     for (const id of sources) {
-      const rows = result && result[id];
-      const arr = new Array(7).fill(null);
-      const observed = Array.from({ length: 7 }, () => new Set());
-      if (isArray(rows)) {
-        for (const row of rows) {
-          const i = index[this._calendar().key(row && row.start)];
-          if (i === undefined || this._calendar().hourIndex(row.start, days[i]) < 0) continue;
-          const mean = energyValue(row?.mean);
-          if (!this._validMean(id, mean)) continue;
-          observed[i].add(String(row.start));
-          arr[i] = (arr[i] ?? 0) + mean; // mean power (W) × 1 h = hourly Wh
-          any = true;
-        }
-      }
-      bars[id] = arr;
-      this._weekCoverage[id] = observed.map((hours) => hours.size);
+      const rows = this._historyRows(id, statistics, energy);
+      const values = windows.map(hours => hours.map(hour => rows.get(+hour)).filter(Boolean));
+      this._weekBars[id] = values.map(day => day.length ? day.reduce((sum, row) => sum + row.wh, 0) : null);
+      this._weekCoverage[id] = values.map(day => day.filter(row => row.samples === 12).length);
+      this._estimates[id] = values.map(day => day.some(row => row.samples === null));
+      any ||= values.some(day => day.length);
     }
-    this._weekBars = bars;
     this._loadState = any ? "ok" : "empty";
     this._lastSuccess = new Date();
   }
@@ -1021,18 +1039,25 @@ class BalconyPowerHistoryCard extends HTMLElement {
     const week = this._view === "week";
     if (this._loadState === "loading") return null;
     const producing = week ? [] : this._productionHours();
-    const now = Date.now();
+    const now = this._historyCutoff ?? Date.now();
     const closed = producing.filter(({ start }) => start + 3600000 <= now);
+    const estimated = this._modules.some(mod => this._estimates?.[mod.id]?.some(Boolean));
+    const reported = closed.filter(({ i }) => this._modules.every(mod => this._dayBars[mod.id]?.[i] != null));
+    const verified = reported.filter(({ i }) => this._modules.every(mod => this._dayCoverage[mod.id][i] === 12));
     const gaps = [];
     let complete = 0;
+    let missing = false;
     for (const mod of this._modules) {
-      const covered = closed.filter(({ i }) => this._dayBars[mod.id]?.[i] != null).length;
+      const covered = closed.filter(({ i }) => this._dayCoverage[mod.id][i] === 12).length;
+      const unknown = closed.filter(({ i }) => this._estimates[mod.id][i]).length;
       const reason = t.rejectionReasons[this._rejectedSources?.[mod.id]];
       if (typeof reason === "string") {
         gaps.push(`${mod.name} · ${reason}`);
-      } else if (!week && covered < closed.length) {
+        missing = true;
+      } else if (covered + unknown < closed.length) {
         gaps.push(`${mod.name} ${covered}/${closed.length}`);
-      } else {
+        missing ||= closed.some(({ i }) => this._dayBars[mod.id][i] == null);
+      } else if (covered === closed.length) {
         complete += 1;
       }
     }
@@ -1040,13 +1065,27 @@ class BalconyPowerHistoryCard extends HTMLElement {
       .replace("{hours}", closed.length);
     const wrap = document.createElement("div");
     wrap.className = "coverage";
-    const message = week ? t.partialTotals
-      : closed.length ? summary : producing.length ? t.coveragePending : t.coverageUnknown;
-    wrap.appendChild(this._message(message));
+    if (estimated) wrap.appendChild(this._message(t.estimated));
+    if (week) {
+      wrap.appendChild(this._message(t.partialTotals));
+    } else {
+      if (closed.length) {
+        const unknown = reported.some(({ i }) => this._modules.some(mod => this._estimates[mod.id][i]));
+        const report = unknown && !verified.length ? t.reportedEstimate : t.reported;
+        wrap.appendChild(this._message(report.replace("{reported}", reported.length)
+          .replace("{verified}", verified.length)));
+        if (!unknown || gaps.length) wrap.appendChild(this._message(summary));
+      } else {
+        wrap.appendChild(this._message(producing.length ? t.coveragePending : t.coverageUnknown));
+      }
+      if (this._modules.some(mod => this._dayCoverage[mod.id]?.some(n => n > 0 && n < 12))) {
+        wrap.appendChild(this._message(t.partialHours));
+      }
+    }
     if (closed.length && producing.some(({ start }) => start <= now && now < start + 3600000)) {
       wrap.appendChild(this._message(t.coverageOpen));
     }
-    if (gaps.length) wrap.appendChild(this._message(t.gapHelp));
+    if (missing) wrap.appendChild(this._message(t.gapHelp));
     if (gaps.length > 2) {
       const details = document.createElement("details");
       details.id = "power-coverage";
@@ -1091,6 +1130,11 @@ class BalconyPowerHistoryCard extends HTMLElement {
         timeZone: this._calendar().timeZone })}` : "");
   }
 
+  _partialHour(id, index) {
+    const samples = this._dayCoverage?.[id]?.[index];
+    return samples > 0 && samples < 12;
+  }
+
   _partialDay(id, index, date) {
     const calendar = this._calendar();
     return calendar.hasPartialEdges(date) || (this._weekCoverage?.[id]?.[index] || 0) < calendar.hours(date).length;
@@ -1105,11 +1149,12 @@ class BalconyPowerHistoryCard extends HTMLElement {
     const dates = week ? Array.from({ length: 7 }, (_, i) => this._dayAt(-6 + i)) : this._dayHours();
     const rows = () => dates.map((date, i) => {
       const values = this._modules.map((m) => bars[m.id]?.[i] ?? null);
-      const partial = this._modules.map((mod) => week && this._partialDay(mod.id, i, date));
+      const partial = this._modules.map(mod => week ? this._partialDay(mod.id, i, date) : this._partialHour(mod.id, i));
+      const estimates = this._modules.map(mod => this._estimates?.[mod.id]?.[i]);
       const measured = values.some((v) => v == null) ? "—"
-        : fmtVal(values.reduce((a, b) => a + b, 0)) + (partial.some(Boolean) ? " *" : "");
+        : measuredValue(values.reduce((a, b) => a + b, 0), partial.some(Boolean), estimates.some(Boolean));
       return [week ? this._calendar().key(date) : this._calendar().hourLabel(date),
-        ...values.map((v, module) => v == null ? "—" : fmtVal(v) + (partial[module] ? " *" : "")),
+        ...values.map((v, module) => measuredValue(v, partial[module], estimates[module])),
         measured, ...(forecast ? [forecast[i] == null ? "—" : fmtVal(forecast[i])] : [])];
     });
     const sum = this._siteComparable === true ? t.total : t.capturedTotal;
@@ -1465,6 +1510,7 @@ class BalconyPowerHistoryCard extends HTMLElement {
       cols: this._dayHours().length,
       modules: this._modules,
       bars: this._dayBars,
+      partial: (id, index) => this._partialHour(id, index),
       forecast,
       totalLabel: this._siteComparable === true ? t.total : t.capturedTotal,
       readout: this._plotReadout,
@@ -1665,7 +1711,7 @@ class BalconyPowerHistoryCard extends HTMLElement {
     while (g.firstChild) g.removeChild(g.firstChild);
   }
 
-  /** Readout rows for column ``i``: title, per-module nonzero, total, forecast. */
+  /** Readout rows for column ``i``: title, per-module Wh, total, forecast. */
   _readoutRows(ctx, i) {
     const rows = [];
     if (ctx.mode === "week") {
@@ -1678,17 +1724,18 @@ class BalconyPowerHistoryCard extends HTMLElement {
     let total = 0;
     let complete = true;
     let partial = false;
+    let estimated = false;
     for (const mod of ctx.modules) {
       const v = ctx.bars[mod.id]?.[i] ?? null;
       const incomplete = ctx.partial?.(mod.id, i) || false;
       partial ||= incomplete;
+      const estimate = this._estimates?.[mod.id]?.[i];
+      estimated ||= estimate;
       if (v == null) complete = false;
       else total += v;
-      if (v == null || v > 0.5) {
-        rows.push({ kind: "mod", color: mod.color, name: mod.name, val: v, partial: incomplete });
-      }
+      rows.push({ kind: "mod", color: mod.color, name: mod.name, val: v, partial: incomplete, estimate });
     }
-    rows.push({ kind: "total", name: ctx.totalLabel || ctx.t.total, val: complete ? total : null, partial });
+    rows.push({ kind: "total", name: ctx.totalLabel || ctx.t.total, val: complete ? total : null, partial, estimate: estimated });
     // Day view: the hourly line value. Week view: the day's forecast total —
     // null on a gap day (no archived snapshot), rendered as "—".
     if (ctx.forecast) {
@@ -1732,7 +1779,7 @@ class BalconyPowerHistoryCard extends HTMLElement {
 
     if (ctx.readout) {
       ctx.readout.textContent = this._readoutRows(ctx, i).map((row) =>
-        row.kind === "title" ? row.text : `${row.name} ${Number.isFinite(row.val) ? fmtVal(row.val) + (row.partial ? " *" : "") : "—"}`
+        row.kind === "title" ? row.text : `${row.name} ${measuredValue(row.val, row.partial, row.estimate)}`
       ).join(" · ");
     }
 

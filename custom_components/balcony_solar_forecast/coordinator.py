@@ -1839,6 +1839,7 @@ class BalconySolarCoordinator(DataUpdateCoordinator[dict[str, Any] | None]):
                 _slow_status() == LEARNER_STATUS_ACTIVE
             ),
             "day_ahead_enabled": cfg.day_ahead_enabled,
+            "limit_day_ahead_updates": cfg.limit_day_ahead_updates,
             "day_ahead_disabled": (
                 drift.day_ahead_disabled or drift.fast_disabled
             ),

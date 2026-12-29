@@ -134,7 +134,7 @@ def test_disabled_persisted_learners_do_not_train(monkeypatch) -> None:
     )
     monkeypatch.setattr(
         "custom_components.balcony_solar_forecast._nightly.bias_mod.train_day_ahead_bias",
-        lambda state, samples: called.__setitem__("day", called["day"] + 1)
+        lambda state, samples, *, limit_updates: called.__setitem__("day", called["day"] + 1)
         or state,
     )
     c._store.hourly_actuals[iso] = {

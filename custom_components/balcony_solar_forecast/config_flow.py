@@ -23,7 +23,7 @@ The options flow is therefore slimmed to RUNTIME TUNABLES only: the three
 learner kill switches (fast learner / shademap learning / day-ahead bias —
 SPEC §9 "Kill-Switches je Lernschicht im Options-Flow"; all default ON per the
 2026-07-06 operator decision to build v0.3 early) and the v0.4 quantile kill
-switch (SPEC §11.2). Modern
+switch (SPEC §11.2), the ensemble and the opt-in nightly step limit. Modern
 HA 2026 pattern: the framework supplies ``self.config_entry`` as a read-only
 property — we never assign it. Turning a switch off writes ``False`` into the
 entry options; the coordinator resolves every tunable via ``LearnerConfig`` from
@@ -61,6 +61,7 @@ from .const import (
     CONF_FAST_LEARNER_ENABLED,
     CONF_FETCH_INTERVAL,
     CONF_LATITUDE,
+    CONF_LIMIT_DAY_AHEAD_UPDATES,
     CONF_LONGITUDE,
     CONF_NAME,
     CONF_QUANTILES_ENABLED,
@@ -325,6 +326,7 @@ def _options_schema(
     fast_learner_enabled: bool = DEFAULT_FAST_LEARNER_ENABLED,
     slow_learner_enabled: bool = DEFAULT_SLOW_LEARNER_ENABLED,
     day_ahead_bias_enabled: bool = DEFAULT_DAY_AHEAD_BIAS_ENABLED,
+    limit_day_ahead_updates: bool = False,
     quantiles_enabled: bool = DEFAULT_QUANTILES_ENABLED,
     ensemble_enabled: bool = DEFAULT_ENSEMBLE_ENABLED,
 ) -> vol.Schema:
@@ -336,7 +338,7 @@ def _options_schema(
     switch (SPEC §11.3, default OFF).
     Every switch is a plain boolean toggle (no NumberSelector, so the HA-2026
     ``step >= 1e-3`` selector rule cannot bite here). The learner/quantile
-    switches default ON; the ensemble switch defaults OFF (opt-in).
+    switches default ON. Ensemble and the nightly step limit are opt-in.
     """
     return vol.Schema(
         {
@@ -349,6 +351,10 @@ def _options_schema(
             vol.Required(
                 CONF_DAY_AHEAD_BIAS_ENABLED, default=day_ahead_bias_enabled
             ): _bool_selector(),
+            # HA's BooleanSelector would coerce even the string "false" to True.
+            vol.Required(
+                CONF_LIMIT_DAY_AHEAD_UPDATES, default=limit_day_ahead_updates
+            ): vol.All(bool, _bool_selector()),
             vol.Required(
                 CONF_QUANTILES_ENABLED, default=quantiles_enabled
             ): _bool_selector(),
@@ -829,7 +835,7 @@ class BalconySolarForecastOptionsFlow(OptionsFlow):
             # site via the legacy options flow still carries structural keys in
             # options, and dropping them here would silently revert the live
             # site to the stale ``entry.data`` version. They are cleaned up by
-            # the next reconfigure, not by an options save. Only the five runtime
+            # the next reconfigure, not by an options save. Only the runtime
             # tunables below are (re)written on top.
             #
             # The learner kill switches (SPEC §9) round-trip as plain booleans;
@@ -853,6 +859,10 @@ class BalconySolarForecastOptionsFlow(OptionsFlow):
                         DEFAULT_DAY_AHEAD_BIAS_ENABLED,
                     )
                 ),
+                CONF_LIMIT_DAY_AHEAD_UPDATES: user_input.get(
+                    CONF_LIMIT_DAY_AHEAD_UPDATES,
+                    self.config_entry.options.get(CONF_LIMIT_DAY_AHEAD_UPDATES),
+                ) is True,
                 # v0.4 quantile kill switch (SPEC §11.2, default ON).
                 CONF_QUANTILES_ENABLED: bool(
                     user_input.get(
@@ -884,6 +894,7 @@ class BalconySolarForecastOptionsFlow(OptionsFlow):
                 fast_learner_enabled=defaults["fast_learner_enabled"],
                 slow_learner_enabled=defaults["slow_learner_enabled"],
                 day_ahead_bias_enabled=defaults["day_ahead_bias_enabled"],
+                limit_day_ahead_updates=defaults["limit_day_ahead_updates"],
                 quantiles_enabled=defaults["quantiles_enabled"],
                 ensemble_enabled=defaults["ensemble_enabled"],
             ),
@@ -970,6 +981,9 @@ def _current_values(
         "day_ahead_bias_enabled": _bool_default(
             CONF_DAY_AHEAD_BIAS_ENABLED, DEFAULT_DAY_AHEAD_BIAS_ENABLED
         ),
+        "limit_day_ahead_updates": src.get(
+            CONF_LIMIT_DAY_AHEAD_UPDATES, existing.get(CONF_LIMIT_DAY_AHEAD_UPDATES) if existing else False,
+        ) is True,
         "quantiles_enabled": _bool_default(
             CONF_QUANTILES_ENABLED, DEFAULT_QUANTILES_ENABLED
         ),

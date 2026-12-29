@@ -1231,6 +1231,9 @@ def test_day_ahead_factor_solar_neutral_and_in_band():
 
 
 @pytest.mark.parametrize(("visibility", "low", "month", "expected"), [
+    (False, 0, 7, "clear"),
+    (-1, 0, 7, "clear"),
+    (0, 0, 7, "fog"),
     (999, 0, 7, "fog"),
     (1000, 0, 7, "clear"),
     (None, 85, 10, "clear"),
@@ -1270,3 +1273,30 @@ def test_missing_cloud_layer_keeps_other_layers_and_real_fog():
     assert classify(mid=float("nan"), high=50) == "mixed"
     assert classify(low=float("nan"), mid=100) == "overcast"
     assert classify(high=float("-inf"), visibility=0) == "fog"
+
+
+def test_step_limit_preserves_cold_start_rejections_and_uncertainty():
+    sample = DayAheadSample("fog", "midday", measured_wh=1400, modeled_wh=1000)
+    key = "fog|midday"
+    for n in (0, 1, 2, 3, 300):
+        start = BiasState({key: BiasCell(theta=.5, n=n)})
+        baseline = train_day_ahead_bias(start, [sample]).cells[key]
+        candidate = train_day_ahead_bias(start, [sample], limit_updates=True).cells[key]
+        assert baseline.theta == pytest.approx(1.4, abs=.001)
+        assert candidate.theta == pytest.approx(.65 if n >= 3 else baseline.theta)
+        assert candidate.covariance == baseline.covariance
+        assert candidate.n == baseline.n == n + 1
+        assert start.cells[key].theta == .5
+        rejected = [DayAheadSample("fog", "midday", y, x) for y, x in (
+            (0., RLS_MIN_DAY_SECTION_MODELED_WH), (-1., 1000.), (math.nan, 1000.),
+        )]
+        assert train_day_ahead_bias(start, rejected, limit_updates=True) == start
+
+
+def test_repeated_evidence_moves_limited_anchor_up_to_global_limit():
+    key = "fog|midday"
+    state = BiasState({key: BiasCell(theta=.5, n=20)})
+    sample = DayAheadSample("fog", "midday", measured_wh=3000, modeled_wh=1000)
+    for expected in (.65, .80, .95, 1.10, 1.25, 1.40, 1.50, 1.50):
+        state = train_day_ahead_bias(state, [sample], limit_updates=True)
+        assert state.cells[key].theta == pytest.approx(expected)

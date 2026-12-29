@@ -514,8 +514,11 @@ def scoreboard_summary(coord) -> dict[str, Any]:
     }
     from . import _dc_review
 
-    if coverage := _dc_review.summary(coord):
+    rows = _dc_review.recent(coord)
+    if coverage := _dc_review.summary(coord, rows):
         summary["dc_observed_hours"] = coverage
+    if window := _dc_review.operating_window(coord, rows, yesterday):
+        summary["dc_operating_window"] = {**window, **freshness(window["latest"])}
     source = coord._ac_comparison_source()
     if source and coord._scoreboard_enabled:
         summary["ac_daily"] = scoreboard_mod.ac_daily_summary(state.ac_days, source)

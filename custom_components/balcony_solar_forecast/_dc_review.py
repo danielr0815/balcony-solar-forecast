@@ -13,10 +13,22 @@ from homeassistant.util import dt as dt_util
 
 from . import _actuals, _nightly, _shadow_trial
 from ._generation import time_zone_state
+from ._glue_util import _parse_aware_issue_stamp
 from ._meter_bindings import conflicting_meters, dc_bindings, meter_id
-from ._scoreboard_glue import IssueTiming, issue_timing
-from .const import CHANNEL_PLAUSIBILITY_MAX_WP_FRAC, CLOUD_CLASSES
+from ._scoreboard_glue import (
+    IssueTiming,
+    _has_publication_veto,
+    issue_timing,
+    publication_timing,
+)
+from .const import (
+    CHANNEL_PLAUSIBILITY_MAX_WP_FRAC,
+    CLOUD_CLASSES,
+    HOURLY_ACTUALS_RING_DAYS,
+)
 from .core import IssuedSnapshot
+from .core.dc_operating_window import window_day, window_summary
+from .core.learning_inputs import issued_plane_names
 from .core.measurement_quality import dc_power, production_collapsed
 from .core.provenance import dc_bindings_digest, digest
 from .core.scoreboard import normalized_hourly_error
@@ -124,17 +136,29 @@ def _issued_capacity(raw, basis):
     return None
 
 
-async def _build(coord, day, raw, reading):
-    iso = day.isoformat()
-    snap = IssuedSnapshot.from_dict(raw)
+def _forecast_problem(day, raw, snap):
     hours = _nightly._local_day_hour_keys(day)
     curve = raw.get("corrected_hourly_wh")
     if (not isinstance(curve, dict) or not curve.keys() >= hours
             or any(type(curve[h]) not in (int, float) or dc_power(curve[h]) is None for h in hours)):
-        return {"status": "invalid_forecast_curve"}, None
+        return "invalid_forecast_curve"
     if (snap.weather_day_complete is not True or set(snap.complete_weather_hours or ()) != hours
             or any(not snap.weather_hour_usable(h) for h in hours)):
-        return {"status": "missing_weather_evidence"}, None
+        return "missing_weather_evidence"
+    return None
+
+
+def _metered_curves(coord, snap):
+    forecast = _nightly.metered_modeled_hourly(coord, snap, snap.corrected_hourly_wh, layer="corrected")
+    baseline = _nightly.metered_modeled_hourly(coord, snap, snap.raw_hourly_wh, layer="raw")
+    return (forecast, baseline) if forecast and baseline else None
+
+
+async def _build(coord, day, raw, reading):
+    iso = day.isoformat()
+    snap = IssuedSnapshot.from_dict(raw)
+    if problem := _forecast_problem(day, raw, snap):
+        return {"status": problem}, None
     buckets = _buckets(coord, reading, day)
     # Keep trial inputs independent of the site's daily training gate.
     # A missing/damaged third channel must not erase measured M4/M8 quarters.
@@ -149,10 +173,9 @@ async def _build(coord, day, raw, reading):
         buckets = {m: rows for m, rows in buckets.items() if m not in frozen}
     # Even a single surviving port can establish that publication was late.
     phase_input = buckets if any(buckets.values()) else None
-    forecast = _nightly.metered_modeled_hourly(coord, snap, snap.corrected_hourly_wh, layer="corrected")
-    baseline = _nightly.metered_modeled_hourly(coord, snap, snap.raw_hourly_wh, layer="raw")
-    if not forecast or not baseline:
+    if not (curves := _metered_curves(coord, snap)):
         return {"status": "missing_forecast_curve"}, None
+    forecast, baseline = curves
     # Unlike a completed hourly statistic, a partial five-minute value
     # cannot prove any production before the start of its own interval.
     positive = {(hour + timedelta(minutes=minute)).isoformat(): 1.0
@@ -163,7 +186,7 @@ async def _build(coord, day, raw, reading):
         timing = IssueTiming.LATE
     if timing is not IssueTiming.ELIGIBLE:
         return {"status": timing.value}, phase_input
-    if not reading.hourly and exclusions(coord).get(iso) == "production_collapse":
+    if not reading.hourly and _retained_exclusions(coord).get(iso) == "production_collapse":
         return {"status": "production_collapse"}, phase_input
     reason = (reading.dropout or {}).get("reason")
     if frozen or (reason and reason != "low_coverage"):
@@ -212,6 +235,10 @@ async def _build(coord, day, raw, reading):
         "status": "available", "quality": quality, "basis": "DC", "date": iso,
         "issued_at": snap.issued_at, "n": len(common), "expected": len(required),
         "missing_hours": missing, "hours": common, "modules": modules,
+        "first_positive_interval": min(positive, default=None),
+        # A positive complete hour on just one port establishes a production
+        # hour even when twilight geometry and the forecast both say zero.
+        "positive_meter_hours": sorted({h for rows in hourly.values() for h, wh in rows.items() if wh > 0}),
         "observed_wh": round(observed_wh, 3),
         "paired_wh": round(fsum(measured[h] for h in common), 3),
         "forecast_paired_wh": round(fsum(forecast[h] for h in common), 3),
@@ -387,7 +414,7 @@ _EXCLUSIONS = (
 )
 
 
-def exclusions(coord):
+def _retained_exclusions(coord):
     """Return only public reason codes tied to the original issue and meters."""
     store = getattr(coord, "_store", None)
     if not getattr(coord, "_scoreboard_enabled", False) or not hasattr(store, "dc_reviews"):
@@ -403,6 +430,24 @@ def exclusions(coord):
             result[iso] = "late"
         elif row.get("issued_at") == issued and row.get("status") in _EXCLUSIONS:
             result[iso] = row["status"]
+    return result
+
+
+def _closed_issues(coord, yesterday, window_days):
+    for offset in reversed(range(window_days)):
+        day = yesterday - timedelta(days=offset)
+        if raw := coord._store.get_issued(day.isoformat()):
+            yield day, raw
+
+
+def exclusions(coord):
+    """A missing legacy binding prevents the review itself, leaving no stored row."""
+    result = _retained_exclusions(coord)
+    if getattr(coord, "_scoreboard_enabled", False) and hasattr(getattr(coord, "_store", None), "dc_reviews"):
+        yesterday = dt_util.now().date() - timedelta(days=1)
+        for day, raw in _closed_issues(coord, yesterday, HOURLY_ACTUALS_RING_DAYS):
+            if "dc_source" not in raw and _problem(coord, day, raw) == "unverified_binding":
+                result[day.isoformat()] = "unverified_binding"
     return result
 
 
@@ -444,8 +489,9 @@ def _normalized_summary(coord, rows):
     return {} if pct is None else {"nrmse_pct": pct, "nrmse_n": n, "nrmse_wp": wp}
 
 
-def summary(coord):
-    rows = recent(coord)
+def summary(coord, rows=None):
+    if rows is None:
+        rows = recent(coord)
     if not rows:
         return None
     n = sum(row["n"] for row in rows.values())
@@ -456,3 +502,124 @@ def summary(coord):
         "expected": sum(row["expected"] for row in rows.values()),
         "mae_wh": round(fsum(row["abs_error_wh"] for row in rows.values()) / n, 3) if n else None,
     }
+
+
+def _operating_curve_problem(coord, day, raw, snap):
+    """Validate the actual operands before reducing a partially metered site."""
+    baseline = raw.get("raw_hourly_wh")
+    if not baseline:
+        return "missing_forecast_curve"
+    if (not isinstance(baseline, dict) or not _nightly._local_day_hour_keys(day).issubset(baseline)
+            or any(type(wh) not in (int, float) or dc_power(wh) is None for wh in baseline.values())):
+        return "invalid_forecast_curve"
+    metered = dc_bindings(coord._site).keys()
+    if metered != issued_plane_names(snap):
+        # The snapshot loader omits damaged entries. Check the original
+        # curves so a bad port cannot disappear or cancel a sibling's error.
+        planes = raw.get("per_plane")
+        for name in metered:
+            plane = planes.get(name) if isinstance(planes, dict) else None
+            for layer, total in (("raw_wh", baseline), ("corrected_wh", raw["corrected_hourly_wh"])):
+                curve = plane.get(layer) if isinstance(plane, dict) else None
+                if not isinstance(curve, dict) or not curve or any(wh > 0 and h not in curve for h, wh in total.items()):
+                    return "missing_forecast_curve"
+                if any(type(wh) not in (int, float) or dc_power(wh) is None for wh in curve.values()):
+                    return "invalid_forecast_curve"
+    return None
+
+
+def _review_interval(day, value):
+    """Only a real five-minute boundary of this local day can prove timing."""
+    stamp = _parse_aware_issue_stamp(value) if isinstance(value, str) else None
+    if (stamp is None or stamp.minute % 5 or stamp.second or stamp.microsecond
+            or dt_util.as_local(stamp).date() != day):
+        return None
+    return stamp
+
+
+def _operating_timing(coord, day, snap, report):
+    """Retain the same five-minute publication guard even if computed_at changes."""
+    first = report.get("first_positive_interval")
+    if first is not None:
+        if _review_interval(day, first) is None:
+            return IssueTiming.UNVERIFIED
+        return issue_timing(coord, snap, day, additional_curves=({first: 1.0},))[0]
+    timing, ready = issue_timing(coord, snap, day)
+    if timing is not IssueTiming.ELIGIBLE:
+        return timing
+    if "first_positive_interval" in report:
+        if report["observed_wh"] > 0 or report.get("positive_meter_hours"):
+            return IssueTiming.UNVERIFIED
+        return timing
+
+    # A legacy review proves its own publication was timely, not that a
+    # later computation preceded production in an incomplete leading hour.
+    confirmed = _parse_aware_issue_stamp(report["issued_at"])
+    if confirmed is None or ready is None or report["issued_at"] != snap.issued_at:
+        return IssueTiming.UNVERIFIED
+    if ready <= confirmed:
+        return timing
+    starts = [_review_interval(day, row.get("first_interval")) for row in report["modules"].values()]
+    if not starts or None in starts:
+        return IssueTiming.UNVERIFIED
+    return publication_timing(ready, possible_production=min(starts))
+
+
+def _operating_day(coord, day, raw, report, exclusion):
+    """Recheck the archived issue against today's context before using its paired sums."""
+    def exclude(reason):
+        return {"status": "excluded", "exclusion": reason}
+
+    if problem := _problem(coord, day, raw):
+        return exclude(problem)
+    if exclusion:
+        return exclude(exclusion)
+    iso = day.isoformat()
+    if (_has_publication_veto(coord, iso)
+            or (raw.get("issued_at") and coord._store.dc_review_late(iso) == raw["issued_at"])):
+        return exclude("late")
+    if not report:
+        return exclude("missing_review")
+    modules = report.get("modules")
+    if (not isinstance(modules, dict) or modules.keys() != dc_bindings(coord._site).keys()
+            or any(not isinstance(row, dict) for row in modules.values())):
+        return exclude("invalid_meters")
+    snap = IssuedSnapshot.from_dict(raw)
+    if problem := _forecast_problem(day, raw, snap):
+        return exclude(problem)
+    if problem := _operating_curve_problem(coord, day, raw, snap):
+        return exclude(problem)
+    if not (curves := _metered_curves(coord, snap)):
+        return exclude("missing_forecast_curve")
+    forecast, baseline = curves
+    timing = _operating_timing(coord, day, snap, report)
+    if timing is not IssueTiming.ELIGIBLE:
+        return exclude(timing.value)
+    # Rebuild the entire denominator in both directions. Older reports
+    # cannot prove a measurement-only hour from rounded daily sums.
+    required = _nightly.expected_production_hours(coord, day, forecast, {})
+    required.update(report.get("positive_meter_hours", ()))
+    if (required != set(report["hours"]) | set(report["missing_hours"])
+            or not required.issubset(forecast)
+            or round(fsum(forecast[h] for h in report["hours"]), 3) != report["forecast_paired_wh"]):
+        return exclude("invalid_forecast_curve")
+    observed_wh = fsum(row["observed_wh"] for row in modules.values())
+    if report["quality"] != "low_coverage" and production_collapsed(sum(baseline.values()), observed_wh):
+        return exclude("production_collapse")
+    return window_day(report)
+
+
+def operating_window(coord, rows, yesterday):
+    """Bound the read-only view by calendar age, independently of the strict score ring."""
+    if not getattr(coord, "_scoreboard_enabled", False) or not hasattr(coord._store, "dc_reviews"):
+        return None
+    window_days = min(HOURLY_ACTUALS_RING_DAYS, max(1, coord._scoreboard_window_days))
+    excluded = _retained_exclusions(coord)
+    by_date = {}
+    for day, raw in _closed_issues(coord, yesterday, window_days):
+        iso = day.isoformat()
+        try:
+            by_date[iso] = _operating_day(coord, day, raw, rows.get(iso), excluded.get(iso))
+        except (ValueError, KeyError, TypeError, OverflowError):
+            by_date[iso] = {"status": "excluded", "exclusion": "invalid_review"}
+    return {"window_days": window_days, **window_summary(by_date)}

@@ -190,6 +190,9 @@ def test_history_preserves_prior_reference_and_records_weather_only_changes():
     ("captured_at", "2026-12-16T08:30:01.100000+00:00"),
     ("captured_at", "2026-12-16T08:30:00.500000"),
     ("forecast_generation", "internal text"),
+    ("forecast_regime", "low_cloud"),
+    ("forecast_regime", "clear"),
+    ("forecast_regime", {}),
     ("persistent_damping", 1),
     ("persistent_damping", False),
 ])
@@ -239,4 +242,5 @@ async def test_live_update_archives_observation_of_the_previous_weather_generati
     assert second["panel_weather"]["reference_issued_at"] == "2026-12-16T08:15:01+00:00"
     assert second["panel_weather"]["sampled_at"] == "2026-12-16T08:30:00+00:00"
     assert second["panel_weather"]["forecast_class"] == "fog"
+    assert second["panel_weather"]["forecast_regime"] == "visibility_fog"
     assert second["panel_weather"]["state"] == "unknown"

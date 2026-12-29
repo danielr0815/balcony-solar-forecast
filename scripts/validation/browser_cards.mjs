@@ -70,6 +70,7 @@ async function mount(page, controlTimers = false) {
       history.source_names.push("M" + i + " · Balkon Südwest mit langem Modulnamen");
       history.source_limits_w.push(contract.source_limits_w[0]);
       history.statistics[id] = contract.statistics[contract.sources[0]];
+      history.hourly_energy[id] = contract.hourly_energy[contract.sources[0]];
     }
     const test = window.scenario = { mode: "ok", unexpected: [], calls: [], changes: [] };
     const unexpected = (message) => {
@@ -207,6 +208,12 @@ async function interactions(page) {
     await summary.focus();
     await page.keyboard.press("Enter");
     await card.locator("table").first().waitFor({ state: "visible" });
+    if (tag === "balcony-power-history-card") {
+      const row = card.locator("tbody tr").filter({ hasText: "12:00" });
+      assert.match(await row.textContent(), /62[.,]5 Wh \*/);
+      assert.match(await row.textContent(), /500 Wh \*/);
+      assert.match(await card.locator(".coverage").textContent(), /1 gemeldet.*0 vollständig/);
+    }
     const data = await card.evaluate((el) => {
       const root = el.shadowRoot;
       const observer = new MutationObserver(() => {});

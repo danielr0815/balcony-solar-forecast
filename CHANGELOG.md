@@ -13,6 +13,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.40.0] - 2026-12-29
+
+### Added
+
+- Offer an opt-in limit of 0.15 per nightly update of an active day-ahead
+  bias cell. The default retains existing behavior and learned factors.
+- Distinguish forecast visibility fog, winter low cloud and changing conditions
+  in diagnostics and issued forecasts. Exclude transition hours from bias and
+  quantile training without reclassifying historical cells.
+- Integrate measured DC history over completed five-minute intervals. Highlight
+  partial hours and estimates in day and week views.
+- Report a separate DC energy error for matched operating hours. Include fully
+  measured days and days with edge gaps consistent with inverter sleep. Keep
+  strict daily scores and training independent.
+
+### Changed
+
+- Check completed local test worktrees for reusable evidence and private work
+  before removing disposable copies during release cleanup.
+
 ## [0.39.1] - 2026-12-29
 
 ### Changed

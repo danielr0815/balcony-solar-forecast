@@ -125,6 +125,7 @@ from .const import (
     SHADEMAP_AZ_BIN_DEG,
     SHADEMAP_EL_BIN_DEG,
 )
+from .core.history_energy import history_energy
 from .core.shademap import suggest_shade_groups
 
 # Service field names.
@@ -518,20 +519,46 @@ async def _websocket_measurement_history(
 
     sources = _permitted_measurement_sources(coordinator, connection)
     allowed_ids = {source[0] for source in sources}
-    stats = {}
+    stats: dict[str, list[dict]] = {}
+    energy: dict[str, list[dict]] = {}
     rejected: dict[str, str] = {}
     if allowed_ids and end > start:
-        from functools import partial
-
         from homeassistant.components.recorder import get_instance
 
-        from ._actuals import power_statistics
+        from ._actuals import _five_minute_buckets, _stat_row_datetime, power_statistics
+
+        # Use the request boundary even if the Recorder queue delays the read.
+        closed_until = min(end, dt_util.utcnow())
+        limits = _measurement_bindings(sources)["source_limits_w"]
+
+        def _read() -> None:
+            hourly = power_statistics(
+                hass, start, end, allowed_ids, period="hour", fields={"mean"},
+                signed=False, rejected_out=rejected,
+            )
+            fine = power_statistics(
+                hass, start, end, allowed_ids, period="5minute", signed=False, rejected_out=rejected,
+            )
+            for (entity_id, _name, _wp), limit in zip(sources, limits, strict=True):
+                if entity_id in rejected:
+                    continue
+                rows = [(at, row["mean"]) for row in hourly.get(entity_id, ())
+                        if (at := _stat_row_datetime(row.get("start"))) is not None and start <= at < end]
+                # Keep the original hourly wire format for older cards.
+                stats[entity_id] = [{"start": int(at.timestamp() * 1000), "mean": mean}
+                                    for at, mean in rows if mean is not None]
+                short_rows = fine.get(entity_id, [])
+                buckets = _five_minute_buckets(short_rows)
+                # Even an entirely off-grid series is evidence of damaged
+                # input. An hourly mean must not mask that damage.
+                for row in short_rows:
+                    at = _stat_row_datetime(row.get("start"))
+                    if at is not None and (at.minute % 5 or at.second or at.microsecond):
+                        buckets.setdefault(at.replace(minute=0, second=0, microsecond=0), {})
+                energy[entity_id] = history_energy(buckets, rows, start, closed_until, limit)
 
         try:
-            stats = await get_instance(hass).async_add_executor_job(partial(
-                power_statistics, hass, start, end, allowed_ids, period="hour",
-                fields={"mean"}, signed=False, rejected_out=rejected,
-            ))
+            await get_instance(hass).async_add_executor_job(_read)
         except Exception:
             # No exception text or old bindings may cross this authorization boundary.
             connection.send_error(msg["id"], "recorder_unavailable", "Recorder unavailable")
@@ -556,11 +583,8 @@ async def _websocket_measurement_history(
         "site_comparable": (bool(sources) and not permitted_rejections
                             and len(sources) == len(coordinator._site.planes)),
         **({"rejected_sources": permitted_rejections} if permitted_rejections else {}),
-        "statistics": {
-            entity_id: [{"start": int(row["start"] * 1000), "mean": row["mean"]}
-                        for row in stats.get(entity_id, ()) if row["mean"] is not None]
-            for entity_id, _name, _wp in sources
-        },
+        "statistics": {entity_id: stats.get(entity_id, []) for entity_id, _name, _wp in sources},
+        "hourly_energy": {entity_id: energy.get(entity_id, []) for entity_id, _name, _wp in sources},
     })
 
 

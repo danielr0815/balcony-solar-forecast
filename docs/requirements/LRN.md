@@ -356,7 +356,7 @@ Der Day-ahead-Lerner muss pro Wolkenklasse und solarem Tagesabschnitt einen RLS-
 <a id="req-lrn-0040"></a>
 ### REQ-LRN-0040 · Einheitliches Stundenlabel
 
-Bias und Quantile dürfen eine Stunde nur bei vier verwendbaren Viertelstunden mit derselben Wolkenklasse und demselben solaren Tagesabschnitt trainieren.
+Bias und Quantile dürfen eine Stunde nur bei vier verwendbaren Viertelstunden mit derselben Wolkenklasse, bei neuen Ausgaben derselben Wetterlage und demselben solaren Tagesabschnitt trainieren.
 
 **Abnahme** Eine Stunde mit drei klaren und einer bedeckten Viertelstunde bleibt für beide Zelltrainings unbenutzt.
 
@@ -991,3 +991,21 @@ Bei weniger als acht regulär nutzbaren Viertelstunden darf nur ein aktuelles, l
 **Abnahme** Acht Viertelstunden mit je 20 Wh Messung und 10 Wh Modell ergeben 1,5. Lücken, veraltete Fenster und widersprüchliche Richtungen ergeben 1,0. Die reguläre Aggregation hat Vorrang.
 
 **Bezug** §9.4 · UC-0009
+
+<a id="req-lrn-0120"></a>
+### REQ-LRN-0120 · Begrenzte nächtliche Lernschritte
+
+Bei ausdrücklich gewählter Schrittbegrenzung muss die nächtliche RLS-Aktualisierung jeder bereits anwendbaren Zelle die Änderung ihres Faktors je akzeptierter Tagesbeobachtung auf ±0,15 begrenzen. Kovarianz, Zählung, Ablehnungsregeln und globales Faktorband bleiben erhalten.
+
+**Abnahme** Nach Wiederöffnung mit θ = 0,5 liefert ein Beobachtungsverhältnis von 1,4 höchstens 0,65. Die Gegenrichtung ist ebenfalls begrenzt. Wiederholte gleichgerichtete Beobachtungen erlauben weitere Anpassungen. Ohne Auswahl sowie für die ersten drei Proben bleibt die bisherige Rekursion erhalten.
+
+**Bezug** §9.5 · UC-0010
+
+<a id="req-lrn-0121"></a>
+### REQ-LRN-0121 · Ausdrückliche Wahl der Schrittbegrenzung
+
+Die Option `limit_day_ahead_updates` muss bei bestehenden und neuen Anlagen standardmäßig aus sein. Ihre Änderung muss in Diagnose und Vergleichsserie erkennbar sein und vorhandene Faktoren, Quantile und Geometrie erhalten.
+
+**Abnahme** Nur ein ausdrücklich gesetztes true aktiviert den Schutz. Das Speichern, erneute Öffnen und Deaktivieren erhält die übrigen Einstellungen. Eine alte Anlage behält ohne Auswahl dieselbe Berechnungsidentität.
+
+**Bezug** §9.5 · UC-0010

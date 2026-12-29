@@ -851,12 +851,14 @@ class LearnerConfig:
     fast_enabled: bool = DEFAULT_FAST_LEARNER_ENABLED
     slow_enabled: bool = DEFAULT_SLOW_LEARNER_ENABLED
     day_ahead_enabled: bool = DEFAULT_DAY_AHEAD_BIAS_ENABLED
+    limit_day_ahead_updates: bool = False
 
     @classmethod
     def from_dict(cls, d: dict) -> LearnerConfig:
         from ..const import (
             CONF_DAY_AHEAD_BIAS_ENABLED,
             CONF_FAST_LEARNER_ENABLED,
+            CONF_LIMIT_DAY_AHEAD_UPDATES,
             CONF_SLOW_LEARNER_ENABLED,
         )
         if not isinstance(d, dict):
@@ -868,6 +870,7 @@ class LearnerConfig:
             slow_enabled=bool(
                 d.get(CONF_SLOW_LEARNER_ENABLED, DEFAULT_SLOW_LEARNER_ENABLED)
             ),
+            limit_day_ahead_updates=d.get(CONF_LIMIT_DAY_AHEAD_UPDATES) is True,
             day_ahead_enabled=bool(
                 d.get(CONF_DAY_AHEAD_BIAS_ENABLED, DEFAULT_DAY_AHEAD_BIAS_ENABLED)
             ),
@@ -877,12 +880,15 @@ class LearnerConfig:
         from ..const import (
             CONF_DAY_AHEAD_BIAS_ENABLED,
             CONF_FAST_LEARNER_ENABLED,
+            CONF_LIMIT_DAY_AHEAD_UPDATES,
             CONF_SLOW_LEARNER_ENABLED,
         )
         return {
             CONF_FAST_LEARNER_ENABLED: self.fast_enabled,
             CONF_SLOW_LEARNER_ENABLED: self.slow_enabled,
             CONF_DAY_AHEAD_BIAS_ENABLED: self.day_ahead_enabled,
+            # Keep the original series identity for existing installations.
+            **({CONF_LIMIT_DAY_AHEAD_UPDATES: True} if self.limit_day_ahead_updates else {}),
         }
 
 

@@ -1037,3 +1037,21 @@ async def test_import_must_not_report_success_for_deferred_shutdown_write(monkey
         await coord.async_import_bootstrap(payload, allow_unverified_training=True)
     assert not store.get_snapshots()
     assert not coord._bias_state.cells
+
+
+def test_issued_regimes_respect_original_classes_transitions_and_local_day():
+    iso = "2026-06-21"
+    raw = _issued_snapshot().to_dict()
+    prior, nine, ten = sorted(raw["raw_hourly_wh"])
+    raw["cloud_class_by_hour"] = dict.fromkeys((prior, nine, ten), "fog")
+
+    def get():
+        hass = _FakeHass({"e1": _IssuedCoordinator({iso: raw})})
+        return svc._handle_get_issued_forecast(hass, _Call({"date": iso}))["result"]
+
+    assert "forecast_regime_by_hour" not in get()
+    raw["forecast_regime_by_hour"] = {prior: "low_cloud", nine: "changing", ten: "clear"}
+    assert "forecast_regime_by_hour" not in get()
+    raw["cell_transition_hours"] = [nine]
+    raw["forecast_regime_by_hour"][ten] = "visibility_fog"
+    assert get()["forecast_regime_by_hour"] == {nine: "changing", ten: "visibility_fog"}

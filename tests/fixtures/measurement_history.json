@@ -3,6 +3,9 @@
   "source_names": ["M1"],
   "source_limits_w": [500.0],
   "site_comparable": true,
+  "hourly_energy": {
+    "sensor.module_dc": [{"start": 1761480000000, "wh": 62.5, "samples": 6}]
+  },
   "statistics": {
     "sensor.module_dc": [{"start": 1761480000000, "mean": 125.0}]
   }

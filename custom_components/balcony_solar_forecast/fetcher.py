@@ -41,6 +41,7 @@ from .const import (
     OPEN_METEO_URL,
     SLOT_MINUTES,
 )
+from .core.bias import valid_visibility
 from .core.types import WeatherSeries, WeatherSlot
 
 _LOGGER = logging.getLogger(__name__)
@@ -316,7 +317,7 @@ def parse_weather(payload: dict) -> WeatherSeries:
                 cloud_low=cloud_low.get(hour_key) or 0.0,
                 cloud_mid=cloud_mid.get(hour_key) or 0.0,
                 cloud_high=cloud_high.get(hour_key) or 0.0,
-                visibility_m=visibility.get(hour_key),
+                visibility_m=valid_visibility(visibility.get(hour_key)),
                 snowfall_cm=snowfall.get(hour_key) or 0.0,
                 snow_depth_m=snow_depth.get(hour_key) or 0.0,
             )

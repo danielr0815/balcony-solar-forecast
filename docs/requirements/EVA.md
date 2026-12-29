@@ -178,7 +178,7 @@ Der Parallelversuch muss aus derselben veröffentlichten Generation eine zusätz
 
 Der stündliche Parallelvergleich muss nur gemeinsame Mess- und Prognosestunden der beiden Module derselben Konfiguration berücksichtigen.
 
-**Abnahme** Fehlt eine der beiden Messungen, trägt diese Stunde zu keinem Variantenfehler bei und getrennte Wetterstrata zählen nur den Stunden eindeutig zugeordnete Klassen.
+**Abnahme** Fehlt eine der beiden Messungen, trägt diese Stunde zu keinem Variantenfehler bei. Wechsel der Wetterlage innerhalb einer Klasse schließen die Stunde nur aus der Wettergliederung des Parallelversuchs aus. Im Gesamtvergleich zählen vollständig gepaarte Stunden weiter.
 
 **Bezug** §15.2 · UC-0013
 
@@ -496,3 +496,21 @@ Die Diagnose darf eine Differenz zwischen beobachteter DC-Energie und bestätigt
 **Abnahme** Eine doppelte oder fehlende Innenmessung zeigt die Lücke. Fehlt der Anfang oder das Ende, entfällt der Zahlenvergleich.
 
 **Bezug** §15.2 · UC-0013
+
+<a id="req-eva-0059"></a>
+### REQ-EVA-0059 · Fehler der DC-Energie im Betriebsfenster
+
+Das Scoreboard muss die ausgegebene DC-Energie je geschlossenem Ortstag über dieselben vollständigen Produktionsstunden aller zugeordneten Messkanäle vergleichen. Mindestens drei gemeinsame Stunden und 75 % der Pflichtstunden sind erforderlich. Nur vollständige oder an allen fehlenden Rändern schlafkompatible Tage ohne Innenlücke zählen zum Mittel. Bei Teilanlagen muss jede für den Vergleich verwendete Modulkurve gültig sein.
+
+**Abnahme** Bei sieben von neun Stunden mit 1.470 Wh Prognose und 1.480 Wh Messung beträgt der Fensterfehler −10 Wh. Eine ungeklärte Randstunde erlaubt höchstens einen getrennten Teilvergleich, auch bei Ausfall eines Einzelports außerhalb des Fensters. Eine geänderte Pflichtstundenmenge oder fehlende RAW-Referenz sperrt die Wiederverwendung. Beginnt das erste positive Fünfminutenintervall um 05:30 Uhr, scheidet eine erst um 05:40 Uhr berechnete Ausgabe auch bei einem gespeicherten Bericht aus. Lücken im Fenster, fehlende Quellenbelege, verspätete Ausgaben und unplausible Messungen verhindern die Wertung. Strenge Tageswertung und Lernen bleiben unabhängig.
+
+**Bezug** §15.2 · UC-0013
+
+<a id="req-eva-0060"></a>
+### REQ-EVA-0060 · Aktualität und Ausschlüsse des DC-Betriebsfensters
+
+Der Tages-MAE-Sensor und die Diagnose müssen die Fensterfehler je Datum sowie gleich gewichtete Mittelwerte, Stundenabdeckung, Datenalter und Ausschlüsse über höchstens 14 abgeschlossene Ortskalendertage ausweisen.
+
+**Abnahme** Zwei zugelassene Fenster mit −10 und +100 Wh ergeben 55 Wh MAE und +45 Wh Bias. Fehlt der Quellennachweis zu einer älteren Ausgabe, erscheint auch ohne gespeicherten Bericht `unverified_binding`. Teilvergleiche und zurückgezogene oder abgelaufene Tage zählen weder zum Mittel noch zum Bezugsdatum. Ohne zugelassene Fenster bleiben Fehler und Alter unbekannt.
+
+**Bezug** §14.6 · UC-0013

@@ -3342,3 +3342,42 @@ def test_inverter_efficiency_learned_summary():
     )
     summ = c.inverter_efficiency_learned()
     assert summ["effective"] == pytest.approx(0.94)
+
+
+@pytest.mark.parametrize(("prior", "actual", "expected"), [(.5, 1400, .65), (1.5, 200, 1.35)])
+def test_nightly_update_option_bounds_a_reopened_active_cell(prior, actual, expected):
+    c = _make_coordinator()
+    c._learner_config = LearnerConfig.from_dict({"limit_day_ahead_updates": True})
+    key = "clear|midday"
+    c._bias_state = BiasState({key: BiasCell(theta=prior, n=20)})
+    hour = "2026-07-01T11:00:00+00:00"
+    issued = IssuedSnapshot(
+        issued_at="2026-07-01T00:00:00+00:00", status="fresh",
+        raw_hourly_wh={hour: 1000.0}, cloud_class_by_hour={hour: "clear"},
+    ).to_dict()
+    c._train_day_ahead("2026-07-01", issued, {"M1": actual})
+    assert c._bias_state.cells[key].theta == pytest.approx(expected)
+    assert c._bias_state.cells[key].n == 21
+
+
+def test_limit_is_opt_in_and_changes_series_without_reseeding():
+    coord = _make_coordinator()
+    coord.rebuild_learner_config()
+    coord._bias_state = BiasState({"fog|midday": BiasCell(theta=.8, n=9)})
+    coord._quantile_state = QuantileState(bins={"fog|midday": [["2026-12-01", .7]]})
+    before = coord._calculation_provenance(None)
+    initial = coord._learner_config.to_dict()
+    assert "limit_day_ahead_updates" not in initial
+    for value in (None, False, "true", 1, "false"):
+        assert LearnerConfig.from_dict({"limit_day_ahead_updates": value}).to_dict() == initial
+    original = coord._bias_state, coord._shademap_state, coord._quantile_state
+    coord.entry.options = {"limit_day_ahead_updates": True}
+    coord.rebuild_learner_config()
+    assert coord._learner_status()["limit_day_ahead_updates"] is True
+    after = coord._calculation_provenance(None)
+    assert before["series_config_sha256"] != after["series_config_sha256"]
+    assert before["learning_basis_sha256"] == after["learning_basis_sha256"]
+    coord.entry.options = {"limit_day_ahead_updates": False}
+    coord.rebuild_learner_config()
+    assert coord._calculation_provenance(None) == before
+    assert (coord._bias_state, coord._shademap_state, coord._quantile_state) == original

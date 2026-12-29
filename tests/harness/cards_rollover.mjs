@@ -29,7 +29,9 @@ for (const view of ["day", "week"]) for (const race of ["history", "issued", "re
           blocked = true;
           await new Promise(resolve => { release = resolve; });
         }
-        if (history) return { site_comparable: true, sources: ["panel"], statistics: { panel: [{ start: slot, mean: 150 }] } };
+        if (history) return { site_comparable: true, sources: ["panel"],
+          statistics: { panel: [{ start: slot, mean: 150 }] },
+          hourly_energy: { panel: [{ start: slot, wh: 150, samples: 12 }] } };
         return { response: { result: { available: true, daily_wh: Number(msg.service_data.date.slice(-2)),
           daily_coverage: "complete", hourly_wh: { "2026-03-16T12:00Z": 160 } } } };
       } };

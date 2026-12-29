@@ -167,10 +167,8 @@ against a dashboard. Use an empty target to keep them separate.
   history-graph. If the measured total is absent, the generator shows setup guidance.
   It never writes private module names or individual meter IDs into the dashboard.
   > The generated dashboard has **no** per-module `statistics-graph`. The card
-  > above already charts daily Wh per module from the same hourly `mean`
-  > statistics of the same power sensors — stacked, with the forecast overlay
-  > and a day/week toggle — so a second grouped-bar view of the identical data
-  > was redundant. The copy-paste YAML in §1b keeps a `statistics-graph`
+  > above already charts daily Wh from the same module power sensors and
+  > shows the forecast alongside each stacked bar. The copy-paste YAML in §1b keeps a `statistics-graph`
   > ("Measured mean DC power per module"), because on that built-ins-only path
   > the bundled card does not exist and it is the only per-module view. There it
   > charts `mean`: the `actual_entity` sensors are power sensors (W,
@@ -354,7 +352,18 @@ auto-discovered from the entry-scoped entity registry when not configured:
 | `sensor.balcony_solar_forecast_measured_dc_power_total` | the entry for permission-checked module discovery and measurement history. The card shows only channels the signed-in user can read |
 | `sensor.balcony_solar_forecast_energy_production_today` | the 15-min forecast `wh_period` attribute, aggregated to the same UTC hours for the dashed line |
 
-The bars use the hourly mean DC power in W multiplied by one hour.
+Each closed five-minute interval contributes its mean DC power in watts
+divided by twelve. The card counts an hour as complete only when all twelve
+intervals are recorded for every displayed module. A measured zero counts.
+A missing, repeated or implausible interval contributes no energy.
+The production window excludes unreported night hours before and after the
+period of measured or forecast production.
+
+In the table and chart readout, `*` marks a partial sum. A full-period forecast
+covers more time than a partial measurement. When only an hourly Recorder
+mean remains, `≈` marks the estimate and any sum that includes it. Five-minute
+coverage is unknown in that case. A dash means no usable value was available.
+
 Labels show each interval’s start in site time, including minutes when needed.
 For example, in Kolkata the 10:00–11:00 UTC bar starts at 15:30 local time.
 If local midnight cuts through a UTC hour, neither day includes that hour.
@@ -364,15 +373,15 @@ The `balcony_solar_forecast/measurement_history` command checks access
 to both the total and the individual sensors. It refreshes on load and
 every five minutes, even for past days and weeks. This refresh checks
 access again without changing the saved forecast. If you see only part
-of the site, the card omits the whole-site comparison. Missing hourly
-statistics can mean a new sensor has not recorded its first complete
-hour. Check its power unit, statistics support and permissions.
+of the site, the card omits the whole-site comparison. Missing
+statistics can mean a new sensor has yet to record its first complete
+five-minute interval. Check its power unit, statistics support and permissions.
 
 **Day / week navigation.** A header `◀ [label] ▶` steps the selected day (label:
 *Today* / *Yesterday* / the local date), and ▶ is disabled once you are back at
 today. A **Day | Week** toggle switches to a **week view**: seven stacked
-day-bars of daily production per module (summed from plausibility-checked hourly
-mean statistics, mean W × 1 h per hour), the window ending at the selected day and stepping by
+day-bars of daily production per module (summing the same hourly DC energy
+as the day view), the window ending at the selected day and stepping by
 seven days. The selection lives in the card only — it is never persisted.
 
 **Reading an archived curve.** Today starts with the latest forecast.

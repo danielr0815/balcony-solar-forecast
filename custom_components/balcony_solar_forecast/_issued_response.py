@@ -11,6 +11,7 @@ from typing import Any
 from homeassistant.util import dt as dt_util
 
 from ._glue_util import _is_on_local_day, _round3
+from .core.bias import regime_matches
 from .core.types import IssuedSnapshot
 
 
@@ -199,6 +200,16 @@ def _optional_fields(
         from . import _forecast_history
 
         history = _forecast_history.public(stored, day)
+    regimes = {}
+    archived = stored.get("forecast_regime_by_hour")
+    if not legacy and isinstance(archived, dict):
+        regimes = {
+            hour: archived[hour] for hour, cloud in hours.snap.cloud_class_by_hour.items()
+            if hours.usable(hour) and (
+                regime_matches(cloud, archived.get(hour))
+                or (archived.get(hour) == "changing" and hour in hours.snap.cell_transition_hours)
+            )
+        }
     planes = {}
     trial = None
     if include_planes and not legacy:
@@ -209,6 +220,7 @@ def _optional_fields(
         planes = hours.plane_curves()
 
     return {
+        **({"forecast_regime_by_hour": regimes} if regimes else {}),
         **({"intraday_history": history} if history else {}),
         **({"per_plane": planes} if include_planes else {}),
         **({"shadow_trial": trial} if trial is not None else {}),

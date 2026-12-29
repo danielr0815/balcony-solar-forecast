@@ -407,7 +407,7 @@ def test_train_day_ahead_not_implemented_is_contained(monkeypatch):
     store.record_hourly_actuals(_ISO, {"M1": {_h(10): 450.0}})
     c = _make_coordinator(store)
 
-    def _refuse(state, samples):
+    def _refuse(state, samples, *, limit_updates):
         raise NotImplementedError("sample shape not trainable")
 
     monkeypatch.setattr(bias_mod, "train_day_ahead_bias", _refuse)

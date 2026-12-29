@@ -357,11 +357,16 @@ def test_daily_summary_rejects_noncanonical_dates_and_invalid_archived_candidate
     assert _shadow_trial.daily_summary(coord)["daily"]["M4"]["n"] == 0
 
 
-def test_weather_breakout_uses_explicit_stable_common_hours_and_survives_meter_expiry(trial_site):
+@pytest.mark.parametrize("winter_break", [False, True])
+def test_weather_breakout_uses_explicit_stable_common_hours_and_survives_meter_expiry(trial_site, winter_break):
     coord, raw, _ = trial_site
     stamps = [START.replace(hour=h).isoformat() for h in (9, 10, 11, 12, 13, 14)]
     raw["cloud_class_by_hour"] = dict(zip(stamps, ["clear", "clear", "fog", "overcast", "fog", "mixed"], strict=True))
     raw["cell_transition_hours"] = [stamps[1]]
+    if winter_break:
+        # A change in GHI can split the regime without changing the fog cell.
+        raw["cloud_class_by_hour"][stamps[1]] = "fog"
+        raw["forecast_regime_by_hour"] = {stamps[1]: "changing", stamps[2]: "low_cloud"}
     curves = {"M4": {}, "M8": {}}
     for m in curves:
         for i, h in enumerate(stamps):
@@ -375,7 +380,9 @@ def test_weather_breakout_uses_explicit_stable_common_hours_and_survives_meter_e
         curves[m] = {}
     coord._store.record_verified_actuals(ISO, measurements, curves, bindings=_nightly.actual_meter_bindings(coord))
     _shadow_trial.assess(coord, DAY)
-    report = _shadow_trial.summary(coord)["hourly_by_weather"]
+    summary = _shadow_trial.summary(coord)
+    assert summary["hourly"]["M4"]["n"] == summary["hourly"]["M8"]["n"] == 5
+    report = summary["hourly_by_weather"]
     expected = {"n": 1, "production_mae_wh": 10.0, "candidate_mae_wh": 30.0}
     assert report["clear"]["M4"] == report["fog"]["M4"] == report["overcast"]["M8"] == expected
     assert report["mixed"]["M4"]["n"] == 0

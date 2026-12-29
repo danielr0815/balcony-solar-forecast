@@ -152,18 +152,21 @@ class PanelWeatherObserver:
                 stable and group is not None and sun_el >= 10 and incoming >= .15,
                 azimuth_deg=plane.azimuth_deg, tilt_deg=plane.tilt_deg,
             ))
-        weather_class = "unknown"
+        weather_class = regime = "unknown"
         weather = generation.weather if generation is not None else None
         if weather is not None:
             slot = next((s for s in weather.slots if s.start <= now < s.start + timedelta(minutes=15)), None)
-            if slot is not None:
+            if slot is not None and slot.usable:
                 weather_class = bias.classify_forecast_slot(
                     slot, latitude=site.latitude, longitude=site.longitude,
                     month=dt_util.as_local(slot.start).month,
                 )
+                regime = bias.forecast_regime(
+                    slot, weather_class, latitude=site.latitude, longitude=site.longitude,
+                )
         reference_key = _reference_key(result, generation)
         self._evidence = self._monitor.observe(
-            PanelFrame(now, now, reference_key, tuple(panels), weather_class), now=now)
+            PanelFrame(now, now, reference_key, tuple(panels), weather_class, regime), now=now)
         if reference_issued_at is not None:
             if reference_key != self._history_generation_key:
                 self._history_generation_key = reference_key

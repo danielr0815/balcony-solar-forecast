@@ -16,7 +16,7 @@ from __future__ import annotations
 DOMAIN = "balcony_solar_forecast"
 
 INTEGRATION_NAME = "Balcony Solar Forecast"
-INTEGRATION_VERSION = "0.39.1"
+INTEGRATION_VERSION = "0.40.0"
 
 # --- Update behaviour (SPEC §2: fetch 30 min, recompute 15 min) ---
 FETCH_INTERVAL_SECONDS = 1800  # Open-Meteo pull cadence
@@ -473,6 +473,7 @@ DEFAULT_SITE = {
 CONF_FAST_LEARNER_ENABLED = "fast_learner_enabled"
 CONF_SLOW_LEARNER_ENABLED = "slow_learner_enabled"
 CONF_DAY_AHEAD_BIAS_ENABLED = "day_ahead_bias_enabled"
+CONF_LIMIT_DAY_AHEAD_UPDATES = "limit_day_ahead_updates"
 DEFAULT_FAST_LEARNER_ENABLED = True
 DEFAULT_SLOW_LEARNER_ENABLED = True
 DEFAULT_DAY_AHEAD_BIAS_ENABLED = True
@@ -523,6 +524,8 @@ INTRADAY_MAX_STEP_PER_TICK = 0.15
 DAY_AHEAD_BIAS_MIN = 0.5
 DAY_AHEAD_BIAS_MAX = 1.5
 DAY_AHEAD_BIAS_NEUTRAL = 1.0
+# Optional maximum absolute change of an already served factor per cell update.
+RLS_MAX_ACTIVE_STEP = 0.15
 RLS_FORGETTING_FACTOR = 0.98    # lambda: <1 discounts old days
 RLS_INIT_COVARIANCE = 1000.0    # P0: large => fast initial adaptation
 RLS_MIN_SAMPLES = 3             # cells with fewer trained days stay neutral

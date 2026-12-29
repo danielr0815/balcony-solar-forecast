@@ -184,3 +184,24 @@ async def test_partial_or_stale_backup_does_not_authorize_an_irreversible_cutove
     assert safe["quantile_state"] == old["quantile_state"]
     for key in ("bias_state", "quantile_state", "shademap_state", "drift_state", "learner_snapshots"):
         assert safe["classifier_backup"][key] == new["classifier_backup"][key] == old[key]
+
+
+@pytest.mark.parametrize(("limited", "expected"), [(False, 1.4), (True, .87)])
+async def test_first_update_after_classifier_migration_respects_explicit_limit(monkeypatch, limited, expected):
+    backend = RecordingStore(legacy_data(fingerprint=True))
+    coord = await startup(backend, monkeypatch)
+    coord.entry.options = {"limit_day_ahead_updates": limited}
+    coord.rebuild_learner_config()
+    cell = coord._bias_state.cells[CELL]
+    assert (cell.theta, cell.n, cell.covariance) == (.72, 20, RLS_INIT_COVARIANCE)
+    hour = "2026-07-01T11:00:00+00:00"
+    issued = IssuedSnapshot(
+        issued_at="2026-07-01T00:00:00+00:00", status="fresh",
+        raw_hourly_wh={hour: 1000.0}, cloud_class_by_hour={hour: "clear"},
+    ).to_dict()
+    coord._train_day_ahead("2026-07-01", issued, {"M1": 1400.0})
+    updated = coord._store.get_bias_state().cells[CELL]
+    assert updated.theta == pytest.approx(expected)
+    assert updated.n == 21
+    assert updated.covariance < cell.covariance
+    assert coord._store._data["classifier_backup"] == backend.writes[0]["classifier_backup"]

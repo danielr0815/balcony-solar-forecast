@@ -254,12 +254,13 @@ def test_parse_tolerates_none_temperature(good_payload):
     assert ws.slots[1].temp_c == 1.0
 
 
-def test_parse_missing_visibility_is_none(good_payload):
+@pytest.mark.parametrize("missing", [None, -1.0, False])
+def test_parse_missing_visibility_is_none(good_payload, missing):
     # Same sentinel-free contract for visibility: a provider hole is None
     # (unknown, never fog), not the 0.0 that classify_cloud reads as dense fog.
-    good_payload["hourly"]["visibility"] = [None, 30000.0]
+    good_payload["hourly"]["visibility"] = [missing, 30000.0]
     ws = parse_weather(good_payload)
-    # All four slots fall in hour 00 (the None row).
+    # All four slots fall in hour 00 (the invalid row).
     assert all(s.visibility_m is None for s in ws.slots)
 
 

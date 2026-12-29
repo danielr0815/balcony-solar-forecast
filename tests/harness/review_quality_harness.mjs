@@ -1,5 +1,9 @@
 import assert from 'node:assert/strict';
+import { mock } from 'node:test';
 import { installDOM } from './card_dom.mjs';
+
+// The measured-zero fixture at 10:00 must refer to a closed hour.
+mock.timers.enable({ apis: ['Date'], now: Date.parse('2026-12-17T15:15:00Z') });
 const classes = installDOM();
 await import(new URL('../../custom_components/balcony_solar_forecast/frontend/power_history_card.js', import.meta.url));
 const Power = classes.get('balcony-power-history-card');

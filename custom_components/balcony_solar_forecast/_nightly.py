@@ -375,7 +375,7 @@ async def snapshot_issued(coord, today: date) -> None:
         data.get(DATA_KEY_CORRECTED_HOURLY_WH, {}), iso)
     # Consume the published generation synchronously. The weather cache and
     # learner states can already have advanced while its successor is computing.
-    cloud_classes, cell_transitions, snow_hours = _hourly_learning_weather(coord, iso)
+    cloud_classes, cell_transitions, snow_hours, regimes = _hourly_learning_weather(coord, iso)
     eta, _eta_source = coord._forecast_inverter_eta(generation)
     invalid_weather_hours: tuple[str, ...] = ()
     hours = None
@@ -457,6 +457,8 @@ async def snapshot_issued(coord, today: date) -> None:
         leading_edge_forecast_known=True if complete_day else None,
     )
     raw = snapshot.to_dict()
+    if regimes:
+        raw["forecast_regime_by_hour"] = regimes
     if isinstance(binding := data.get("forecast_dc_bindings_sha256"), str):
         raw["dc_source"] = binding
     coord._store.record_issued(iso, raw)
@@ -793,7 +795,9 @@ def train_day_ahead(
     if not samples:
         return
     try:
-        coord._bias_state = bias_mod.train_day_ahead_bias(coord._bias_state, samples)
+        coord._bias_state = bias_mod.train_day_ahead_bias(
+            coord._bias_state, samples, limit_updates=coord._learner_config.limit_day_ahead_updates,
+        )
     except NotImplementedError:
         return
     except Exception:  # pragma: no cover - defensive

@@ -35,6 +35,7 @@ class PanelFrame:
     generation: str
     panels: tuple[PanelObservation, ...]
     forecast_class: str = "unknown"
+    forecast_regime: str = "unknown"
 
 
 @dataclass(frozen=True, slots=True)
@@ -51,6 +52,7 @@ class WeatherEvidence:
     # Multiple panels can corroborate attenuation, never visibility itself.
     fog_likely: bool = False
     persistent_damping: bool = False
+    forecast_regime: str = "unknown"
 
     def to_dict(self) -> dict[str, object]:
         return {name: getattr(self, name) for name in self.__dataclass_fields__}
@@ -102,7 +104,8 @@ class PanelWeatherMonitor:
     def observe(self, frame: PanelFrame, *, now: datetime) -> WeatherEvidence:
         def unknown(reason: str) -> WeatherEvidence:
             self._damping_start = None
-            return WeatherEvidence("unknown", reason, forecast_class=frame.forecast_class)
+            return WeatherEvidence("unknown", reason, forecast_class=frame.forecast_class,
+                                   forecast_regime=frame.forecast_regime)
         if any(t.tzinfo is None for t in (frame.end, frame.available_at, now)):
             return unknown("invalid_time")
         if frame.end > frame.available_at or frame.available_at > now:
@@ -184,7 +187,9 @@ class PanelWeatherMonitor:
             persistent = False
         return WeatherEvidence(state, reason, len(usable), len(groups), len(orientations),
                                residual, common_ramp, frame.forecast_class,
-                               fog_likely=persistent and frame.forecast_class == "fog",
+                               forecast_regime=frame.forecast_regime,
+                               fog_likely=(persistent and frame.forecast_class == "fog"
+                                           and frame.forecast_regime == "visibility_fog"),
                                persistent_damping=persistent)
 
 
