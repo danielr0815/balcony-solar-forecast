@@ -195,11 +195,11 @@ def _optional_fields(
 ) -> dict[str, Any]:
     """Legacy snapshots can expose empty planes, but never a history or trial."""
     legacy = hours.snap.version == 1
-    history = []
+    history = {}
     if include_history and not legacy:
         from . import _forecast_history
 
-        history = _forecast_history.public(stored, day)
+        history = _forecast_history.response_fields(stored, day)
     regimes = {}
     archived = stored.get("forecast_regime_by_hour")
     if not legacy and isinstance(archived, dict):
@@ -221,7 +221,7 @@ def _optional_fields(
 
     return {
         **({"forecast_regime_by_hour": regimes} if regimes else {}),
-        **({"intraday_history": history} if history else {}),
+        **history,
         **({"per_plane": planes} if include_planes else {}),
         **({"shadow_trial": trial} if trial is not None else {}),
     }

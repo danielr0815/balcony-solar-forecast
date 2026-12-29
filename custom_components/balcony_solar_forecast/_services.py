@@ -1,7 +1,8 @@
 """Integration-wide services: ``get_forecast``, ``import_bootstrap``,
 ``run_bootstrap``, ``dump_shademap``, ``rollback_learners``,
-``install_dashboard``, ``suggest_shade_groups``, ``get_shade_profile`` and
-``get_issued_forecast`` and ``review_dc_day``.
+``install_dashboard``, ``suggest_shade_groups``, ``get_shade_profile``,
+``get_issued_forecast``, ``reset_day_ahead_bias``, ``review_ac_day``,
+``review_dc_day`` and ``review_forecast_leads``.
 
   * ``run_bootstrap`` (SPEC §12.2, ``SupportsResponse.ONLY``): rebuild the learner
     bootstrap IN-PROCESS from the live config — no token, no ``site.json``, no
@@ -116,7 +117,9 @@ from .const import (
     SERVICE_IMPORT_BOOTSTRAP,
     SERVICE_INSTALL_DASHBOARD,
     SERVICE_RESET_DAY_AHEAD_BIAS,
+    SERVICE_REVIEW_AC_DAY,
     SERVICE_REVIEW_DC_DAY,
+    SERVICE_REVIEW_FORECAST_LEADS,
     SERVICE_ROLLBACK_LEARNERS,
     SERVICE_RUN_BOOTSTRAP,
     SERVICE_SUGGEST_SHADE_GROUPS,
@@ -387,6 +390,16 @@ def async_register_services(hass: HomeAssistant) -> None:
             supports_response=SupportsResponse.ONLY,
         )
 
+    if not hass.services.has_service(DOMAIN, SERVICE_REVIEW_AC_DAY):
+        async def _review_ac_day(call: ServiceCall) -> ServiceResponse:
+            return await _handle_review_ac_day(hass, call)
+
+        async_register_admin_service(
+            hass, DOMAIN, SERVICE_REVIEW_AC_DAY, _review_ac_day,
+            schema=vol.Schema({vol.Optional(ATTR_ENTRY_ID): str, vol.Required(ATTR_DATE): str}),
+            supports_response=SupportsResponse.ONLY,
+        )
+
     if not hass.services.has_service(DOMAIN, SERVICE_REVIEW_DC_DAY):
         async def _review_dc_day(call: ServiceCall) -> ServiceResponse:
             return await _handle_review_dc_day(hass, call)
@@ -395,6 +408,16 @@ def async_register_services(hass: HomeAssistant) -> None:
         # caller may have no right to see through the ordinary frontend.
         async_register_admin_service(
             hass, DOMAIN, SERVICE_REVIEW_DC_DAY, _review_dc_day,
+            schema=vol.Schema({vol.Optional(ATTR_ENTRY_ID): str, vol.Required(ATTR_DATE): str}),
+            supports_response=SupportsResponse.ONLY,
+        )
+
+    if not hass.services.has_service(DOMAIN, SERVICE_REVIEW_FORECAST_LEADS):
+        async def _review_forecast_leads(call: ServiceCall) -> ServiceResponse:
+            return await _handle_review_forecast_leads(hass, call)
+
+        async_register_admin_service(
+            hass, DOMAIN, SERVICE_REVIEW_FORECAST_LEADS, _review_forecast_leads,
             schema=vol.Schema({vol.Optional(ATTR_ENTRY_ID): str, vol.Required(ATTR_DATE): str}),
             supports_response=SupportsResponse.ONLY,
         )
@@ -413,9 +436,40 @@ def async_register_services(hass: HomeAssistant) -> None:
         )
 
 
+async def _handle_review_forecast_leads(hass: HomeAssistant, call: ServiceCall) -> ServiceResponse:
+    from . import _lead_time
+
+    target = _resolve_single_coordinator(hass, call.data.get(ATTR_ENTRY_ID))
+    try:
+        local = date.fromisoformat(call.data[ATTR_DATE])
+    except ValueError:
+        raise ServiceValidationError("Expected a date in YYYY-MM-DD format.") from None
+    now = dt_util.now()
+    day = target._store.lead_day(local.isoformat())
+    if local.isoformat() != call.data[ATTR_DATE] or local >= now.date():
+        raise ServiceValidationError("Expected a closed local date in YYYY-MM-DD format.")
+    if day and day["identity"]["zone"] != target.hass.config.time_zone:
+        zone = await dt_util.async_get_time_zone(day["identity"]["zone"])
+        if (zone is None or local >= now.astimezone(zone).date()
+                or _resolve_single_coordinator(hass, call.data.get(ATTR_ENTRY_ID)) is not target
+                or target._store.lead_day(local.isoformat()) is not day):
+            raise ServiceValidationError("Expected a closed day in the original site time zone.")
+    return {"result": _lead_time.review(target, local)}
+
+
 async def _handle_review_dc_day(hass: HomeAssistant, call: ServiceCall) -> ServiceResponse:
     from . import _dc_review
 
+    return await _handle_review_day(hass, call, "DC", _dc_review.historical)
+
+
+async def _handle_review_ac_day(hass: HomeAssistant, call: ServiceCall) -> ServiceResponse:
+    from . import _ac_review
+
+    return await _handle_review_day(hass, call, "AC", _ac_review.historical)
+
+
+async def _handle_review_day(hass: HomeAssistant, call: ServiceCall, basis: str, review) -> ServiceResponse:
     target = _resolve_single_coordinator(hass, call.data.get(ATTR_ENTRY_ID))
     try:
         day = date.fromisoformat(call.data[ATTR_DATE])
@@ -429,9 +483,9 @@ async def _handle_review_dc_day(hass: HomeAssistant, call: ServiceCall) -> Servi
         async with target._operations.work(mutate=True):
             if hass.data.get(DOMAIN, {}).get(target.entry.entry_id) is not target:
                 raise RuntimeError("Entry replaced")
-            report = await _dc_review.historical(target, day)
+            report = await review(target, day)
     except Exception:
-        raise HomeAssistantError("Could not verify the DC measurements for this date.") from None
+        raise HomeAssistantError(f"Could not verify the {basis} measurements for this date.") from None
     if hass.data.get(DOMAIN, {}).get(target.entry.entry_id) is not target:
         raise ServiceValidationError("The selected entry changed during the review.")
     return {"result": report}

@@ -97,6 +97,16 @@ def test_cards_production_window_and_calculation_time():
 
 
 @pytest.mark.skipif(shutil.which("node") is None, reason="Node.js is required for the card harness")
+def test_cards_daily_revisions():
+    """REQ-UI-0033. Observe archived headline changes independently of the live DC line."""
+    proc = subprocess.run(
+        [shutil.which("node"), str(_HARNESS.with_name("cards_daily_revisions.mjs"))],
+        env={**os.environ, "TZ": "America/New_York"}, capture_output=True, text=True, timeout=120,
+    )
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="Node.js is required for the card harness")
 def test_cards_local_day_and_profile():
     """SPEC §14.1, §18.3 and §18.4 — display units, profile evidence and aligned intervals."""
     harness = _HARNESS.with_name("cards_local_day.mjs")

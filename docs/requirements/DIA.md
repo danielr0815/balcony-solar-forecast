@@ -307,3 +307,30 @@ Die Ursachenbuchführung muss nachträgliche Befunde vor dem jüngsten maßgebli
 **Abnahme** Ein älterer DC-Verwurf überschreibt keine neuere Annahme, eine ältere Annahme löscht keinen neueren DC-Verwurf und ein alter Eta-Ausreißer belebt keine gelöschte Warnung.
 
 **Bezug** §10 · UC-0014
+
+<a id="req-dia-0040"></a>
+### REQ-DIA-0040 · Wertungs- und Kalibrierungsnachweise für einen AC-Tag
+
+Die nur lesende Adminaktion `review_ac_day` muss gespeicherte AC-Wertungen und nachweisbare η-Beteiligung getrennt von der erneuten Prüfung der heute verfügbaren Messpaare zeigen.
+
+**Abnahme** Abweichende nachträgliche Messungen lassen den gespeicherten AC-Score und Lerndaten unverändert. Bei fehlender Ausgabe oder fehlender AC-Bindung der Prognose bleiben separat quellengebundene Belege sichtbar. Ohne passenden Trainingsnachweis bleibt die damalige η-Beteiligung ungeklärt. Die Paarprüfung benennt fehlende Stunden, zu geringe Last, Nähe zum AC-Limit und Werte außerhalb des η-Bands.
+
+**Bezug** §19 · UC-0013
+
+<a id="req-dia-0041"></a>
+### REQ-DIA-0041 · Belege für Änderungen der Tagesprognose
+
+Die Integration muss Änderungen der veröffentlichten Tageswerte nur bei gleicher Vergleichsserie, gleichem Modell und gleicher Version den belegbar veränderten Wetterdaten des Ortstags, dem aktiven Lernstand für Tageswerte oder beiden zuordnen. In allen anderen Fällen muss der Grund unbekannt bleiben.
+
+**Abnahme** Ein Wechsel nur des Wetters, nur des Lernstands oder beider Eingaben liefert jeweils den passenden Hinweis. Ohne gültigen Beleg, bei Serienwechsel oder bei unveränderten Eingaben bleibt der Grund unbekannt. Intraday-Skalar, untrainierte oder in beiden Ausgaben ungenutzte Bias-Zellen, Änderungen außerhalb der Sonnenbahn und Wetteränderungen des Folgetags zählen nicht als Lernänderung. Eine neue Wetterklasse bei gleichen Koeffizienten liefert nur den Wetterhinweis.
+
+**Bezug** §18.4 · UC-0016
+
+<a id="req-dia-0042"></a>
+### REQ-DIA-0042 · Ausgabe und Diagnose des Vorlaufvergleichs
+
+Die Diagnose muss die letzte zusammengehörige Serie der letzten 14 abgeschlossenen Ortstage zusammenfassen. Die nur lesende Adminaktion `review_forecast_leads` muss den separaten Export eines abgeschlossenen Tages erlauben.
+
+**Abnahme** Fehlende Tage sind sichtbar. Tage aus einer anderen Zeitzone bestimmen nicht die Diagnoseserie. Das Ändern der Antwort verändert das Archiv nicht. Ohne Adminrechte bleibt der Handler gesperrt. Die Diagnose enthält weder Einzelbeobachtungen noch Messquellenschlüssel.
+
+**Bezug** §14.6 · UC-0014

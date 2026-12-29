@@ -17,7 +17,9 @@ from tests.integration.helpers import DOMAIN
     ('reset_day_ahead_bias', _services, '_handle_reset_day_ahead_bias', {}, False),
     ('install_dashboard', _services, '_handle_install_dashboard', {}, False),
     ('review_dc_day', _services, '_handle_review_dc_day', {'date': '2026-12-10'}, True),
-], ids=["import", "run", "rollback", "reset", "dashboard", "review"])
+    ('review_ac_day', _services, '_handle_review_ac_day', {'date': '2026-12-10'}, True),
+    ('review_forecast_leads', _services, '_handle_review_forecast_leads', {'date': '2026-12-10'}, True),
+], ids=["import", "run", "rollback", "reset", "dashboard", "review", "ac", "leads"])
 async def test_learner_action_validates_admin_before_handler(
     real_hass, monkeypatch, action, module, handler, data, response_only,
 ):

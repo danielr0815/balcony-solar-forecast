@@ -38,4 +38,8 @@ Codepfade beginnen unter `custom_components/balcony_solar_forecast/`.
 - [ADR-0034](ADR-0034-verlauf-und-messdauer.md) bindet DC-Energie im Verlauf an die Messdauer.
 - [ADR-0035](ADR-0035-dc-betriebsfenster.md) beschreibt den Vergleich über gemeinsame Betriebsstunden.
 
+- [ADR-0036](ADR-0036-ac-messwege.md) beschreibt die getrennte Prüfung der Wechselrichter und des AC-Anlagenzählers.
+- [ADR-0037](ADR-0037-revisionen-der-tagesprognose.md) bindet den Verlauf an veröffentlichte Tageswerte und belegte Änderungen der Eingaben.
+- [ADR-0038](ADR-0038-vorlaufvergleich.md) legt die Zeitfenster, Messbasis und Aufbewahrung für Vorlaufvergleiche fest.
+
 Die [Prüfmatrix](../traceability/README.md) führt von der SPEC zu Tests und Implementierung.

@@ -1062,15 +1062,14 @@ class BalconySolarCoordinator(DataUpdateCoordinator[dict[str, Any] | None]):
         )
         # Fetch, executor work and data assembly can straddle the end of the
         # last usable interval. Check against the same clock we publish.
-        issued_at = dt_util.utcnow()
-        if not has_near_term_weather(candidate.weather, issued_at):
+        projection_at = dt_util.utcnow()
+        if not has_near_term_weather(candidate.weather, projection_at):
             raise UpdateFailed(
                 "Cached weather has no usable future intervals at publication; no forecast issued"
             )
         audit = self._prepare_curve_audit(data, now, candidate.inverter_eta, candidate.fetched_at)
-        data["issued_at"] = _iso(issued_at)
         try:
-            projection = _day_projection.project(self, data, prefix, issued_at)
+            projection = _day_projection.project(self, data, prefix, projection_at)
             if projection is not None:
                 data["day_projection_ac"] = projection
                 diagnostic["status"] = "available"
@@ -1078,10 +1077,14 @@ class BalconySolarCoordinator(DataUpdateCoordinator[dict[str, Any] | None]):
             diagnostic["status"] = "projection_error"
             _LOGGER.debug("AC day projection unavailable", exc_info=True)
         data["day_projection_status"] = diagnostic["status"]
-        if not has_near_term_weather(candidate.weather, dt_util.utcnow()):
+        # Assembly can cross a quarter-hour boundary. Only the final
+        # publication check establishes which lead-time windows remain open.
+        issued_at = dt_util.utcnow()
+        if not has_near_term_weather(candidate.weather, issued_at):
             raise UpdateFailed(
                 "Cached weather has no usable future intervals at publication; no forecast issued"
             )
+        data["issued_at"] = _iso(issued_at)
         # No await between the audit commit, the generation swap, and HA's
         # assignment of the returned data. All fallible assembly ran above.
         require_same_time_zone()
@@ -1096,6 +1099,9 @@ class BalconySolarCoordinator(DataUpdateCoordinator[dict[str, Any] | None]):
             _forecast_history.record(self, data)
         except Exception:
             _LOGGER.warning("Could not archive intraday revision", exc_info=True)
+        from . import _lead_time
+
+        _lead_time.capture(self, data, candidate)
         return data
 
     async def _compute(
@@ -1103,6 +1109,7 @@ class BalconySolarCoordinator(DataUpdateCoordinator[dict[str, Any] | None]):
         intraday: _IntradayTick | None = None,
     ) -> ForecastGeneration:
         """Bind one set of inputs before yielding to the stateless engine."""
+        from . import _forecast_history
         from .core.provenance import dc_bindings_digest
         from .core.quantile_readiness import dated_evidence_days
 
@@ -1134,9 +1141,21 @@ class BalconySolarCoordinator(DataUpdateCoordinator[dict[str, Any] | None]):
         band_tz = tz or UTC
         today = now.astimezone(band_tz).date()
         dated_days = dated_evidence_days(self._quantile_state, today)
+        daily_bias = self._bias_state if self._day_ahead_active(frozen=physics_only or self._slow_frozen()) else None
+        daily_origin: tuple[str, ...] | None = None
 
         def _run() -> ForecastResult:
-            return compute_forecast(site, weather, now, tz=tz, hooks=hooks)
+            nonlocal daily_origin
+            result = compute_forecast(site, weather, now, tz=tz, hooks=hooks)
+            # Use only the already bound inputs. Keep the extra solar-position
+            # lookups off the event loop and optional evidence off the critical path.
+            try:
+                daily_origin = _forecast_history.daily_origin(
+                    provenance, weather, today, band_tz, site, bound, daily_bias, result,
+                )
+            except Exception:
+                _LOGGER.warning("Day-ahead revision evidence unavailable", exc_info=True)
+            return result
 
         result = freeze_result(await self.hass.async_add_executor_job(_run))
         bands = band_metadata(result, bound.learned_bands, today, band_tz, quantiles_enabled, dated_days)
@@ -1146,6 +1165,7 @@ class BalconySolarCoordinator(DataUpdateCoordinator[dict[str, Any] | None]):
             day_factor=bound.day_factor, shademap=shademap, provenance=MappingProxyType(provenance),
             diagnostics=diagnostics, inverter_eta=inverter_eta, dc_bindings=dc_bindings,
             bands=bands, fetched_at=fetched_at, last_error=last_error, ac_meter_source=ac_meter_source,
+            daily_origin=daily_origin,
         )
 
     def _calculation_provenance(
@@ -1172,8 +1192,12 @@ class BalconySolarCoordinator(DataUpdateCoordinator[dict[str, Any] | None]):
         # A deployment comparison must distinguish even sub-rounding changes
         # and operator switches. Reseeding deliberately has a coarser identity.
         # Exclude changing samples/eta/nowcast from this series boundary.
+        series_site = self._site.to_dict()
+        # A diagnostic inverter sensor cannot change a forecast comparison series.
+        for group in series_site["groups"]:
+            group.pop("ac_actual_entity", None)
         provenance["series_config_sha256"] = digest({
-            "site": self._site.to_dict(), "time_zone": self.hass.config.time_zone,
+            "site": series_site, "time_zone": self.hass.config.time_zone,
             "learner_options": self._learner_config.to_dict(),
             "policy": provenance["learning_basis_sha256"],
             "quantiles": self._quantiles_enabled,

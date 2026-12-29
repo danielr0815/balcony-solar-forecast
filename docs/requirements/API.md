@@ -226,3 +226,12 @@ Energie-Prognosesensoren müssen für verfügbare Tageskurven den Zeitstempel ih
 **Abnahme** Bei getrennten Berechnungs- und Ausgabezeiten trägt der Sensor die Berechnungszeit. Bei einer Altlast ohne Zeitstempel, ohne Tageskurve oder nach fehlgeschlagenem Update fehlt das Attribut.
 
 **Bezug** §14.4 · UC-0007
+
+<a id="req-api-0030"></a>
+### REQ-API-0030 · Archivierte Tageswerte und Differenzen
+
+Die Archivantwort darf nur bei angeforderter Historie die tatsächlich veröffentlichten Tagesprognosen in kWh für AC und DC mit Ausgabezeit, Änderung zum vorigen angezeigten Stand und Herkunftshinweis liefern. Eine fehlende Nachtprognose darf sie weder aus der Kurve noch mit einem heutigen Wirkungsgrad rekonstruieren.
+
+**Abnahme** Der erste verfügbare Wert bleibt ohne Delta. Aus identischen Tageswerten mit wechselnder Leistung entsteht kein weiterer Eintrag. Eine Änderung um 0,001 kWh bleibt sichtbar. Ein altes Archiv ohne Nachtwertepaar beginnt mit der ersten belegten Folgeausgabe. Nach dem Neustart stimmen Zeiten und Werte weiterhin. Ein Zonenwechsel sperrt die Ausgabe.
+
+**Bezug** §18.4 · UC-0016

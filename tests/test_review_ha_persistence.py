@@ -68,7 +68,7 @@ def test_dashboard_service_registers_through_ha_admin_helper(monkeypatch):
     svc.async_register_services(hass)
     assert captured == [
         "import_bootstrap", "run_bootstrap", "rollback_learners",
-        "reset_day_ahead_bias", "install_dashboard", "review_dc_day",
+        "reset_day_ahead_bias", "install_dashboard", "review_ac_day", "review_dc_day", "review_forecast_leads",
     ]
 
 

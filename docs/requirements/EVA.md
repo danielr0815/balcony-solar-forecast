@@ -514,3 +514,39 @@ Der Tages-MAE-Sensor und die Diagnose müssen die Fensterfehler je Datum sowie g
 **Abnahme** Zwei zugelassene Fenster mit −10 und +100 Wh ergeben 55 Wh MAE und +45 Wh Bias. Fehlt der Quellennachweis zu einer älteren Ausgabe, erscheint auch ohne gespeicherten Bericht `unverified_binding`. Teilvergleiche und zurückgezogene oder abgelaufene Tage zählen weder zum Mittel noch zum Bezugsdatum. Ohne zugelassene Fenster bleiben Fehler und Alter unbekannt.
 
 **Bezug** §14.6 · UC-0013
+
+<a id="req-eva-0061"></a>
+### REQ-EVA-0061 · Historische AC-Tagesprüfung
+
+Der Tagesvergleich muss die archivierte AC-Kurve mit der vorzeichenrichtigen Messung desselben abgeschlossenen Ortstags vergleichen und bei fehlender Zeit-, Wetter-, Quellen- oder Intervallbestätigung den Grund ausweisen.
+
+**Abnahme** Tage mit 23 und 25 Stunden liefern bei vollständiger Deckung stündliche Soll-Ist-Paare und den Tagesfehler. Eine fehlende Fünfminutenmessung sperrt die Tagessumme. Eine fehlende AC-Kurve wird nie mit heutigem η ergänzt.
+
+**Bezug** §15.2 · UC-0013
+
+<a id="req-eva-0062"></a>
+### REQ-EVA-0062 · Zeitgerechte DC-Ausgaben nach Vorlauf
+
+Die Integration muss bei aktivem Scoreboard frische Ausgaben für 15, 30, 60, 120, 360 und 1.440 Minuten Mindestvorlauf auf vorab geplanten Tageslichtviertelstunden je Serie getrennt festhalten.
+
+**Abnahme** Eine Ausgabe um 09:00 UTC kann die Viertelstunde 09:15 für den kürzesten Vorlauf belegen. Eine Mikrosekunde später kommt dafür frühestens 09:30 infrage. Je Ziel bleibt die jüngste gültige Ausgabe mit ihren ursprünglichen Eingaben erhalten. Unbrauchbare Wetterintervalle, spätere Messmerkmale und fremde Serien dürfen keinen Wert ergänzen.
+
+**Bezug** §15.2 · UC-0013
+
+<a id="req-eva-0063"></a>
+### REQ-EVA-0063 · Gemeinsamer Soll-Ist-Vergleich der Prognosestufen
+
+Jede Auswertung muss die DC-Energie vor Korrektur, nach langsamen Korrekturen und bei Ausgabe gegen dieselben vollständigen Messviertelstunden prüfen. Je Vorlauf müssen Anzahl, Abdeckung, MAE, Bias und WAPE sowie die zusätzliche Schnittmenge aller Vorläufe erkennbar sein.
+
+**Abnahme** Drei eindeutige Fünfminutenwerte je Modul sind Pflicht. Eine fehlende Nachtkurve verhindert keine gültigen Kurzfristpaare. Eine spätere Dublette entzieht dem betroffenen Intervall die Wertung. Ein anhaltend unplausibler Kanal sperrt unabhängig von der Kanalreihenfolge den Tag. Nach Änderung der Modulleistung bleiben frühere Messbelege unverändert. Eine echte Null bleibt erhalten. Bei ausschließlich null gemessenen Wh ist WAPE unbekannt. Fehlt ein Vorlauf, zählt die Viertelstunde nur für die einzelnen belegten Vorläufe.
+
+**Bezug** §15.2 · UC-0013
+
+<a id="req-eva-0064"></a>
+### REQ-EVA-0064 · Historischer Vergleich auf belegten Eingaben
+
+Die lokale Auswertung muss bis zu 365 aufeinanderfolgende Ortstage aus archivierten Vorlaufexporten prüfen, fehlende Tage ausweisen und Kandidaten auf denselben belegten Ausgaben und Messwerten je Serie vergleichen.
+
+**Abnahme** Bei einem gültigen Export in einem Jahresplan bleiben 364 Tage offen. Eine beschädigte Eingabe sperrt die Auswertung. Für die kurzen Vorläufe verwenden alle Persistenzvarianten ausschließlich zur Ausgabe bekannte Messmerkmale. Das Ergebnis kann kein Modell freischalten.
+
+**Bezug** §21 · UC-0013

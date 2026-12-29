@@ -119,3 +119,14 @@ forecasts with Recorder data. Check `modules` for missing UTC hours.
 through the next wake-up. Its optional day estimate never trains the model.
 The diagnostics download groups new M4/M8 quarter-hour comparisons by wall
 phase and integration version under `shadow_trial.wall_phases`.
+
+### Check revisions, AC meters and forecast lead times
+
+Expand the revision history in the daily Power History view to see changes
+in AC and DC energy and which inputs changed. Administrators can run
+`review_ac_day` for a closed local date. An optional positive AC power
+sensor per inverter group enables a comparison against the site meter.
+With the scoreboard enabled, `review_forecast_leads` exports one closed
+day of DC predictions and matched observations. Keep exports private and
+save them regularly for longer studies. The local buffer holds up to 45
+target dates including future dates. See the [German guide](DASHBOARD.md#wie-gut-war-die-prognose).

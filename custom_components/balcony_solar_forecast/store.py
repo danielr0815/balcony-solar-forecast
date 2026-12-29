@@ -282,7 +282,13 @@ class ForecastStore:
         """
         raw = await self._store.async_load()
         prior_version = raw.get(_SCHEMA_KEY) if isinstance(raw, dict) else None
-        self._data = validate_state(raw)
+        from .core import lead_archive
+
+        # A full passive study can span thousands of timestamped publications.
+        if isinstance(self._store, _ForecastStorage) and isinstance(raw, dict) and lead_archive.KEY in raw:
+            self._data = await self._store.hass.async_add_executor_job(validate_state, raw)
+        else:
+            self._data = validate_state(raw)
         if stamp := self._data.get(_LAST_ROUTINE_WRITE):
             elapsed = max(0.0, time.time() - stamp)
             self._next_routine_write = time.monotonic() + max(
@@ -418,6 +424,23 @@ class ForecastStore:
     # ------------------------------------------------------------------
     # Forecast-as-issued ring (v1 or v2 snapshot dicts)
     # ------------------------------------------------------------------
+
+    def lead_day(self, iso_date: str) -> dict[str, Any] | None:
+        """Internal immutable-by-convention value. Public projections detach it."""
+        from .core.lead_archive import KEY
+
+        return self._data.get(KEY, {}).get(iso_date, {}).get("value")
+
+    def set_lead_day(self, iso_date: str, value: dict[str, Any]) -> None:
+        """Copy-on-write keeps issued inputs separate from later observations."""
+        from .core.lead_archive import KEY
+        from .core.lead_time import RETAIN_DAYS
+        from .core.provenance import digest
+
+        ring = dict(self._data.get(KEY, {}))
+        ring[iso_date] = {"value": value, "checksum": digest(value)}
+        self._data[KEY] = _trim_ring(ring, RETAIN_DAYS)
+        self._schedule_save()
 
     def record_issued(self, iso_date: str, snapshot: dict[str, Any]) -> None:
         """Store the forecast published on ``iso_date`` (idempotent per day).

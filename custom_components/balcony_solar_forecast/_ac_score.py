@@ -48,26 +48,39 @@ def _preissue_production(coord, measured: dict[str, float], stamp: datetime) -> 
     )
 
 
-def _forecast(coord, day: date, source: str) -> tuple[float, datetime] | None:
+def check_publication(coord, day: date, source: str) -> tuple[float, datetime] | str:
+    """Same publication gates for the nightly score and an explicit historical review."""
     raw = coord._store.get_issued(day.isoformat())
-    if not raw or raw.get("ac_meter_source") != source:
-        return None
+    if not raw or not raw.get("ac_meter_source"):
+        return "unverified_ac_binding"
+    if raw.get("ac_meter_source") != source:
+        return "ac_source_changed"
     snap = IssuedSnapshot.from_dict(raw)
     curve = snap.corrected_ac_hourly_wh
     # The AC archive has UTC hour totals only. At a fractional day boundary
     # they cannot establish the exact energy on either side of midnight.
-    if (not curve or snap.weather_day_complete is not True
-            or snap.complete_weather_hours is None or has_fractional_utc_day_boundary(day)):
-        return None
+    if has_fractional_utc_day_boundary(day):
+        return "fractional_boundary"
+    if not curve:
+        return "missing_ac_curve"
     hours = _local_day_hour_keys(day)
-    if (curve.keys() != hours or raw["corrected_ac_hourly_wh"].keys() != hours
+    if curve.keys() != hours or raw["corrected_ac_hourly_wh"].keys() != hours:
+        return "invalid_ac_curve"
+    if (snap.weather_day_complete is not True or snap.complete_weather_hours is None
             or not all(snap.weather_hour_usable(h) for h in hours)):
-        return None
+        return "missing_weather_evidence"
     total = sum(curve.values())
     timing, stamp = issue_timing(coord, snap, day, additional_curves=(curve,))
-    if timing is not IssueTiming.ELIGIBLE or stamp is None or not isfinite(total):
-        return None
+    if timing is not IssueTiming.ELIGIBLE or stamp is None:
+        return timing.value
+    if not isfinite(total):
+        return "invalid_ac_curve"
     return total, stamp
+
+
+def _forecast(coord, day: date, source: str) -> tuple[float, datetime] | None:
+    result = check_publication(coord, day, source)
+    return None if isinstance(result, str) else result
 
 
 async def assess_ac_day(coord, day: date) -> tuple[str, dict[str, float]] | None:

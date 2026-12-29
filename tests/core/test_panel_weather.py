@@ -137,3 +137,12 @@ def test_persistent_local_attenuation_even_if_provider_expects_sun():
         evidence = monitor.observe(frame(t, (60, 55, 60), forecast_class="clear"), now=t)
         assert not evidence.fog_likely
         assert evidence.persistent_damping == (minute == 10)
+
+
+def test_snapshot_freezes_two_ratios_from_the_same_eligible_channels():
+    raw = frame(START, (50, 50, 200, 80))
+    last = replace(raw.panels[-1], clipped=True)
+    evidence = PanelWeatherMonitor().observe(replace(raw, panels=(*raw.panels[:-1], last)), now=START)
+    assert evidence.eligible_panels == 3
+    assert evidence.sum_ratio == 1
+    assert evidence.residual_ratio == 1.25

@@ -192,6 +192,8 @@ def test_cards_dispatch_real_js_regression_and_scope(repo):
     folder.mkdir(parents=True)
     (folder / "cards_production_coverage.mjs").touch()
     assert selection.FRONTEND + "::test_cards_production_window_and_calculation_time" in select(repo).portable
+    (folder / "cards_daily_revisions.mjs").touch()
+    assert selection.FRONTEND + "::test_cards_daily_revisions" in select(repo).portable
     (folder / "unknown_harness.mjs").touch()
     assert select(repo).limited
 

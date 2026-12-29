@@ -589,6 +589,10 @@ def _validate_v3(raw: dict[str, Any]) -> dict[str, Any]:
     state[STORE_KEY_QUANTILE_STATE] = QuantileState.from_dict(
         raw.get(STORE_KEY_QUANTILE_STATE, {})
     ).to_dict()
+    from .core import lead_archive
+
+    if leads := lead_archive.restore(raw.get(lead_archive.KEY)):
+        state[lead_archive.KEY] = leads
     scores = ScoreboardState.from_dict(raw.get(STORE_KEY_SCOREBOARD_STATE, {}))
     # Older stores can carry a veto alongside a score from a paused ring.
     # Withdraw it while the archived version can still establish the match.

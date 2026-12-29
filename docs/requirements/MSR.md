@@ -181,3 +181,21 @@ Die Diagnose muss die Wartezeit bis zur ersten gültigen Leistung von späteren 
 **Abnahme** Eine gemeldete Null beendet die Startphase. Eine spätere Unterbrechung wird gezählt und kein veralteter Leistungswert ausgegeben.
 
 **Bezug** §14.3 · UC-0008
+
+<a id="req-msr-0022"></a>
+### REQ-MSR-0022 · Optionale AC-Leistungsquelle je Wechselrichter
+
+Eine Gruppe muss eine eigene optionale AC-Leistungsquelle erlauben, die gegenüber allen DC- und AC-Messrollen eindeutig ist und weder den Modellfingerprint noch die Prognoseserie verändert.
+
+**Abnahme** Der Assistent und der erweiterte Editor weisen doppelte oder fachfremde Sensoren ab. Nach Entfernen fehlt der Schlüssel. Eine reine Sensorergänzung erhält die ausgegebene Kurve und die Lernidentität.
+
+**Bezug** §7.5 · UC-0001
+
+<a id="req-msr-0023"></a>
+### REQ-MSR-0023 · Gemeinsame Messintervalle der AC-Wege
+
+Die Prüfung muss die AC-Ausgänge je Wechselrichter mit ihrer zugeordneten DC-Energie und die vollständige Summe der AC-Ausgänge mit dem Anlagenzähler auf jeweils identischen gültigen Fünfminutenintervallen vergleichen.
+
+**Abnahme** Bei 600 Wh DC, 572 Wh Wechselrichter-AC und 564 Wh Anlagen-AC über dieselben Intervalle beträgt die Messwegdifferenz −8 Wh. Eine Lücke verkürzt das betroffene Fenster für alle Operanden. Bei fehlender Gruppe gibt es keine Anlagensumme. Ein bei Ausgabe ungruppiertes Modul verhindert die vollständige Bilanz auch nach seinem Entfernen. Dunkelheit, ungesicherte Ränder, Schlafhinweise und Quellenwechsel bleiben erkennbar.
+
+**Bezug** §15.2 · UC-0013

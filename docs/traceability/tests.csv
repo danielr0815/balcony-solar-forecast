@@ -845,7 +845,7 @@ tests/integration/test_guided_setup.py::test_ui_duplicate_name_is_correctable,7.
 tests/integration/test_guided_setup.py::test_ui_late_duplicate_keeps_draft,7.1,7.1
 tests/integration/test_ha_lifecycle.py::test_real_flow_entities_services_reload_unload,14 2,14
 tests/integration/test_learner_import.py::test_import_action_validates_previews_and_retries_atomic_checkpoint,12 12.5,12 12.5
-tests/integration/test_learner_service_permissions.py::test_learner_action_validates_admin_before_handler,19 18.2 21,19 21
+tests/integration/test_learner_service_permissions.py::test_learner_action_validates_admin_before_handler,19 18.2 21 14.6,19 21
 tests/integration/test_measurement_history.py::test_read_only_card_history_uses_recorder_units_and_timestamps,18.4,18.4
 tests/integration/test_module_labels.py::test_label_change_preserves_registry_learning_and_archives,7.3 7.7,
 tests/integration/test_module_labels.py::test_ui_long_stable_id_short_select_label,7.3 17.1,7.3 17.1
@@ -1996,7 +1996,7 @@ tests/test_services_learning.py::test_suggest_shade_groups_unsupported_coordinat
 tests/test_services_wiring.py::test_load_bootstrap_data_rejects_non_json_object_payload,19,
 tests/test_services_wiring.py::test_load_bootstrap_data_unreadable_file,19,
 tests/test_services_wiring.py::test_measured_entities_without_site_is_empty,18.2 19,
-tests/test_services_wiring.py::test_register_services_registers_all_eleven_idempotently,19,19
+tests/test_services_wiring.py::test_register_services_registers_all_thirteen_idempotently,19 14.6,19
 tests/test_services_wiring.py::test_registered_dump_shademap_returns_entries,19,19
 tests/test_services_wiring.py::test_registered_get_forecast_returns_served_curves,19,
 tests/test_services_wiring.py::test_registered_get_issued_forecast_unknown_day_is_not_an_error,19,
@@ -2428,3 +2428,59 @@ tests/test_dc_operating_window.py::test_legacy_timing_remains_bound_to_original_
 tests/test_dc_operating_window.py::test_corrupt_first_positive_interval_cannot_authorize_timing,15.2,
 tests/test_classifier_migration.py::test_first_update_after_classifier_migration_respects_explicit_limit,9.5,
 tests/test_nightly_learning_weather.py::test_winter_breaks_gate_both_learners_with_constant_hourly_context,9.5 8,
+tests/test_ac_review.py::test_guided_inverter_sensor_checks_units_collisions_and_can_be_removed,7.5,7.5
+tests/test_ac_review.py::test_group_sensors_are_exclusive_and_leave_learning_and_comparison_identity_unchanged,7.5,7.5
+tests/test_ac_review.py::test_archive_uses_inverter_sources_at_publication_without_changing_the_forecast,7.5 15.2,7.5 15.2
+tests/test_ac_review.py::test_review_action_separates_signed_daily_score_matched_paths_and_recorded_training,15.2 19,15.2 19
+tests/test_ac_review.py::test_gaps_duplicates_extrema_and_overrated_dc_only_remove_matching_intervals,15.2,15.2
+tests/test_ac_review.py::test_unverified_archive_never_falls_back_to_current_eta,15.2,15.2
+tests/test_ac_review.py::test_changed_optional_sources_cannot_invalidate_unchanged_site_meter,15.2,15.2
+tests/test_ac_review.py::test_partial_or_ambiguous_inverter_sets_never_stand_in_for_all_outputs,15.2,15.2
+tests/test_ac_review.py::test_sustained_dark_ac_quarantines_only_affected_measurement_path,15.2,15.2
+tests/test_ac_review.py::test_invalid_units_and_expired_statistics_are_explicit_and_never_zeros,15.2,15.2
+tests/test_ac_review.py::test_eta_screen_explains_each_hour_without_claiming_historical_rejection,19,19
+tests/test_ac_review.py::test_dst_uses_both_local_midnights_and_no_group_sensor_is_required,15.2,15.2
+tests/test_ac_review.py::test_invalid_dates_and_concurrent_changes_never_publish_stale_evidence,15.2 19,15.2 19
+tests/test_ac_review.py::test_missing_site_meter_and_unmetered_ports_do_not_invent_denominators,15.2,15.2
+tests/test_ac_review.py::test_same_signed_preissue_noise_and_total_checks_apply_with_paused_scoreboard,15.2 19,15.2 19
+tests/test_ac_review.py::test_fractional_day_and_prior_publication_veto_block_daily_comparison,15.2,15.2
+tests/test_ac_review.py::test_zero_dc_and_unknown_sleep_never_create_a_conversion_factor,15.2,15.2
+tests/integration/test_ac_review.py::test_review_ac_day_uses_recorder_watts_and_keeps_stored_scores_untouched,7.5 15.2 19,7.5 15.2 19
+tests/test_ac_review.py::test_removing_an_ungrouped_module_cannot_retroactively_complete_the_ac_balance,15.2,15.2
+tests/test_ac_review.py::test_retained_eta_and_score_have_their_own_source_evidence_without_a_bound_issue,19 15.2,19 15.2
+tests/test_daily_revisions.py::test_daily_revisions_are_opt_in_and_use_published_headlines_only,18.4,18.4
+tests/test_daily_revisions.py::test_missing_night_heading_never_uses_curve_sums_or_current_eta,18.4,18.4
+tests/test_daily_revisions.py::test_corrupt_or_different_series_keeps_delta_without_attribution,18.4,18.4
+tests/test_daily_revisions.py::test_repeated_autumn_hour_and_midnight_are_assigned_to_local_day,18.4,18.4
+tests/test_daily_revisions.py::test_daily_origin_ignores_tomorrow_nowcast_and_untrained_bias,18.4,18.4
+tests/test_daily_revisions.py::test_real_nightly_and_live_outputs_survive_archive_reload,18.4,18.4
+tests/test_frontend_harness.py::test_cards_daily_revisions,18.4,18.4
+"tests/harness/cards_daily_revisions.mjs::daily revisions load on demand, preserve keyboard focus and disambiguate both autumn hours",18.4,18.4
+tests/harness/cards_daily_revisions.mjs::incomplete or corrupt archives and lookup errors do not invent a comparison,18.4,18.4
+tests/harness/cards_daily_revisions.mjs::late history response cannot restore daily values after ${race},18.4,18.4
+tests/core/test_lead_time.py::test_cutoff_obeys_real_utc_in_both_autumn_hours,15.2,15.2
+tests/core/test_lead_time.py::test_daylight_plan_uses_real_local_midnights,15.2,15.2
+tests/core/test_lead_time.py::test_interval_requires_every_port_and_every_five_minute_sample,15.2,15.2
+tests/core/test_lead_time.py::test_paired_skill_uses_the_intersection_and_keeps_real_zero,15.2,15.2
+tests/test_forecast_leads.py::test_production_publication_captures_frozen_weather_and_served_slots,15.2 16.2,15.2 16.2
+tests/test_forecast_leads.py::test_off_switch_publication_cutoff_missing_weather_and_late_feature,15.2,15.2
+tests/test_forecast_leads.py::test_closed_day_uses_bound_measurements_only_and_never_resurrects_collapse,15.2 14.6,15.2 14.6
+tests/test_forecast_leads.py::test_corrupt_evidence_isolated_to_one_day,16.2,16.2
+tests/test_forecast_leads.py::test_admin_export_is_detached_and_requires_closed_dates,14.6,14.6
+tests/test_forecast_leads.py::test_year_tool_preserves_missing_days_and_runs_frozen_candidates,21,21
+tests/test_forecast_leads.py::test_lead_day_storage_is_bounded_and_rejects_mixed_series,16.2 15.2,16.2 15.2
+tests/integration/test_forecast_leads.py::test_passive_evidence_survives_real_checkpoint_and_restart,16.2 15.2 14.6,16.2 15.2 14.6
+tests/core/test_panel_weather.py::test_snapshot_freezes_two_ratios_from_the_same_eligible_channels,15.2,15.2
+tests/test_daily_revisions.py::test_daily_bias_compares_only_cells_applied_to_either_issue,18.4,18.4
+tests/test_daily_revisions.py::test_daily_shade_compares_effective_solar_positions_not_the_entire_map,18.4,18.4
+tests/test_forecast_leads.py::test_capture_keeps_the_last_valid_publication_per_target,15.2,15.2
+tests/test_forecast_leads.py::test_nightly_retracts_contradicted_but_not_expired_measurements,15.2,15.2
+tests/test_forecast_leads.py::test_nightly_compares_live_issues_even_if_night_archive_is_missing,15.2,15.2
+tests/test_forecast_leads.py::test_invalid_last_record_does_not_evict_a_valid_day,16.2,16.2
+tests/test_forecast_leads.py::test_admin_requires_a_closed_day_in_the_archived_zone_too,14.6,14.6
+tests/test_forecast_leads.py::test_history_rejects_boolean_version_future_days_and_duplicate_fields,21,21
+tests/test_forecast_leads.py::test_nightly_quarantines_proven_collapse_despite_a_late_night_issue,15.2,15.2
+tests/test_forecast_leads.py::test_nightly_frozen_sibling_still_withdraws_previously_complete_quarters,15.2,15.2
+tests/test_forecast_leads.py::test_capture_uses_final_publication_time_when_projection_crosses_cutoff,15.2,15.2
+tests/test_forecast_leads.py::test_nightly_checks_sustained_power_of_every_channel_before_pairing,15.2,15.2
+tests/test_forecast_leads.py::test_nightly_never_applies_a_reconfigured_power_limit_to_an_older_issue,15.2,15.2

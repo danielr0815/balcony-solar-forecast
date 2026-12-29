@@ -72,6 +72,7 @@ _HORIZON_FIELDS = {
 }
 _GROUP_FIELDS = {
     CONF_GROUP_NAME, CONF_GROUP_PLANES, CONF_GROUP_AC_LIMIT, CONF_GROUP_INVERTER_EFFICIENCY,
+    CONF_AC_ACTUAL_ENTITY,
 }
 # HA object IDs start and end with a letter or digit. The sensor domain is
 # fixed here because both roles refer to a single HA power sensor.
@@ -208,7 +209,9 @@ def validate_site(raw: Any) -> SiteConfig:
 
     if ac in actual_sources:
         raise SiteValidationError("measurement_role_collision", "site.ac_actual_entity")
-    _validate_groups(site.get(CONF_GROUPS, []), plane_names)
+    if ac:
+        actual_sources.add(ac)
+    _validate_groups(site.get(CONF_GROUPS, []), plane_names, actual_sources)
     # A group named after one of its members is allowed. A non-member
     # would otherwise use the same channel for its own shading (SPEC §9.2).
     for i, group in enumerate(plane_names.values()):
@@ -282,7 +285,7 @@ def _validate_tau_points(raw: Any, edge: float, path: str) -> list[float]:
     return elevations
 
 
-def _validate_groups(raw: Any, plane_names: dict[str, str | None]) -> None:
+def _validate_groups(raw: Any, plane_names: dict[str, str | None], actual_sources: set[str]) -> None:
     groups = _list(raw, "site.groups")
     group_names: set[str] = set()
     grouped_planes: set[str] = set()
@@ -293,6 +296,12 @@ def _validate_groups(raw: Any, plane_names: dict[str, str | None]) -> None:
         if name in group_names:
             raise SiteValidationError("group_dup_name", f"{path}.name")
         group_names.add(name)
+        source_path = f"{path}.ac_actual_entity"
+        source = _sensor(group.get(CONF_AC_ACTUAL_ENTITY), source_path, allow_blank=True)
+        if source is not None:
+            if source in actual_sources:
+                raise SiteValidationError("measurement_role_collision", source_path)
+            actual_sources.add(source)
         members = _list(group.get(CONF_GROUP_PLANES, []), f"{path}.plane_names")
         if not members:
             raise SiteValidationError("group_no_planes", f"{path}.plane_names")
