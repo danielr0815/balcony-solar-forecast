@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import os
 import re
 import shutil
@@ -409,8 +410,17 @@ def case_groups(case: Mutation) -> set[str]:
     return {path.stem, "core" if path.parts[0] == "core" else "ha"}
 
 
+def unique_case_names(cases: tuple[Mutation, ...]) -> set[str]:
+    names: set[str] = set()
+    for case in cases:
+        if case.name in names:
+            raise ValueError(f"Duplicate mutation case name: {case.name}")
+        names.add(case.name)
+    return names
+
+
 def select_cases(names: list[str], groups: list[str]) -> tuple[Mutation, ...]:
-    unknown_names = set(names) - {case.name for case in CASES}
+    unknown_names = set(names) - unique_case_names(CASES)
     unknown_groups = set(groups) - {group for case in CASES for group in case_groups(case)}
     if unknown_names or unknown_groups:
         raise ValueError(f"Unknown mutation cases {sorted(unknown_names)} or groups {sorted(unknown_groups)}")
@@ -462,7 +472,32 @@ def run_case(snapshot: Path, work: Path, case: Mutation) -> tuple[bool, float, s
     return False, perf_counter() - started, detail
 
 
-def run_cases(cases: tuple[Mutation, ...], jobs: int) -> list[dict]:
+def load_timings(path: Path) -> dict[str, float]:
+    """Use measured case durations from a successful JSON report."""
+    try:
+        summary = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as err:
+        print(f"Mutation timings unavailable ({path}): {err}", file=sys.stderr)
+        return {}
+    if not isinstance(summary, dict) or summary.get("success") is not True or not isinstance(summary.get("cases"), list):
+        print(f"Mutation timings unavailable ({path}): expected a successful mutation report", file=sys.stderr)
+        return {}
+
+    timings = {}
+    for row in summary["cases"]:
+        if not isinstance(row, dict) or row.get("success") is not True:
+            continue
+        name, duration = row.get("name"), row.get("duration_seconds")
+        if isinstance(name, str) and type(duration) in (float, int) and 0 < duration < math.inf:
+            try:
+                timings[name] = float(duration)
+            except OverflowError:
+                continue
+    return timings
+
+
+def run_cases(cases: tuple[Mutation, ...], jobs: int, timings: dict[str, float] | None = None) -> list[dict]:
+    unique_case_names(cases)
     with tempfile.TemporaryDirectory(prefix="bsf-mutations-") as tmp:
         work = Path(tmp)
         snapshot = work / "snapshot"
@@ -481,11 +516,14 @@ def run_cases(cases: tuple[Mutation, ...], jobs: int) -> list[dict]:
             return [{"name": case.name, "success": False, "duration_seconds": 0.0} for case in cases]
         print(f"Mutation baseline passed ({len(targets)} tests, {perf_counter() - started:.2f}s)", flush=True)
 
+        # Submit expensive probes first to reduce the tail. Stable sorting keeps
+        # ties and new cases in declaration order. Report in declaration order.
+        schedule = sorted(cases, key=lambda case: (timings or {}).get(case.name, 0), reverse=True)
         with ThreadPoolExecutor(max_workers=min(jobs, len(cases))) as workers:
-            futures = [workers.submit(run_case, snapshot, work, case) for case in cases]
+            futures = {case.name: workers.submit(run_case, snapshot, work, case) for case in schedule}
             outcomes = []
-            for case, future in zip(cases, futures, strict=True):
-                success, elapsed, detail = future.result()
+            for case in cases:
+                success, elapsed, detail = futures[case.name].result()
                 print(detail, file=sys.stdout if success else sys.stderr, flush=True)
                 outcomes.append({"name": case.name, "success": success, "duration_seconds": elapsed})
             return outcomes
@@ -496,6 +534,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--case", action="append", default=[], help="Select a named case (repeatable)")
     parser.add_argument("--group", action="append", default=[], help="Select a file stem, core or ha (repeatable)")
     parser.add_argument("--jobs", type=int, default=DEFAULT_JOBS, help=f"Parallel probes (1–{MAX_JOBS}, default {DEFAULT_JOBS})")
+    parser.add_argument("--timings", type=Path, help="Prioritize longer probes using an earlier successful JSON report")
     parser.add_argument("--report", type=Path, help="Write a JSON summary")
     args = parser.parse_args(argv)
     started = perf_counter()
@@ -508,7 +547,8 @@ def main(argv: list[str] | None = None) -> int:
         print(err, file=sys.stderr)
     else:
         try:
-            outcomes = run_cases(cases, args.jobs)
+            timings = load_timings(args.timings) if args.timings is not None else None
+            outcomes = run_cases(cases, args.jobs, timings)
         except (OSError, subprocess.SubprocessError) as err:
             print(f"Mutation baseline could not run: {err}", file=sys.stderr)
             outcomes = [{"name": case.name, "success": False, "duration_seconds": 0.0} for case in cases]

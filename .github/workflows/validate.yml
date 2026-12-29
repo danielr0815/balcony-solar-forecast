@@ -118,6 +118,14 @@ jobs:
 
       # Clean-core gate, followed by explicit diagnostics for legacy core
       # and critical HA boundary modules (see scripts/mypy_baseline.json).
+      - name: Reuse incremental mypy analysis
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .mypy_cache
+          key: mypy-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.python-version', 'pyproject.toml', 'uv.lock') }}-${{ github.sha }}
+          restore-keys: |
+            mypy-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.python-version', 'pyproject.toml', 'uv.lock') }}-
+
       - name: Type check (mypy)
         run: uv run --no-sync mypy
 
@@ -125,6 +133,8 @@ jobs:
         run: uv run --no-sync python scripts/check_core_imports.py
 
       - name: Type-error ratchet (including baseline modules)
+        env:
+          MYPY_CACHE_DIR: /dev/null
         run: uv run --no-sync python scripts/check_mypy_baseline.py
 
       - name: Version consistency (manifest == pyproject == const)
@@ -153,6 +163,9 @@ jobs:
   tests:
     runs-on: "ubuntu-latest"
     name: Tests (pytest)
+    env:
+      PLAYWRIGHT_VERSION: 1.64.0-alpha-1789764292000
+      PLAYWRIGHT_BROWSERS_PATH: ${{ github.workspace }}/.ha-dev/playwright-browsers
     steps:
       - name: Checkout
         uses: "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1" # v7
@@ -206,14 +219,21 @@ jobs:
       - name: Check standalone and shuffled test selection
         run: make test-isolation
 
-      - name: Exercise both cards in isolated Chromium
-        env:
-          PLAYWRIGHT_BROWSERS_PATH: ${{ github.workspace }}/.ha-dev/playwright-browsers
-        run: |
-          npm install --prefix .ha-dev/playwright-runtime --ignore-scripts --no-save playwright@1.64.0-alpha-1789764292000
-          node .ha-dev/playwright-runtime/node_modules/playwright/cli.js install chromium
-          node scripts/validation/browser_cards.mjs "$RUNNER_TEMP/bsf-browser"
+      - name: Install pinned Playwright
+        run: npm install --prefix .ha-dev/playwright-runtime --ignore-scripts --no-save "playwright@$PLAYWRIGHT_VERSION"
 
+      - name: Restore Chromium headless shell
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ env.PLAYWRIGHT_BROWSERS_PATH }}
+          key: chromium-shell-v1-${{ runner.os }}-${{ runner.arch }}-${{ env.PLAYWRIGHT_VERSION }}
+
+      # Run the installer even on a hit so that missing revisions are repaired.
+      - name: Install Chromium headless shell
+        run: node .ha-dev/playwright-runtime/node_modules/playwright/cli.js install --only-shell chromium
+
+      - name: Exercise both cards in isolated Chromium
+        run: node scripts/validation/browser_cards.mjs "$RUNNER_TEMP/bsf-browser"
 
   # Same suite, but against the DECLARED MINIMUM HA (hacs.json
   # "homeassistant": 2026.3.0) instead of the lockfile's latest: the floor is
@@ -248,11 +268,14 @@ jobs:
   devcontainer:
     runs-on: "ubuntu-latest"
     name: Devcontainer
+    env:
+      CLI_VERSION: 0.93.0
     steps:
       - name: Checkout
         uses: "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1" # v7
         with:
           fetch-depth: 0
+          persist-credentials: false
 
       - name: Select container test scope
         id: scope
@@ -263,25 +286,64 @@ jobs:
         run: |
           full=true
           if [[ "$EVENT" == pull_request ]] && changed=$(git diff --name-only --no-renames "$BASE_SHA...$HEAD_SHA" -- \
-            .devcontainer .github/workflows/validate.yml .python-version pyproject.toml uv.lock Makefile \
+            .devcontainer .github/workflows .python-version pyproject.toml uv.lock Makefile \
             scripts/setup-env.sh scripts/setup_env.py scripts/setup-env.ps1); then
             if [[ -z "$changed" ]]; then full=false; fi
           fi
           echo "full=$full" >> "$GITHUB_OUTPUT"
 
-      - name: Build and test in devcontainer
-        uses: "devcontainers/ci@513af61f4de4f75d37e4438f184ba4358f0fc1ca" # v0.3.1900000450
-        with:
-          runCmd: |
-            set -e
-            node --version
-            if [ '${{ steps.scope.outputs.full }}' = true ]; then
-              make test
-              uv run --no-sync ruff check .
-              uv run --no-sync mypy
-            else
-              make test-fast TESTS='tests/test_setup_path.py tests/test_frontend_harness.py::test_cards_production_window_and_calculation_time'
+      - name: Container profile (full)
+        if: steps.scope.outputs.full == 'true'
+        run: echo "Full suite, Ruff and mypy"
+      - name: Container profile (smoke)
+        if: steps.scope.outputs.full == 'false'
+        run: echo "Setup, contract and card checks"
+
+      - name: Install pinned devcontainer CLI
+        run: |
+          npm install --prefix "$RUNNER_TEMP/bsf-cli" --no-save --ignore-scripts "@devcontainers/cli@$CLI_VERSION"
+          echo "$RUNNER_TEMP/bsf-cli/node_modules/.bin" >> "$GITHUB_PATH"
+
+      - name: Identify reusable image layers
+        id: layers
+        if: steps.scope.outputs.full == 'false' || (github.event_name == 'push' && github.ref == 'refs/heads/main')
+        run: |
+          # Old Docker drivers cannot export local caches. Always keep a cold path.
+          if docker info --format '{{json .DriverStatus}}' | grep -q 'io.containerd.snapshotter.v1'; then
+            image=$(devcontainer read-configuration --workspace-folder "$PWD" | jq -er '.configuration.image' || true)
+            digest=$(docker buildx imagetools inspect "$image" --format '{{.Manifest.Digest}}' || true)
+            if [[ "$digest" =~ ^sha256:[a-f0-9]{64}$ ]]; then
+              echo "key=dev-v1-$RUNNER_OS-$RUNNER_ARCH-$CLI_VERSION-$digest-${{ hashFiles('.devcontainer/**') }}" >> "$GITHUB_OUTPUT"
             fi
+          fi
+
+      - name: Restore layers for smoke checks or check for an existing main cache
+        if: steps.layers.outputs.key != ''
+        id: layer_cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          key: ${{ steps.layers.outputs.key }}
+          path: ${{ runner.temp }}/bsf-layers
+          lookup-only: ${{ steps.scope.outputs.full == 'true' }}
+
+      - name: Build and start devcontainer
+        env:
+          CACHE_HIT: ${{ steps.layer_cache.outputs.cache-hit }}
+          SMOKE: ${{ steps.scope.outputs.full == 'false' }}
+          EXPORT_LAYERS: ${{ steps.layers.outputs.key != '' && github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+        run: bash .devcontainer/ci-up.sh
+
+      - name: Test in devcontainer
+        env:
+          PROFILE: ${{ steps.scope.outputs.full == 'false' && 'smoke' || 'full' }}
+        run: devcontainer exec --workspace-folder "$PWD" --mount-workspace-git-root false --remote-env CI=true bash .devcontainer/check.sh "$PROFILE"
+
+      - name: Save layers only from a passing main build
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.layers.outputs.key != '' && steps.layer_cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          key: ${{ steps.layers.outputs.key }}
+          path: ${{ runner.temp }}/bsf-layers
 
   mutations:
     runs-on: ubuntu-latest
@@ -293,7 +355,7 @@ jobs:
           enable-cache: true
       - run: uv sync --locked --group dev
       - name: Targeted semantic mutation checks
-        run: uv run --no-sync python scripts/mutation_smoke.py --jobs 3 --report mutation-results.json
+        run: uv run --no-sync python scripts/mutation_smoke.py --jobs 4 --timings scripts/mutation_timings.json --report mutation-results.json
       - name: Upload mutation evidence
         if: always()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7

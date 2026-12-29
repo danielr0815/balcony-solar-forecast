@@ -7705,7 +7705,7 @@ einem klaren Tag prüfen:
 <a id="req-qua-0032"></a>
 **REQ-QUA-0032** · Getrennte Testtage, vergleichbare Messintervalle, Referenzvektoren und Vertragswächter sichern die Bewertung ab. Die Werkzeugtests prüfen Installation, isolierten Browserstart, Freigabe am validierten Stand und Abweichungen von der Typfehler-Baseline.
 
-[REQ-EVA-0027](requirements/EVA.md#req-eva-0027) [REQ-EVA-0028](requirements/EVA.md#req-eva-0028) [REQ-EVA-0029](requirements/EVA.md#req-eva-0029) [REQ-EVA-0030](requirements/EVA.md#req-eva-0030) [REQ-EVA-0035](requirements/EVA.md#req-eva-0035) [REQ-EVA-0036](requirements/EVA.md#req-eva-0036) [REQ-EVA-0040](requirements/EVA.md#req-eva-0040) [REQ-EVA-0041](requirements/EVA.md#req-eva-0041) [REQ-EVA-0042](requirements/EVA.md#req-eva-0042) [REQ-EVA-0043](requirements/EVA.md#req-eva-0043) [REQ-EVA-0044](requirements/EVA.md#req-eva-0044) [REQ-EVA-0045](requirements/EVA.md#req-eva-0045) [REQ-EVA-0046](requirements/EVA.md#req-eva-0046) [REQ-EVA-0047](requirements/EVA.md#req-eva-0047) [REQ-EVA-0048](requirements/EVA.md#req-eva-0048) [REQ-EVA-0049](requirements/EVA.md#req-eva-0049) [REQ-EVA-0050](requirements/EVA.md#req-eva-0050) [REQ-EVA-0051](requirements/EVA.md#req-eva-0051) [REQ-EVA-0052](requirements/EVA.md#req-eva-0052) [REQ-EVA-0053](requirements/EVA.md#req-eva-0053) [REQ-EVA-0054](requirements/EVA.md#req-eva-0054) [REQ-MSR-0020](requirements/MSR.md#req-msr-0020) [REQ-QUA-0013](requirements/QUA.md#req-qua-0013) [REQ-QUA-0014](requirements/QUA.md#req-qua-0014) [REQ-QUA-0015](requirements/QUA.md#req-qua-0015) [REQ-QUA-0016](requirements/QUA.md#req-qua-0016) [REQ-QUA-0017](requirements/QUA.md#req-qua-0017) [REQ-QUA-0018](requirements/QUA.md#req-qua-0018) [REQ-QUA-0019](requirements/QUA.md#req-qua-0019) [REQ-QUA-0020](requirements/QUA.md#req-qua-0020) [REQ-QUA-0021](requirements/QUA.md#req-qua-0021) [REQ-QUA-0022](requirements/QUA.md#req-qua-0022) [REQ-QUA-0023](requirements/QUA.md#req-qua-0023) [REQ-QUA-0024](requirements/QUA.md#req-qua-0024) [REQ-QUA-0025](requirements/QUA.md#req-qua-0025) [REQ-QUA-0033](requirements/QUA.md#req-qua-0033) [REQ-QUA-0035](requirements/QUA.md#req-qua-0035) [REQ-QUA-0036](requirements/QUA.md#req-qua-0036) [REQ-QUA-0037](requirements/QUA.md#req-qua-0037) [REQ-QUA-0038](requirements/QUA.md#req-qua-0038) [REQ-QUA-0039](requirements/QUA.md#req-qua-0039) [REQ-QUA-0040](requirements/QUA.md#req-qua-0040) [REQ-QUA-0041](requirements/QUA.md#req-qua-0041) [REQ-QUA-0042](requirements/QUA.md#req-qua-0042) [REQ-QUA-0043](requirements/QUA.md#req-qua-0043) [REQ-QUA-0044](requirements/QUA.md#req-qua-0044) [REQ-REL-0010](requirements/REL.md#req-rel-0010) [REQ-SEC-0015](requirements/SEC.md#req-sec-0015)
+[REQ-EVA-0027](requirements/EVA.md#req-eva-0027) [REQ-EVA-0028](requirements/EVA.md#req-eva-0028) [REQ-EVA-0029](requirements/EVA.md#req-eva-0029) [REQ-EVA-0030](requirements/EVA.md#req-eva-0030) [REQ-EVA-0035](requirements/EVA.md#req-eva-0035) [REQ-EVA-0036](requirements/EVA.md#req-eva-0036) [REQ-EVA-0040](requirements/EVA.md#req-eva-0040) [REQ-EVA-0041](requirements/EVA.md#req-eva-0041) [REQ-EVA-0042](requirements/EVA.md#req-eva-0042) [REQ-EVA-0043](requirements/EVA.md#req-eva-0043) [REQ-EVA-0044](requirements/EVA.md#req-eva-0044) [REQ-EVA-0045](requirements/EVA.md#req-eva-0045) [REQ-EVA-0046](requirements/EVA.md#req-eva-0046) [REQ-EVA-0047](requirements/EVA.md#req-eva-0047) [REQ-EVA-0048](requirements/EVA.md#req-eva-0048) [REQ-EVA-0049](requirements/EVA.md#req-eva-0049) [REQ-EVA-0050](requirements/EVA.md#req-eva-0050) [REQ-EVA-0051](requirements/EVA.md#req-eva-0051) [REQ-EVA-0052](requirements/EVA.md#req-eva-0052) [REQ-EVA-0053](requirements/EVA.md#req-eva-0053) [REQ-EVA-0054](requirements/EVA.md#req-eva-0054) [REQ-MSR-0020](requirements/MSR.md#req-msr-0020) [REQ-QUA-0013](requirements/QUA.md#req-qua-0013) [REQ-QUA-0014](requirements/QUA.md#req-qua-0014) [REQ-QUA-0015](requirements/QUA.md#req-qua-0015) [REQ-QUA-0016](requirements/QUA.md#req-qua-0016) [REQ-QUA-0017](requirements/QUA.md#req-qua-0017) [REQ-QUA-0018](requirements/QUA.md#req-qua-0018) [REQ-QUA-0019](requirements/QUA.md#req-qua-0019) [REQ-QUA-0020](requirements/QUA.md#req-qua-0020) [REQ-QUA-0021](requirements/QUA.md#req-qua-0021) [REQ-QUA-0022](requirements/QUA.md#req-qua-0022) [REQ-QUA-0023](requirements/QUA.md#req-qua-0023) [REQ-QUA-0024](requirements/QUA.md#req-qua-0024) [REQ-QUA-0025](requirements/QUA.md#req-qua-0025) [REQ-QUA-0033](requirements/QUA.md#req-qua-0033) [REQ-QUA-0035](requirements/QUA.md#req-qua-0035) [REQ-QUA-0036](requirements/QUA.md#req-qua-0036) [REQ-QUA-0037](requirements/QUA.md#req-qua-0037) [REQ-QUA-0038](requirements/QUA.md#req-qua-0038) [REQ-QUA-0039](requirements/QUA.md#req-qua-0039) [REQ-QUA-0040](requirements/QUA.md#req-qua-0040) [REQ-QUA-0041](requirements/QUA.md#req-qua-0041) [REQ-QUA-0042](requirements/QUA.md#req-qua-0042) [REQ-QUA-0043](requirements/QUA.md#req-qua-0043) [REQ-QUA-0044](requirements/QUA.md#req-qua-0044) [REQ-QUA-0045](requirements/QUA.md#req-qua-0045) [REQ-QUA-0046](requirements/QUA.md#req-qua-0046) [REQ-QUA-0047](requirements/QUA.md#req-qua-0047) [REQ-QUA-0048](requirements/QUA.md#req-qua-0048) [REQ-QUA-0049](requirements/QUA.md#req-qua-0049) [REQ-QUA-0050](requirements/QUA.md#req-qua-0050) [REQ-REL-0010](requirements/REL.md#req-rel-0010) [REQ-SEC-0015](requirements/SEC.md#req-sec-0015)
 
 <details><summary>Regeln und Abnahmekriterien</summary>
 
@@ -7985,6 +7985,42 @@ Die Integritätsprüfungen müssen den aktuellen Dateiinhalt und die aktuelle Gi
 
 **Abnahme** Eine gleich lange Änderung bei unveränderter Dateizeit wird auch im selben Prozess erkannt. Wiederholte Verweise, verschachtelte Importe und neu hinzugekommene oder entfernte Vertragsdateien bleiben prüfbar. (UC-0018)
 
+**REQ-QUA-0045 · Devcontainer mit wiederverwendbaren Build-Layern**
+
+Nur das kurze PR-Profil darf passende Build-Layer laden. Vollständige Läufe müssen ohne diesen Import starten. Die Erstellung der Umgebung und die fachlichen Prüfungen bleiben in beiden Profilen verbindlich.
+
+**Abnahme** Nur ein erfolgreich geprüfter Main-Container darf Layer speichern. Basisimage, Containerdefinition, CLI und Runner müssen zum Schlüssel passen. Ein fehlender Cache oder ein unklarer Diff führt zum frischen Aufbau beziehungsweise zum vollen Prüfumfang. (UC-0018)
+
+**REQ-QUA-0046 · Paketinstallation im Container**
+
+Der uv-Cache muss standardmäßig im eingebundenen Arbeitsverzeichnis liegen. Der Container muss die Verknüpfbarkeit prüfen und bei fehlender Unterstützung auf Kopieren ausweichen.
+
+**Abnahme** Beide Wege führen den gesperrten Abgleich der Entwicklungsumgebung aus, räumen die Probe auf und reichen Installationsfehler weiter. Cachezustand, Linkprobe und Installationszeit sind im Log erkennbar. (UC-0018)
+
+**REQ-QUA-0047 · Laufzeitbasierte Mutationsprüfung**
+
+Validate muss vier isolierte Mutationsprüfungen parallel zulassen und bekannte längere Fälle bevorzugen. Zeitdaten dürfen ausschließlich die Reihenfolge beeinflussen.
+
+**Abnahme** Ohne brauchbare Zeitdaten laufen alle gewählten Fälle. Basis, fachlicher Fehlernachweis und eindeutige Zuordnung der Ergebnisse bleiben unabhängig von Start- und Abschlussreihenfolge erhalten. (UC-0018)
+
+**REQ-QUA-0048 · Reproduzierbare Chromium-Prüfung**
+
+Validate muss die zur Playwright-Version passende Headless-Shell verwenden und die Bestätigungsfrist der Modulauswahl mit einer kontrollierten Uhr prüfen.
+
+**Abnahme** Nach 4.999 ms wartet die Karte auf Bestätigung. Nach 5.000 ms meldet sie die fehlende Bestätigung und zeigt die vorherige Auswahl. Alle Breiten, Farbschemata, Zoomstufen und Eingabemethoden bleiben geprüft. (UC-0018)
+
+**REQ-QUA-0049 · Getrennte Typprüfungen und schlanke Testsammlung**
+
+Validate darf für die reguläre Typprüfung kompatible mypy-Daten verwenden. Die unabhängige Typbaseline muss frisch entstehen. Portable Testmodule sollen Recorder-Importe bis zur Ausführung zurückstellen.
+
+**Abnahme** Betriebssystem, Architektur, Python-Vorgabe, Konfiguration und Lockfile grenzen den Cache ein. Die Baseline liest keine inkrementellen Ergebnisse. Das Verschieben der Recorder-Importe erhält die vollständige Testauswahl. (UC-0018)
+
+**REQ-QUA-0050 · Vergleichbare Validate-Laufzeiten**
+
+Nach Validate muss ein separater, beratender Bericht die Dauer des Workflows, die einzelnen Jobzeiten und deren Summe mit fünf passenden früheren Läufen vergleichen.
+
+**Abnahme** Nur erfolgreiche Erstversuche mit gleichem Auslöser, Containerprofil und Jobumfang zählen. Fehlende Messwerte und zu wenige Referenzen bleiben sichtbar. Der Bericht verarbeitet ausschließlich technische Metadaten, führt keinen PR-Code aus und beeinflusst die Freigabe nicht. (UC-0018)
+
 **REQ-REL-0010 · Validierter Freigabestand**
 
 Die Freigabeprüfung muss Versionsgleichheit, passende SPEC und Changelog sowie den erfolgreichen aktuellen Validate-Push-Lauf des exakt freizugebenden Main-Commits verlangen.
@@ -8089,6 +8125,30 @@ einen Kartentest aus. Bei Änderungen des Containers, des Setups, der
 Abhängigkeiten oder des Workflows prüft er die volle portable Suite mit
 Lint und Typprüfung. Das gilt auch für Main-Pushes, geplante und manuelle
 Validate-Läufe. Scheitert die Bestimmung des PR-Diffs, läuft die volle Prüfung.
+
+Der Devcontainer baut und startet einmal. Nur das kurze PR-Profil darf
+BuildKit-Layer aus einem geprüften Main-Build übernehmen. Der Schlüssel
+enthält den Digest des Basisimages, die Containerdateien, die CLI-Version
+und die Runner-Plattform. Bei fehlender Unterstützung oder einem Cache-Miss
+wird frisch gebaut. Der Paketcache liegt standardmäßig im Workspace.
+Eine Linkprobe entscheidet, ob uv auf Kopieren ausweichen muss.
+Setup und Prüfungen laufen unabhängig vom Cachezustand.
+
+Validate plant bis zu vier isolierte Mutationen gleichzeitig. Frühere
+erfolgreiche Messungen priorisieren längere Fälle. Sie ersetzen keinen
+Nachweis. Die Browserprüfung installiert die zur Playwright-Version passende
+Chromium-Headless-Shell und prüft das Bestätigungszeitlimit bei 4.999 und
+5.000 ms mit einer eigenen Uhr. Die reguläre mypy-Prüfung darf frühere
+Analysen verwenden, die separate Typbaseline läuft ohne inkrementelle Daten.
+Recorder-Importe in portablen Testmodulen erfolgen erst bei Bedarf.
+
+Der separate Zeitbericht nutzt ausschließlich GitHub-Metadaten. Er misst vom
+Start des Workflow-Laufs bis zum Ende des letzten ausgeführten Jobs und
+weist Jobzeiten sowie deren Summe getrennt aus. Die Summe ist keine
+Abrechnung. Bis zu 24 Kandidaten desselben Auslösers werden geprüft.
+Fünf frühere erfolgreiche Erstversuche mit gleichem Containerprofil und
+gleicher Jobauswahl bilden die Referenzmediane. Ohne diesen Nachweis gibt
+es keinen Median. Das Ziel von 90 s für gewöhnliche PRs ist ein Hinweis.
 
 **Lokale Prüfprofile gemäß [ADR-0031](adr/ADR-0031-ci-pruefprofile.md)**
 

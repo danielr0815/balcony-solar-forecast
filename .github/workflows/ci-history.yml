@@ -1,0 +1,37 @@
+name: Validate timing report
+
+on:
+  workflow_run:
+    workflows: [Validate]
+    types: [completed]
+
+# Read metadata only. Never check out a PR head or consume PR artifacts.
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  compare:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Compare completed Validate attempts
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VALIDATE_RUN_ID: ${{ github.event.workflow_run.id }}
+          VALIDATE_RUN_ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
+        run: >-
+          python3 -I scripts/ci_history.py --repo "$GITHUB_REPOSITORY"
+          --run-id "$VALIDATE_RUN_ID" --run-attempt "$VALIDATE_RUN_ATTEMPT"
+          --json "$RUNNER_TEMP/validate-history.json" --summary "$GITHUB_STEP_SUMMARY"
+      - name: Upload timing comparison
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
+        with:
+          name: validate-history
+          path: ${{ runner.temp }}/validate-history.json
+          if-no-files-found: error

@@ -226,6 +226,21 @@ or workflow changes and all main, scheduled or manual runs use the full
 container checks. The release guard still expects a green Validate push run
 for the exact main commit.
 
+Only smoke PRs restore matching container layers from a successful main
+build. A cache miss triggers a fresh build. The container probes hardlinks
+before installing dependencies. Regular mypy analysis can reuse compatible
+data. The independent type baseline always runs from scratch.
+Validate uses four mutation workers with `--timings scripts/mutation_timings.json`.
+Update the durations from a successful complete report when the case mix
+changes. Missing durations never exclude cases. Browser CI installs only
+the matching Chromium headless shell and checks both sides of the selection
+timeout using a separate browser clock.
+
+After Validate, the read-only **Validate timing report** compares elapsed
+time and job durations against five earlier comparable first attempts. Check
+its summary or the `validate-history` JSON artifact for the sample size,
+excluded runs and medians. Timing differences are advisory.
+
 Test intent determines the evidence (see CLAUDE rule 6): bugfix tests fail
 semantically on the previous implementation; feature tests check the new
 contract; refactor tests compare old and new behavior. Characterization and

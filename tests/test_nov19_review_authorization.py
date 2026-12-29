@@ -6,8 +6,6 @@ import pytest
 
 pytest.importorskip("homeassistant")
 
-from homeassistant.components import recorder
-from homeassistant.components.recorder import statistics
 from homeassistant.helpers import entity_registry
 from homeassistant.util import dt as dt_util
 
@@ -38,6 +36,9 @@ def test_available_total_exposes_no_module_bindings():
 
 @pytest.mark.parametrize("revoke", [None, "sensor.readable", "sensor.total", "outage", "no_meter", "complete", "bad_unit"])
 async def test_history_checks_each_source_and_rechecks_permissions(monkeypatch, revoke):
+    from homeassistant.components import recorder
+    from homeassistant.components.recorder import statistics
+
     coord = SimpleNamespace(_site=SimpleNamespace(planes=(
         PlaneConfig("Readable", 180.0, 0.0, 400.0, actual_entity="sensor.readable"),
         PlaneConfig("Hidden", 180.0, 0.0, 500.0, actual_entity="sensor.hidden"),
@@ -109,6 +110,9 @@ async def test_history_checks_each_source_and_rechecks_permissions(monkeypatch, 
 
 
 async def test_history_rejects_more_than_eight_days_before_recorder_access(monkeypatch):
+    from homeassistant.components import recorder
+    from homeassistant.components.recorder import statistics
+
     coord = SimpleNamespace(_site=SimpleNamespace(planes=(
         PlaneConfig("Readable", 180.0, 0.0, 400.0, actual_entity="sensor.readable"),
     )))

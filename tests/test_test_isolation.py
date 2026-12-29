@@ -1,4 +1,4 @@
-"""Enforce independent test modules (REQ-QUA-0039)."""
+"""Enforce independent test modules and lightweight portable collection."""
 
 import ast
 from collections import deque
@@ -6,7 +6,7 @@ from importlib.util import resolve_name
 from pathlib import Path
 
 
-def _imports(tree):
+def _imports(tree, *, module_scope_only=False):
     # Imports are statements. Expressions and their descendants cannot contain
     # them, so the breadth-first scan needs only statements and body holders.
     pending = deque(tree.body)
@@ -14,6 +14,8 @@ def _imports(tree):
         node = pending.popleft()
         if isinstance(node, (ast.Import, ast.ImportFrom)):
             yield node
+        if module_scope_only and isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            continue
         pending.extend(child for child in ast.iter_child_nodes(node)
                        if isinstance(child, (ast.stmt, ast.ExceptHandler, ast.match_case)))
 
@@ -54,6 +56,27 @@ def test_test_modules_are_not_imported():
     assert not violations, "Move shared code to tests/helpers/:\n" + "\n".join(
         f"{path}:{line} imports {target}" for path, line, target in violations
     )
+
+
+def test_portable_collection_defers_recorder_imports():
+    root = Path(__file__).parent
+    components = "homeassistant.components"
+    recorder = f"{components}.recorder"
+    violations = []
+    for path in sorted(root.rglob("*.py")):
+        if path.is_relative_to(root / "integration"):
+            continue
+        source = path.read_bytes()
+        if components.encode() not in source or b"recorder" not in source:
+            continue
+        for node in _imports(ast.parse(source), module_scope_only=True):
+            if isinstance(node, ast.ImportFrom):
+                targets = [node.module or "", *(f"{node.module}.{alias.name}" for alias in node.names)]
+            else:
+                targets = [alias.name for alias in node.names]
+            if any(target == recorder or target.startswith(f"{recorder}.") for target in targets):
+                violations.append(f"{path.relative_to(root)}:{node.lineno}")
+    assert not violations, "Move Recorder imports into the functions that use them:\n" + "\n".join(violations)
 
 
 def test_import_guard_detects_test_modules(tmp_path):

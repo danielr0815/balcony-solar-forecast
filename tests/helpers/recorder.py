@@ -1,10 +1,10 @@
 """Portable Recorder fixtures for metadata and interval power statistics."""
 from datetime import timedelta
 
-from homeassistant.components.recorder.models import StatisticMeanType
-
 
 def power_metadata(_hass, *, statistic_ids):
+    from homeassistant.components.recorder.models import StatisticMeanType
+
     return {
         entity: (index, {"mean_type": StatisticMeanType.ARITHMETIC,
                          "unit_class": "power", "unit_of_measurement": "W"})

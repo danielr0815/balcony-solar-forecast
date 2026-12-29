@@ -21,7 +21,7 @@ Abschnittsverträge bündeln den Kontext. Nur Einzelregeln benennen konkrete Abn
 | [MSR](MSR.md) | Messwerte | 20 |
 | [PER](PER.md) | Effizienz | 7 |
 | [PHY](PHY.md) | Physik | 29 |
-| [QUA](QUA.md) | Qualität | 37 |
+| [QUA](QUA.md) | Qualität | 43 |
 | [REL](REL.md) | Auslieferung | 12 |
 | [SEC](SEC.md) | Schutz und Berechtigungen | 16 |
 | [STO](STO.md) | Persistenz | 41 |
@@ -103,7 +103,7 @@ Abschnittsverträge bündeln den Kontext. Nur Einzelregeln benennen konkrete Abn
 
 ### UC-0018 · Änderung prüfen und ausliefern
 
-[REQ-CFG-0037](CFG.md#req-cfg-0037) [REQ-CFG-0038](CFG.md#req-cfg-0038) [REQ-EVA-0027](EVA.md#req-eva-0027) [REQ-EVA-0028](EVA.md#req-eva-0028) [REQ-EVA-0029](EVA.md#req-eva-0029) [REQ-EVA-0040](EVA.md#req-eva-0040) [REQ-QUA-0001](QUA.md#req-qua-0001) [REQ-QUA-0002](QUA.md#req-qua-0002) [REQ-QUA-0003](QUA.md#req-qua-0003) [REQ-QUA-0004](QUA.md#req-qua-0004) [REQ-QUA-0005](QUA.md#req-qua-0005) [REQ-QUA-0006](QUA.md#req-qua-0006) [REQ-QUA-0007](QUA.md#req-qua-0007) [REQ-QUA-0008](QUA.md#req-qua-0008) [REQ-QUA-0009](QUA.md#req-qua-0009) [REQ-QUA-0010](QUA.md#req-qua-0010) [REQ-QUA-0011](QUA.md#req-qua-0011) [REQ-QUA-0013](QUA.md#req-qua-0013) [REQ-QUA-0014](QUA.md#req-qua-0014) [REQ-QUA-0015](QUA.md#req-qua-0015) [REQ-QUA-0016](QUA.md#req-qua-0016) [REQ-QUA-0017](QUA.md#req-qua-0017) [REQ-QUA-0018](QUA.md#req-qua-0018) [REQ-QUA-0019](QUA.md#req-qua-0019) [REQ-QUA-0020](QUA.md#req-qua-0020) [REQ-QUA-0021](QUA.md#req-qua-0021) [REQ-QUA-0022](QUA.md#req-qua-0022) [REQ-QUA-0023](QUA.md#req-qua-0023) [REQ-QUA-0024](QUA.md#req-qua-0024) [REQ-QUA-0025](QUA.md#req-qua-0025) [REQ-QUA-0033](QUA.md#req-qua-0033) [REQ-QUA-0034](QUA.md#req-qua-0034) [REQ-QUA-0035](QUA.md#req-qua-0035) [REQ-QUA-0036](QUA.md#req-qua-0036) [REQ-QUA-0037](QUA.md#req-qua-0037) [REQ-QUA-0038](QUA.md#req-qua-0038) [REQ-QUA-0039](QUA.md#req-qua-0039) [REQ-QUA-0040](QUA.md#req-qua-0040) [REQ-QUA-0041](QUA.md#req-qua-0041) [REQ-QUA-0042](QUA.md#req-qua-0042) [REQ-QUA-0043](QUA.md#req-qua-0043) [REQ-QUA-0044](QUA.md#req-qua-0044) [REQ-REL-0001](REL.md#req-rel-0001) [REQ-REL-0010](REL.md#req-rel-0010) [REQ-SEC-0015](SEC.md#req-sec-0015) [REQ-QUA-0026](../SPEC.md#req-qua-0026) [REQ-QUA-0027](../SPEC.md#req-qua-0027) [REQ-QUA-0028](../SPEC.md#req-qua-0028) [REQ-QUA-0029](../SPEC.md#req-qua-0029) [REQ-QUA-0030](../SPEC.md#req-qua-0030) [REQ-CFG-0052](../SPEC.md#req-cfg-0052) [REQ-QUA-0032](../SPEC.md#req-qua-0032)
+[REQ-CFG-0037](CFG.md#req-cfg-0037) [REQ-CFG-0038](CFG.md#req-cfg-0038) [REQ-EVA-0027](EVA.md#req-eva-0027) [REQ-EVA-0028](EVA.md#req-eva-0028) [REQ-EVA-0029](EVA.md#req-eva-0029) [REQ-EVA-0040](EVA.md#req-eva-0040) [REQ-QUA-0001](QUA.md#req-qua-0001) [REQ-QUA-0002](QUA.md#req-qua-0002) [REQ-QUA-0003](QUA.md#req-qua-0003) [REQ-QUA-0004](QUA.md#req-qua-0004) [REQ-QUA-0005](QUA.md#req-qua-0005) [REQ-QUA-0006](QUA.md#req-qua-0006) [REQ-QUA-0007](QUA.md#req-qua-0007) [REQ-QUA-0008](QUA.md#req-qua-0008) [REQ-QUA-0009](QUA.md#req-qua-0009) [REQ-QUA-0010](QUA.md#req-qua-0010) [REQ-QUA-0011](QUA.md#req-qua-0011) [REQ-QUA-0013](QUA.md#req-qua-0013) [REQ-QUA-0014](QUA.md#req-qua-0014) [REQ-QUA-0015](QUA.md#req-qua-0015) [REQ-QUA-0016](QUA.md#req-qua-0016) [REQ-QUA-0017](QUA.md#req-qua-0017) [REQ-QUA-0018](QUA.md#req-qua-0018) [REQ-QUA-0019](QUA.md#req-qua-0019) [REQ-QUA-0020](QUA.md#req-qua-0020) [REQ-QUA-0021](QUA.md#req-qua-0021) [REQ-QUA-0022](QUA.md#req-qua-0022) [REQ-QUA-0023](QUA.md#req-qua-0023) [REQ-QUA-0024](QUA.md#req-qua-0024) [REQ-QUA-0025](QUA.md#req-qua-0025) [REQ-QUA-0033](QUA.md#req-qua-0033) [REQ-QUA-0034](QUA.md#req-qua-0034) [REQ-QUA-0035](QUA.md#req-qua-0035) [REQ-QUA-0036](QUA.md#req-qua-0036) [REQ-QUA-0037](QUA.md#req-qua-0037) [REQ-QUA-0038](QUA.md#req-qua-0038) [REQ-QUA-0039](QUA.md#req-qua-0039) [REQ-QUA-0040](QUA.md#req-qua-0040) [REQ-QUA-0041](QUA.md#req-qua-0041) [REQ-QUA-0042](QUA.md#req-qua-0042) [REQ-QUA-0043](QUA.md#req-qua-0043) [REQ-QUA-0044](QUA.md#req-qua-0044) [REQ-QUA-0045](QUA.md#req-qua-0045) [REQ-QUA-0046](QUA.md#req-qua-0046) [REQ-QUA-0047](QUA.md#req-qua-0047) [REQ-QUA-0048](QUA.md#req-qua-0048) [REQ-QUA-0049](QUA.md#req-qua-0049) [REQ-QUA-0050](QUA.md#req-qua-0050) [REQ-REL-0001](REL.md#req-rel-0001) [REQ-REL-0010](REL.md#req-rel-0010) [REQ-SEC-0015](SEC.md#req-sec-0015) [REQ-QUA-0026](../SPEC.md#req-qua-0026) [REQ-QUA-0027](../SPEC.md#req-qua-0027) [REQ-QUA-0028](../SPEC.md#req-qua-0028) [REQ-QUA-0029](../SPEC.md#req-qua-0029) [REQ-QUA-0030](../SPEC.md#req-qua-0030) [REQ-CFG-0052](../SPEC.md#req-cfg-0052) [REQ-QUA-0032](../SPEC.md#req-qua-0032)
 
 ### UC-0019 · Anlage in Betrieb prüfen
 
@@ -563,12 +563,18 @@ Zuordnungen zeigen den fachlichen Bezug. Die Testzahl ist kein Nachweis bestande
 | [REQ-QUA-0036](QUA.md#req-qua-0036) | DOM für Kartentests | 21 | 1 | 2 |  |
 | [REQ-QUA-0037](QUA.md#req-qua-0037) | Änderungsabhängige Regression | 21 | 6 | 13 | [ADR-0031](../../docs/adr/ADR-0031-ci-pruefprofile.md) |
 | [REQ-QUA-0038](QUA.md#req-qua-0038) | Begrenzte Prüfaussage | 21 | 5 | 2 | [ADR-0031](../../docs/adr/ADR-0031-ci-pruefprofile.md) |
-| [REQ-QUA-0039](QUA.md#req-qua-0039) | Isolierte Tests | 21 | 4 | 4 | [ADR-0031](../../docs/adr/ADR-0031-ci-pruefprofile.md) |
+| [REQ-QUA-0039](QUA.md#req-qua-0039) | Isolierte Tests | 21 | 4 | 5 | [ADR-0031](../../docs/adr/ADR-0031-ci-pruefprofile.md) |
 | [REQ-QUA-0040](QUA.md#req-qua-0040) | Auswahlwirksamkeit und Mutationsisolation | 21 | 5 | 32 | [ADR-0031](../../docs/adr/ADR-0031-ci-pruefprofile.md) |
-| [REQ-QUA-0041](QUA.md#req-qua-0041) | Laufzeitnachweise | 21 | 7 | 26 | [ADR-0031](../../docs/adr/ADR-0031-ci-pruefprofile.md) |
+| [REQ-QUA-0041](QUA.md#req-qua-0041) | Laufzeitnachweise | 21 | 7 | 35 | [ADR-0031](../../docs/adr/ADR-0031-ci-pruefprofile.md) |
 | [REQ-QUA-0042](QUA.md#req-qua-0042) | Kurze Prognoseregression | 21 | 2 | 11 | [ADR-0031](../../docs/adr/ADR-0031-ci-pruefprofile.md) |
 | [REQ-QUA-0043](QUA.md#req-qua-0043) | Vollständige parallele Testausführung | 21 | 8 | 7 | [ADR-0031](../../docs/adr/ADR-0031-ci-pruefprofile.md) |
 | [REQ-QUA-0044](QUA.md#req-qua-0044) | Aktualität der Vertragsprüfungen | 21 | 11 | 9 | [ADR-0031](../../docs/adr/ADR-0031-ci-pruefprofile.md) |
+| [REQ-QUA-0045](QUA.md#req-qua-0045) | Devcontainer mit wiederverwendbaren Build-Layern | 21 | 4 | 5 | [ADR-0031](../../docs/adr/ADR-0031-ci-pruefprofile.md) |
+| [REQ-QUA-0046](QUA.md#req-qua-0046) | Paketinstallation im Container | 21 | 3 | 1 | [ADR-0031](../../docs/adr/ADR-0031-ci-pruefprofile.md) |
+| [REQ-QUA-0047](QUA.md#req-qua-0047) | Laufzeitbasierte Mutationsprüfung | 21 | 7 | 5 | [ADR-0031](../../docs/adr/ADR-0031-ci-pruefprofile.md) |
+| [REQ-QUA-0048](QUA.md#req-qua-0048) | Reproduzierbare Chromium-Prüfung | 21 | 2 | 4 | [ADR-0031](../../docs/adr/ADR-0031-ci-pruefprofile.md) |
+| [REQ-QUA-0049](QUA.md#req-qua-0049) | Getrennte Typprüfungen und schlanke Testsammlung | 21 | 4 | 2 | [ADR-0031](../../docs/adr/ADR-0031-ci-pruefprofile.md) |
+| [REQ-QUA-0050](QUA.md#req-qua-0050) | Vergleichbare Validate-Laufzeiten | 21 | 8 | 10 | [ADR-0031](../../docs/adr/ADR-0031-ci-pruefprofile.md) |
 | [REQ-REL-0001](REL.md#req-rel-0001) | Kopfversion | 1.1 | 2 | 2 |  |
 | [REQ-REL-0002](REL.md#req-rel-0002) | Ensembleausfall und Opt-in | 11.3 | 1 | 5 |  |
 | [REQ-REL-0003](REL.md#req-rel-0003) | Exklusive Bootstrap-Arbeit | 12.2 | 3 | 6 |  |
@@ -653,8 +659,8 @@ Zuordnungen zeigen den fachlichen Bezug. Die Testzahl ist kein Nachweis bestande
 | [REQ-UI-0005](UI.md#req-ui-0005) | Dashboard und Karten | 18 | 4 | 6 |  |
 | [REQ-UI-0006](UI.md#req-ui-0006) | Referenzvorlage mit Bordmitteln | 18.1 | 1 | 8 |  |
 | [REQ-UI-0007](UI.md#req-ui-0007) | Lokalisierte Installation | 18.2 | 8 | 6 |  |
-| [REQ-UI-0008](UI.md#req-ui-0008) | Verschattungsprofil-Karte | 18.3 | 2 | 2 | [ADR-0025](../../docs/adr/ADR-0025-stabile-modulidentitaet-und-anzeigenamen.md) |
-| [REQ-UI-0009](UI.md#req-ui-0009) | Modulmessung neben ausgegebener Prognose | 18.4 | 5 | 3 | [ADR-0024](../../docs/adr/ADR-0024-postclip-korrekturen-und-positive-himmelsintegration.md) [ADR-0025](../../docs/adr/ADR-0025-stabile-modulidentitaet-und-anzeigenamen.md) |
+| [REQ-UI-0008](UI.md#req-ui-0008) | Verschattungsprofil-Karte | 18.3 | 2 | 3 | [ADR-0025](../../docs/adr/ADR-0025-stabile-modulidentitaet-und-anzeigenamen.md) |
+| [REQ-UI-0009](UI.md#req-ui-0009) | Modulmessung neben ausgegebener Prognose | 18.4 | 5 | 4 | [ADR-0024](../../docs/adr/ADR-0024-postclip-korrekturen-und-positive-himmelsintegration.md) [ADR-0025](../../docs/adr/ADR-0025-stabile-modulidentitaet-und-anzeigenamen.md) |
 | [REQ-UI-0010](UI.md#req-ui-0010) | Passende Vergleichsbasis | 18.1 | 2 | 4 |  |
 | [REQ-UI-0011](UI.md#req-ui-0011) | Aktuelle gebundene Messrollen | 18.2 | 1 | 9 |  |
 | [REQ-UI-0012](UI.md#req-ui-0012) | Lokales Vergleichsdatum | 18.3 | 2 | 4 |  |
@@ -842,4 +848,4 @@ Zuordnungen zeigen den fachlichen Bezug. Die Testzahl ist kein Nachweis bestande
 | [REQ-GEO-0019](../SPEC.md#req-geo-0019) | Abschnittsvertrag §20.1 · Azimut zählt intern ab Nord im Uhrzeigersinn und bleibt bei der Interpolation über den Norddurchgang konsistent. | 20.1 | 5 | 2 |  |
 | [REQ-GEO-0020](../SPEC.md#req-geo-0020) | Abschnittsvertrag §20.2 · Die Neigung zählt von der Horizontalen bei 0° bis zur senkrechten Fassade bei 90°. | 20.2 | 3 | 0 |  |
 | [REQ-QUA-0031](../SPEC.md#req-qua-0031) | Abschnittsvertrag §20.3 · Nach Erstaufbau oder Geometrieänderung prüft der Betreiber Peak-Reihenfolge, Abschattung, Nachtwerte und an zwei bis drei Sonnenständen höchstens 20 % Kanalabweichung. | 20.3 | 1 | 0 |  |
-| [REQ-QUA-0032](../SPEC.md#req-qua-0032) | Abschnittsvertrag §21 · Getrennte Testtage, vergleichbare Messintervalle, Referenzvektoren und Vertragswächter sichern die Bewertung ab. Die Werkzeugtests prüfen Installation, isolierten Browserstart, Freigabe am validierten Stand und Abweichungen von der Typfehler-Baseline. | 21 | 85 | 16 |  |
+| [REQ-QUA-0032](../SPEC.md#req-qua-0032) | Abschnittsvertrag §21 · Getrennte Testtage, vergleichbare Messintervalle, Referenzvektoren und Vertragswächter sichern die Bewertung ab. Die Werkzeugtests prüfen Installation, isolierten Browserstart, Freigabe am validierten Stand und Abweichungen von der Typfehler-Baseline. | 21 | 103 | 16 |  |

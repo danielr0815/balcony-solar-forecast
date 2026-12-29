@@ -478,6 +478,17 @@ aufgelöst zu werden.
 | `golden-reproduction` | nächtlich/manuell: Referenzen mit separat gesperrtem pvlib-Environment reproduzieren |
 | `devcontainer` | Container bauen und gezielt prüfen. Volle portable Suite, Ruff und mypy bei Änderungen der Entwicklungsumgebung, auf main sowie bei geplanten und manuellen Läufen |
 
+Nur das kurze Containerprofil darf zum Basisimage und zur Konfiguration
+passende Layer von main einlesen. `.devcontainer/setup.sh` prüft Hardlinks
+und verwendet standardmäßig `.ha-dev/container-uv`. Das vollständige Profil
+startet ohne Layer-Import. Der eigenständige Workflow **Validate timing report**
+vergleicht Workflow-Zeit, Jobzeiten und Jobsekundensumme. Für einen Median
+braucht er fünf passende frühere Erstversuche. Bei Änderungen des Jobnamens
+oder Profils auch die erlaubten Namen und Marker in `scripts/ci_history.py`
+prüfen. Die unverbindlichen Zielwerte liegen bei 75–90 s für gewöhnliche
+Feature-PRs und höchstens 110 s für Release-PRs. Ein volles Profil allein
+identifiziert keinen Release-PR.
+
 `hacs.json` deklariert `2026.3.0`. Der Minimum-Job installiert diese exakte
 Version auf Basis von `uv sync --locked --only-group core-test` und verwendet
 anschließend `--no-sync`, damit uv die Mindestversion beibehält. Den Floor bewusst

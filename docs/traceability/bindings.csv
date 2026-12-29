@@ -7,9 +7,9 @@ TEST-00005,scripts/mutation_smoke.py::learner-admin,REQ-SEC-0010 REQ-QUA-0018,TE
 TEST-00006,scripts/mutation_smoke.py::recorder-dimension,REQ-MSR-0013 REQ-QUA-0018,TEST-01509,14.3 21
 TEST-00007,scripts/mutation_smoke.py::stale-label,REQ-MSR-0011 REQ-QUA-0018,TEST-01191,14.3 21
 TEST-00008,scripts/tests/test_setup_env.ps1,REQ-QUA-0022,,21
-TEST-00009,scripts/validation/browser_cards.mjs::checkLayout,REQ-UX-0008 REQ-UI-0022,,18.3 18.4
+TEST-00009,scripts/validation/browser_cards.mjs::checkLayout,REQ-UX-0008 REQ-UI-0022 REQ-QUA-0048,,18.3 18.4
 TEST-00010,scripts/validation/browser_cards.mjs::checkSummaryCards,REQ-UI-0023 REQ-FCT-0007 REQ-DIA-0029,,14.1 15.5 18.2
-TEST-00011,scripts/validation/browser_cards.mjs::interactions,REQ-UI-0008 REQ-UI-0009,,18.3 18.4
+TEST-00011,scripts/validation/browser_cards.mjs::interactions,REQ-UI-0008 REQ-UI-0009 REQ-QUA-0048,,18.3 18.4
 TEST-00012,tests/core/test_archive_types.py::test_reexports_are_the_same_class_and_annotations_resolve,REQ-STO-0032,,
 TEST-00013,tests/core/test_backfill_math.py::test_accumulate_days_progress_cb_fires_per_calendar_day,REQ-BST-0028,,
 TEST-00014,tests/core/test_backfill_math.py::test_backfill_accumulates_per_plane_even_when_grouped,REQ-LRN-0020,,9.2
@@ -2294,7 +2294,7 @@ TEST-02292,tests/core/test_measurement_regression.py::test_rearm_measured_subset
 TEST-02293,tests/test_mutation_runner.py::test_selection_combines_named_cases_and_groups,REQ-QUA-0040 REQ-QUA-0018,,
 TEST-02294,tests/test_mutation_runner.py::test_cli_rejects_invalid_selection_and_reports_failure,REQ-QUA-0040 REQ-QUA-0018,,
 TEST-02295,tests/test_mutation_runner.py::test_baseline_requires_exact_passing_nodes,REQ-QUA-0040 REQ-QUA-0018,,
-TEST-02296,tests/test_mutation_runner.py::test_parallel_cases_isolate_sources_and_report_each_result,REQ-QUA-0040 REQ-QUA-0018,,
+TEST-02296,tests/test_mutation_runner.py::test_parallel_cases_isolate_sources_and_report_each_result,REQ-QUA-0040 REQ-QUA-0018 REQ-QUA-0047,,
 TEST-02297,tests/test_test_isolation.py::test_test_modules_are_not_imported,REQ-QUA-0039,,
 TEST-02298,tests/test_test_isolation.py::test_import_guard_detects_test_modules,REQ-QUA-0039,,
 TEST-02299,scripts/mutation_smoke.py::ac-conversion-efficiency,REQ-QUA-0018 REQ-QUA-0040 REQ-ELE-0004,TEST-00304,
@@ -2372,3 +2372,25 @@ TEST-02370,tests/test_traceability.py::test_local_python_index_rebuilds_invalid_
 TEST-02371,tests/test_traceability.py::test_local_python_index_refuses_symlink_destination,REQ-QUA-0044 REQ-QUA-0025,,
 TEST-02372,tests/test_timing.py::test_coverage_requires_current_worker_data_after_merge,REQ-QUA-0043 REQ-QUA-0041 REQ-QUA-0017,,
 TEST-02373,tests/test_timing.py::test_portable_keeps_local_geometry_separate_and_requires_both,REQ-QUA-0043 REQ-QUA-0041,,
+TEST-02374,tests/test_ci_history.py::test_selects_five_latest_distinct_comparable_successes,REQ-QUA-0050 REQ-QUA-0041,,
+TEST-02375,tests/test_ci_history.py::test_reports_limited_evidence_and_excludes_changed_job_structure_and_profiles,REQ-QUA-0050 REQ-QUA-0041,,
+TEST-02376,tests/test_ci_history.py::test_unsuccessful_and_retried_runs_do_not_fetch_reference_history,REQ-QUA-0050 REQ-QUA-0041,,
+TEST-02377,tests/test_ci_history.py::test_target_is_advisory_for_successful_smoke_prs_only,REQ-QUA-0050 REQ-QUA-0041,,
+TEST-02378,tests/test_ci_history.py::test_profile_requires_two_unique_terminal_markers,REQ-QUA-0050 REQ-QUA-0041,,
+TEST-02379,tests/test_ci_history.py::test_unknown_job_names_and_arbitrary_metadata_stay_out_of_outputs,REQ-QUA-0050 REQ-QUA-0041,,
+TEST-02380,tests/test_ci_history.py::test_incomplete_or_cross_attempt_current_jobs_cannot_supply_a_workflow_time,REQ-QUA-0050 REQ-QUA-0041,,
+TEST-02381,tests/test_ci_history.py::test_api_budget_and_errors_never_leak_cli_diagnostics,REQ-QUA-0050 REQ-QUA-0041,,
+TEST-02382,tests/test_ci_history.py::test_cli_writes_json_and_appends_markdown_summary,REQ-QUA-0050 REQ-QUA-0041,,
+TEST-02383,tests/test_ci_profiles.py::test_container_scope_defaults_to_full_on_unknown_diff,REQ-QUA-0045,,
+TEST-02384,tests/test_ci_profiles.py::test_container_layer_reuse_only_on_smoke,REQ-QUA-0045,,
+TEST-02385,tests/test_ci_profiles.py::test_container_uv_sync_probes_filesystem_and_propagates_failure,REQ-QUA-0046,,
+TEST-02386,tests/test_ci_profiles.py::test_container_full_and_smoke_checks_do_not_mask_failures,REQ-QUA-0045,,
+TEST-02387,tests/test_ci_profiles.py::test_container_layer_export_is_main_only_and_has_a_fresh_path,REQ-QUA-0045,,
+TEST-02388,tests/test_ci_profiles.py::test_validate_schedules_all_mutations_using_measured_durations,REQ-QUA-0047,,
+TEST-02389,tests/test_ci_profiles.py::test_validate_uses_versioned_shell_and_fresh_type_baseline,REQ-QUA-0048 REQ-QUA-0049,,
+TEST-02390,tests/test_ci_profiles.py::test_history_reads_only_trusted_workflow_code_and_metadata,REQ-QUA-0050 REQ-QUA-0045,,
+TEST-02391,tests/test_mutation_runner.py::test_duplicate_mutation_names_cannot_hide_a_survivor,REQ-QUA-0047,,
+TEST-02392,tests/test_mutation_runner.py::test_timings_prioritize_longest_without_reordering_baseline_or_report,REQ-QUA-0047,,
+TEST-02393,tests/test_mutation_runner.py::test_unavailable_timings_fall_back,REQ-QUA-0047,,
+TEST-02394,tests/test_test_isolation.py::test_portable_collection_defers_recorder_imports,REQ-QUA-0049 REQ-QUA-0039,,
+TEST-02395,scripts/validation/browser_cards.mjs::checkSelectionTimeout,REQ-QUA-0048 REQ-UI-0008 REQ-UI-0009,,

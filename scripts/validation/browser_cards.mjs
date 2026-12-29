@@ -27,11 +27,14 @@ await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
 const contract = JSON.parse(await fs.readFile(path.join(root, "tests/fixtures/measurement_history.json"), "utf8"));
 const historyCommand = "balcony_solar_forecast/measurement_history";
 const pageErrors = [];
-const browser = await chromium.launch({ headless: true, executablePath: chromium.executablePath() });
+// Use Playwright's matching headless shell. CI can omit the full browser.
+const browser = await chromium.launch({ headless: true });
 
-async function mount(page) {
+async function mount(page, controlTimers = false) {
   page.on("pageerror", (error) => pageErrors.push(error.message));
-  await page.clock.setFixedTime(new Date("2025-10-26T14:10:00Z"));
+  const now = new Date("2025-10-26T14:10:00Z");
+  if (controlTimers) await page.clock.install({ time: now });
+  else await page.clock.setFixedTime(now);
   await page.goto(`http://127.0.0.1:${server.address().port}`);
   await page.evaluate(async ({ contract, historyCommand }) => {
     await import("/power_history_card.js");
@@ -246,13 +249,26 @@ async function interactions(page) {
   await shade.locator("#shade-compare").press("Tab");
   await shade.locator("#chart-data summary").first().tap();
   await shade.locator("table").filter({ hasText: "2025-10-21" }).waitFor({ state: "visible" });
-  // A resolved HA action without confirmed entity state must time out, too.
+  assert.deepEqual(await page.evaluate(() => window.scenario.unexpected), []);
+}
+
+async function checkSelectionTimeout(browser) {
+  // Use a fresh context so the layout matrix keeps native timers and a
+  // fixed date regardless of runner load. The service resolves, but the
+  // corresponding entity never confirms the selection. Exercise both edges
+  // of the production timeout without five seconds of real waiting.
+  const page = await browser.newPage({ timezoneId: "UTC" });
+  page.setDefaultTimeout(5000);
+  await mount(page, true);
+  const shade = page.locator("balcony-shade-profile-card");
+  await page.clock.pauseAt(new Date("2025-10-26T14:11:00Z"));
   await shade.locator("#shade-module").selectOption("M2");
-  await page.waitForFunction(() => {
-    const root = document.querySelector("balcony-shade-profile-card").shadowRoot;
-    return /nicht rechtzeitig bestätigt|did not confirm/i.test(root.querySelector("#shade-module-status")?.textContent ?? "")
-      && root.querySelector("#shade-module").value === "M1";
-  }, undefined, { timeout: 8500 });
+  const status = shade.locator("#shade-module-status");
+  await page.clock.runFor(4999);
+  assert.match(await status.textContent(), /(?:Warte auf|Waiting for) Home Assistant: M2/);
+  await page.clock.runFor(1);
+  assert.match(await status.textContent(), /nicht rechtzeitig bestätigt|did not confirm/i);
+  assert.equal(await shade.locator("#shade-module").inputValue(), "M1");
   assert.deepEqual(await page.evaluate(() => window.scenario.unexpected), []);
 }
 
@@ -314,6 +330,7 @@ try {
   await checkLayout(page, 375, false, 1);
   await interactions(page);
   await checkSummaryCards(page);
+  await checkSelectionTimeout(browser);
   assert.deepEqual(pageErrors, []);
   console.log("PASS Chromium: WS, keyboard, touch, permission changes, timeout, 4 widths, 2 themes, 100/200% CSS zoom");
 } finally {

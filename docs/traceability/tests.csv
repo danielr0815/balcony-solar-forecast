@@ -7,9 +7,9 @@ scripts/mutation_smoke.py::learner-admin,19 21,19 21
 scripts/mutation_smoke.py::recorder-dimension,14.3 21,14.3 21
 scripts/mutation_smoke.py::stale-label,14.3 21,14.3 21
 scripts/tests/test_setup_env.ps1,21,21
-scripts/validation/browser_cards.mjs::checkLayout,18.3 18.4,18.3 18.4
+scripts/validation/browser_cards.mjs::checkLayout,18.3 18.4 21,18.3 18.4
 scripts/validation/browser_cards.mjs::checkSummaryCards,18.2 14.1 15.5,14.1 15.5 18.2
-scripts/validation/browser_cards.mjs::interactions,18.3 18.4,18.3 18.4
+scripts/validation/browser_cards.mjs::interactions,18.3 18.4 21,18.3 18.4
 tests/core/test_archive_types.py::test_reexports_are_the_same_class_and_annotations_resolve,16.2,
 tests/core/test_backfill_math.py::test_accumulate_days_progress_cb_fires_per_calendar_day,12.4,
 tests/core/test_backfill_math.py::test_backfill_accumulates_per_plane_even_when_grouped,9.2,9.2
@@ -2372,3 +2372,25 @@ tests/test_traceability.py::test_local_python_index_rebuilds_invalid_entries,21,
 tests/test_traceability.py::test_local_python_index_refuses_symlink_destination,21,
 tests/test_timing.py::test_coverage_requires_current_worker_data_after_merge,21,
 tests/test_timing.py::test_portable_keeps_local_geometry_separate_and_requires_both,21,
+tests/test_ci_history.py::test_selects_five_latest_distinct_comparable_successes,21,
+tests/test_ci_history.py::test_reports_limited_evidence_and_excludes_changed_job_structure_and_profiles,21,
+tests/test_ci_history.py::test_unsuccessful_and_retried_runs_do_not_fetch_reference_history,21,
+tests/test_ci_history.py::test_target_is_advisory_for_successful_smoke_prs_only,21,
+tests/test_ci_history.py::test_profile_requires_two_unique_terminal_markers,21,
+tests/test_ci_history.py::test_unknown_job_names_and_arbitrary_metadata_stay_out_of_outputs,21,
+tests/test_ci_history.py::test_incomplete_or_cross_attempt_current_jobs_cannot_supply_a_workflow_time,21,
+tests/test_ci_history.py::test_api_budget_and_errors_never_leak_cli_diagnostics,21,
+tests/test_ci_history.py::test_cli_writes_json_and_appends_markdown_summary,21,
+tests/test_ci_profiles.py::test_container_scope_defaults_to_full_on_unknown_diff,21,
+tests/test_ci_profiles.py::test_container_layer_reuse_only_on_smoke,21,
+tests/test_ci_profiles.py::test_container_uv_sync_probes_filesystem_and_propagates_failure,21,
+tests/test_ci_profiles.py::test_container_full_and_smoke_checks_do_not_mask_failures,21,
+tests/test_ci_profiles.py::test_container_layer_export_is_main_only_and_has_a_fresh_path,21,
+tests/test_ci_profiles.py::test_validate_schedules_all_mutations_using_measured_durations,21,
+tests/test_ci_profiles.py::test_validate_uses_versioned_shell_and_fresh_type_baseline,21,
+tests/test_ci_profiles.py::test_history_reads_only_trusted_workflow_code_and_metadata,21,
+tests/test_mutation_runner.py::test_duplicate_mutation_names_cannot_hide_a_survivor,21,
+tests/test_mutation_runner.py::test_timings_prioritize_longest_without_reordering_baseline_or_report,21,
+tests/test_mutation_runner.py::test_unavailable_timings_fall_back,21,
+tests/test_test_isolation.py::test_portable_collection_defers_recorder_imports,21,
+scripts/validation/browser_cards.mjs::checkSelectionTimeout,21 18.3 18.4,
