@@ -805,7 +805,7 @@ TEST-00803,tests/harness/cards_regression_harness.mjs::HA day boundary differs f
 TEST-00804,tests/harness/cards_regression_harness.mjs::keyboard focus and expanded details survive card rendering,REQ-UX-0008 REQ-UI-0022,,18.3 18.4
 TEST-00805,tests/harness/cards_regression_harness.mjs::multi-site service and entity scope,REQ-SEC-0006 REQ-UI-0022,,18.3 18.4
 TEST-00806,tests/harness/cards_regression_harness.mjs::shade colour thresholds agree with Python and confidence is observable,REQ-UI-0027,,18.3
-TEST-00807,"tests/harness/cards_regression_harness.mjs::shade controls, accessible labels/table and real compare events",REQ-UX-0008,,18.3
+TEST-00807,"tests/harness/cards_regression_harness.mjs::shade controls, accessible labels/table and real compare events",REQ-UX-0008 REQ-QUA-0039,,18.3
 TEST-00808,tests/harness/cards_regression_harness.mjs::shared registry subscription follows rename/removal and releases on detach,REQ-PER-0003 REQ-UI-0022,,18.3 18.4
 TEST-00809,"tests/harness/cards_regression_harness.mjs::statistics success, error, recovery and empty data remain distinguishable",REQ-UX-0010,,18.4
 TEST-00810,tests/harness/cards_regression_harness.mjs::weekly service outage recovers without recreating card,REQ-UX-0010,,18.4
@@ -1845,7 +1845,7 @@ TEST-01843,tests/test_review_lifecycle.py::test_reset_waits_until_nightly_mutati
 TEST-01844,tests/test_review_lifecycle.py::test_unload_cancels_in_process_bootstrap_before_import,REQ-REL-0003,,12.2
 TEST-01845,tests/test_review_lifecycle.py::test_unload_joins_nightly_before_final_flush,REQ-REL-0007,,16.3
 TEST-01846,tests/test_review_local_edge_evidence.py::test_local_day_needs_only_production_relevant_edge_evidence,REQ-LRN-0064 REQ-EVA-0012 REQ-LRN-0082,,
-TEST-01847,tests/test_review_measurement_quality.py::test_half_hour_timezone_does_not_shift_recorder_solar_midpoints,REQ-PHY-0026 REQ-MSR-0011,,
+TEST-01847,tests/test_review_measurement_quality.py::test_half_hour_timezone_does_not_shift_recorder_solar_midpoints,REQ-PHY-0026 REQ-LRN-0056,,
 TEST-01848,tests/test_review_measurement_quality.py::test_invalid_dc_statistic_quarantines_whole_day,REQ-MSR-0011,,
 TEST-01849,tests/test_review_nightly_evidence.py::test_drift_joins_only_consecutive_dated_losses,REQ-LRN-0067,,
 TEST-01850,tests/test_review_nightly_evidence.py::test_fully_evidenced_zero_is_a_real_model_error,REQ-LRN-0081 REQ-EVA-0003,,
@@ -2183,7 +2183,7 @@ TEST-02181,tests/test_experiment_candidates.py::test_same_day_is_not_two_indepen
 TEST-02182,tests/test_frontend_harness.py::test_card_dom_dispatch_and_focus,REQ-QUA-0036,,21
 TEST-02183,tests/test_nov19_review_authorization.py::test_history_rejects_more_than_eight_days_before_recorder_access,REQ-SEC-0007,,18.4
 TEST-02184,tests/test_replay_benchmark.py::test_error_metrics_preserve_real_zero_and_signed_bias,REQ-EVA-0028,,21
-TEST-02185,tests/test_review_tooling_guards.py::test_portable_ci_actually_invokes_the_coverage_gate,REQ-QUA-0017,,21
+TEST-02185,tests/test_review_tooling_guards.py::test_portable_ci_actually_invokes_the_coverage_gate,REQ-QUA-0017 REQ-QUA-0043,,21
 TEST-02186,tests/test_setup_path.py::test_reload_preserves_bias_but_restarts_intraday_neutral,REQ-LRN-0026,,9.4
 TEST-02187,tests/test_setup_path.py::test_two_entries_share_measurement_source_with_independent_state,REQ-SYS-0003 REQ-SYS-0008,,2
 TEST-02188,tests/test_trace_ids.py::test_section_alone_cannot_cover_a_test_or_link_mutation,REQ-QUA-0025,,21
@@ -2277,3 +2277,98 @@ TEST-02275,tests/harness/cards_production_coverage.mjs::a selected historical da
 TEST-02276,tests/harness/cards_production_coverage.mjs::unavailable curves cannot establish a production window,REQ-UI-0030,,18.4
 TEST-02277,tests/harness/cards_production_coverage.mjs::the live caption uses the site timezone and requires a timestamp with an offset,REQ-UI-0031,,18.4
 TEST-02278,tests/harness/cards_production_coverage.mjs::valid hours on an unknown day stay visible without an inferred recorder outage,REQ-UI-0030,,18.4
+TEST-02279,tests/core/test_forecast_scenarios.py::test_summer_clipping_preserves_distinct_dc_and_ac_energy,REQ-QUA-0042 REQ-ELE-0004 REQ-ELE-0005,,
+TEST-02280,tests/core/test_forecast_scenarios.py::test_winter_low_sun_favors_the_steep_plane_at_noon,REQ-QUA-0042 REQ-PHY-0001,,
+TEST-02281,tests/core/test_forecast_scenarios.py::test_winter_fog_produces_diffuse_power_at_twilight,REQ-QUA-0042 REQ-PHY-0037,,
+TEST-02282,tests/core/test_forecast_scenarios.py::test_passing_clouds_preserve_quarter_hour_power_swings,REQ-QUA-0042 REQ-PHY-0015,,
+TEST-02283,tests/core/test_forecast_scenarios.py::test_afternoon_wall_removes_direct_beam_and_preserves_diffuse_power,REQ-QUA-0042 REQ-GEO-0009 REQ-GEO-0010,,
+TEST-02284,tests/core/test_forecast_scenarios.py::test_inverter_sleep_keeps_night_zero_distinct_from_missing_input,REQ-QUA-0042 REQ-LRN-0117,,
+TEST-02285,tests/core/test_forecast_scenarios.py::test_partial_channel_outage_censors_its_group_only_during_the_loss,REQ-QUA-0042 REQ-LRN-0015,,
+TEST-02286,tests/core/test_forecast_scenarios.py::test_nighttime_foreign_ac_requires_three_closed_dark_intervals,REQ-QUA-0042 REQ-EVA-0056,,
+TEST-02287,tests/core/test_forecast_scenarios.py::test_restart_needs_eight_distinct_intraday_quarters_before_correcting,REQ-QUA-0042 REQ-LRN-0030,,
+TEST-02288,tests/core/test_forecast_scenarios.py::test_dst_preserves_quarter_energy_and_distinct_utc_hours,REQ-QUA-0042 REQ-FCT-0004,,
+TEST-02289,tests/core/test_forecast_scenarios.py::test_metered_model_reducer_selects_each_issued_layer_without_guessing_gaps,REQ-QUA-0042 REQ-LRN-0016,,
+TEST-02290,tests/core/test_measurement_regression.py::test_night_guard_sign_threshold_and_closed_interval,REQ-EVA-0056,,
+TEST-02291,tests/core/test_measurement_regression.py::test_closed_ac_prefix_does_not_bridge_invalid_or_missing_measurements,REQ-FCT-0006,,
+TEST-02292,tests/core/test_measurement_regression.py::test_rearm_measured_subset_and_peak_order,REQ-LRN-0029 REQ-MSR-0005,,
+TEST-02293,tests/test_mutation_runner.py::test_selection_combines_named_cases_and_groups,REQ-QUA-0040 REQ-QUA-0018,,
+TEST-02294,tests/test_mutation_runner.py::test_cli_rejects_invalid_selection_and_reports_failure,REQ-QUA-0040 REQ-QUA-0018,,
+TEST-02295,tests/test_mutation_runner.py::test_baseline_requires_exact_passing_nodes,REQ-QUA-0040 REQ-QUA-0018,,
+TEST-02296,tests/test_mutation_runner.py::test_parallel_cases_isolate_sources_and_report_each_result,REQ-QUA-0040 REQ-QUA-0018,,
+TEST-02297,tests/test_test_isolation.py::test_test_modules_are_not_imported,REQ-QUA-0039,,
+TEST-02298,tests/test_test_isolation.py::test_import_guard_detects_test_modules,REQ-QUA-0039,,
+TEST-02299,scripts/mutation_smoke.py::ac-conversion-efficiency,REQ-QUA-0018 REQ-QUA-0040 REQ-ELE-0004,TEST-00304,
+TEST-02300,scripts/mutation_smoke.py::dc-clip-uses-ac-limit,REQ-QUA-0018 REQ-QUA-0040 REQ-ELE-0005,TEST-00297,
+TEST-02301,scripts/mutation_smoke.py::ac-band-exceeds-ceiling,REQ-QUA-0018 REQ-QUA-0040 REQ-UNC-0001 REQ-UNC-0009,TEST-00293,
+TEST-02302,scripts/mutation_smoke.py::weak-signal-full-strength,REQ-QUA-0018 REQ-QUA-0040 REQ-LRN-0119,TEST-02262,
+TEST-02303,scripts/mutation_smoke.py::weak-signal-use-maximum,REQ-QUA-0018 REQ-QUA-0040 REQ-LRN-0119,TEST-02263,
+TEST-02304,scripts/mutation_smoke.py::weak-signal-conflicting-ratios,REQ-QUA-0018 REQ-QUA-0040 REQ-LRN-0119,TEST-02267,
+TEST-02305,scripts/mutation_smoke.py::weak-signal-expired-window,REQ-QUA-0018 REQ-QUA-0040 REQ-LRN-0119,TEST-02265,
+TEST-02306,scripts/mutation_smoke.py::weak-signal-denominator-at-floor,REQ-QUA-0018 REQ-QUA-0040 REQ-LRN-0119,TEST-02269,
+TEST-02307,scripts/mutation_smoke.py::weak-signal-half-regular,REQ-QUA-0018 REQ-QUA-0040 REQ-LRN-0119,TEST-02268,
+TEST-02308,scripts/mutation_smoke.py::intraday-future-label,REQ-QUA-0018 REQ-QUA-0040 REQ-LRN-0088,TEST-00148,
+TEST-02309,scripts/mutation_smoke.py::duplicate-recorder-bin-keeps-value,REQ-QUA-0018 REQ-QUA-0040 REQ-MSR-0004,TEST-01855,
+TEST-02310,scripts/mutation_smoke.py::recorder-edge-ignores-maximum,REQ-QUA-0018 REQ-QUA-0040 REQ-MSR-0005,TEST-01854,
+TEST-02311,scripts/mutation_smoke.py::eta-calibration-folds-outliers,REQ-QUA-0018 REQ-QUA-0040 REQ-LRN-0051,TEST-00479,
+TEST-02312,scripts/mutation_smoke.py::eta-minimum-load-is-excluded,REQ-QUA-0018 REQ-QUA-0040 REQ-LRN-0049,TEST-00461,
+TEST-02313,scripts/mutation_smoke.py::repeat-training-day,REQ-QUA-0018 REQ-QUA-0040 REQ-LRN-0061,TEST-02153,
+TEST-02314,scripts/mutation_smoke.py::consume-day-without-actuals,REQ-QUA-0018 REQ-QUA-0040 REQ-LRN-0060 REQ-LRN-0061,TEST-02149,
+TEST-02315,scripts/mutation_smoke.py::train-empirical-on-collapse,REQ-QUA-0018 REQ-QUA-0040 REQ-LRN-0070,TEST-01227,
+TEST-02316,scripts/mutation_smoke.py::auto-disable-loses-bias-rollback,REQ-QUA-0018 REQ-QUA-0040 REQ-LRN-0069 REQ-LRN-0065,TEST-02148,
+TEST-02317,scripts/mutation_smoke.py::auto-disable-keeps-dependent-quantiles,REQ-QUA-0018 REQ-QUA-0040 REQ-LRN-0046,TEST-01226,
+TEST-02318,scripts/mutation_smoke.py::slow-disable-sticks-after-reenable,REQ-QUA-0018 REQ-QUA-0040 REQ-LRN-0067,TEST-01527,
+TEST-02319,scripts/mutation_smoke.py::intraday-ignores-shademap,REQ-QUA-0018 REQ-QUA-0040 REQ-LRN-0031,TEST-01237,
+TEST-02320,scripts/mutation_smoke.py::train-on-old-model,REQ-QUA-0018 REQ-QUA-0040 REQ-LRN-0059,TEST-01565,
+TEST-02321,scripts/mutation_smoke.py::quantile-training-keeps-old-bins,REQ-QUA-0018 REQ-QUA-0040 REQ-UNC-0005,TEST-00208,
+TEST-02322,scripts/mutation_smoke.py::quantile-one-day-counts-as-mature,REQ-QUA-0018 REQ-QUA-0040 REQ-UNC-0006,TEST-00536,
+TEST-02323,scripts/mutation_smoke.py::ensemble-narrows-trained-band,REQ-QUA-0018 REQ-QUA-0040 REQ-UNC-0002 REQ-UNC-0011,TEST-00380,
+TEST-02324,scripts/mutation_smoke.py::utc-hour-midpoint-at-start,REQ-QUA-0018 REQ-QUA-0040 REQ-LRN-0056,TEST-01847,
+TEST-02325,tests/test_benchmark.py::test_benchmark_records_five_runs_and_compares_baselines,REQ-QUA-0041,,
+TEST-02326,tests/test_benchmark.py::test_benchmark_failure_excludes_median_but_keeps_logs,REQ-QUA-0041,,
+TEST-02327,tests/test_benchmark.py::test_benchmark_invalidates_checkout_change,REQ-QUA-0041,,
+TEST-02328,tests/test_benchmark.py::test_benchmark_records_missing_prerequisites,REQ-QUA-0041,,
+TEST-02329,tests/test_impact.py::test_diff_combines_index_worktree_new_tests_and_base,REQ-QUA-0037,,
+TEST-02330,tests/test_impact.py::test_deleted_symbols_and_decorated_methods_use_both_diff_sides,REQ-QUA-0037,,
+TEST-02331,tests/test_impact.py::test_fallback_is_bounded_and_never_accepted_as_feature,REQ-QUA-0037 REQ-QUA-0038,,
+TEST-02332,tests/test_impact.py::test_manual_focus_is_visible_and_ha_has_own_process,REQ-QUA-0037,,
+TEST-02333,tests/test_impact.py::test_preview_never_invokes_pytest,REQ-QUA-0037,,
+TEST-02334,tests/test_impact.py::test_historical_regressions_and_card_scope,REQ-QUA-0037,,
+TEST-02335,tests/test_impact.py::test_every_mutation_selects_its_own_regression,REQ-QUA-0037 REQ-QUA-0040,,
+TEST-02336,tests/test_impact.py::test_incomplete_run_cannot_silently_pass,REQ-QUA-0037 REQ-QUA-0038,,
+TEST-02337,tests/test_impact.py::test_focus_separates_lifecycle_and_portable,REQ-QUA-0037,,
+TEST-02338,tests/test_pr_profile.py::test_pr_plan_runs_portable_and_lifecycle_with_separate_caches,REQ-QUA-0041,,
+TEST-02339,tests/test_pr_profile.py::test_pr_plan_blocks_missing_node_and_unsupported_ha,REQ-QUA-0041,,
+TEST-02340,tests/test_pr_profile.py::test_pr_statement_gate_consumes_only_this_successful_suite,REQ-QUA-0041,,
+TEST-02341,tests/test_pr_profile.py::test_pr_check_records_full_process_output_and_failed_exit,REQ-QUA-0041,,
+TEST-02342,tests/test_timing.py::test_report_preserves_phases_and_hides_public_parameter_values,REQ-QUA-0041,,
+TEST-02343,tests/test_timing.py::test_failed_phase_or_empty_run_cannot_give_positive_evidence,REQ-QUA-0041,,
+TEST-02344,tests/test_timing.py::test_skips_and_unexecuted_cases_remain_distinct,REQ-QUA-0041,,
+TEST-02345,tests/test_timing.py::test_shuffled_profile_is_reproducible_without_losing_cases,REQ-QUA-0041,,
+TEST-02346,tests/test_benchmark.py::test_benchmark_preserves_fixed_selection_despite_shell_overrides,REQ-QUA-0041,,
+TEST-02347,tests/test_benchmark.py::test_benchmark_fingerprint_covers_local_contract_input_and_ignores_reports,REQ-QUA-0041,,
+TEST-02348,tests/test_impact.py::test_staged_version_hidden_by_worktree_is_not_accepted,REQ-QUA-0037,,
+TEST-02349,tests/test_impact.py::test_removed_symbol_resolves_against_old_register,REQ-QUA-0037,,
+TEST-02350,tests/test_impact.py::test_cards_dispatch_real_js_regression_and_scope,REQ-QUA-0037,,
+TEST-02351,tests/test_impact.py::test_explain_cannot_start_focus_or_mutations,REQ-QUA-0037 REQ-QUA-0040,,
+TEST-02352,tests/test_pr_profile.py::test_pr_rejects_local_contract_changes_even_when_every_gate_passes,REQ-QUA-0041,,
+TEST-02353,tests/test_pr_profile.py::test_pr_fingerprint_error_blocks_the_evidence,REQ-QUA-0041,,
+TEST-02354,tests/test_timing.py::test_unexpected_skips_never_prove_ci_or_local_success,REQ-QUA-0041,,
+TEST-02355,tests/test_timing.py::test_parameters_are_part_of_the_comparison_key,REQ-QUA-0041,,
+TEST-02356,tests/test_timing.py::test_runner_removes_inherited_overrides_and_restores_them,REQ-QUA-0041,,
+TEST-02357,tests/core/test_measurement_regression.py::test_slow_intraday_reference_and_measured_clip_boundary,REQ-LRN-0031 REQ-LRN-0032,,
+TEST-02358,tests/core/test_measurement_regression.py::test_disjoint_pairs_remain_unknown_until_both_modules_report,REQ-EVA-0022 REQ-EVA-0023,,
+TEST-02359,tests/test_spec_integrity.py::test_source_scans_match_legacy_order_and_line_numbers,REQ-QUA-0044 REQ-QUA-0021,,
+TEST-02360,tests/test_spec_integrity.py::test_spec_constants_read_source_even_with_matching_bytecode,REQ-QUA-0044 REQ-QUA-0021,,
+TEST-02361,tests/test_test_isolation.py::test_import_guard_keeps_breadth_first_order_for_compound_bodies,REQ-QUA-0044 REQ-QUA-0039,,
+TEST-02362,tests/test_timing.py::test_parallel_timings_match_serial_nodes_without_exposing_worker_inputs,REQ-QUA-0043 REQ-QUA-0041,,
+TEST-02363,tests/test_timing.py::test_incomplete_worker_or_phase_never_proves_coverage,REQ-QUA-0043 REQ-QUA-0041 REQ-QUA-0017,,
+TEST-02364,tests/test_timing.py::test_only_full_portable_profiles_start_bounded_workers,REQ-QUA-0043 REQ-QUA-0041,,
+TEST-02365,tests/test_timing.py::test_complete_profiles_enforce_parallel_evidence_or_explicit_serial,REQ-QUA-0043 REQ-QUA-0041,,
+TEST-02366,tests/test_traceability.py::test_definition_inventory_observes_same_size_rewrites,REQ-QUA-0044 REQ-QUA-0025,,
+TEST-02367,tests/test_timing.py::test_only_local_contract_profile_enables_definition_index,REQ-QUA-0044 REQ-QUA-0041,,
+TEST-02368,tests/test_traceability.py::test_local_python_index_reuses_unchanged_names_in_each_mode,REQ-QUA-0044 REQ-QUA-0025,,
+TEST-02369,tests/test_traceability.py::test_local_python_index_rescans_added_and_deleted_files,REQ-QUA-0044 REQ-QUA-0025,,
+TEST-02370,tests/test_traceability.py::test_local_python_index_rebuilds_invalid_entries,REQ-QUA-0044 REQ-QUA-0025,,
+TEST-02371,tests/test_traceability.py::test_local_python_index_refuses_symlink_destination,REQ-QUA-0044 REQ-QUA-0025,,
+TEST-02372,tests/test_timing.py::test_coverage_requires_current_worker_data_after_merge,REQ-QUA-0043 REQ-QUA-0041 REQ-QUA-0017,,
+TEST-02373,tests/test_timing.py::test_portable_keeps_local_geometry_separate_and_requires_both,REQ-QUA-0043 REQ-QUA-0041,,

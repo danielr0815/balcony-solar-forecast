@@ -1,10 +1,8 @@
 """AC is an independent whole-meter check, never a partial DC label."""
 from dataclasses import replace
-from datetime import UTC, date, datetime, timedelta
-from zoneinfo import ZoneInfo
+from datetime import date, timedelta
 
 import pytest
-from homeassistant.util import dt as dt_util
 
 from custom_components.balcony_solar_forecast import _ac_score
 from custom_components.balcony_solar_forecast.core.scoreboard import ac_daily_summary
@@ -13,27 +11,8 @@ from custom_components.balcony_solar_forecast.core.types import (
     IssuedSnapshot,
     ScoreboardState,
 )
-from tests.helpers.coordinator import _make_coordinator
 from tests.helpers.recorder import _patch_day_statistics
-
-
-def _setup(monkeypatch, day, hours, zone="Europe/Berlin"):
-    tz = ZoneInfo(zone)
-    monkeypatch.setattr(dt_util, "DEFAULT_TIME_ZONE", tz)
-    coord = _make_coordinator()
-    coord._site = replace(coord._site, ac_actual_entity="sensor.ac", ac_actual_invert=True)
-    coord.hass.config.time_zone = zone
-    coord.data = None
-    monkeypatch.setattr(coord, "_catchup_days", lambda _: [day])
-    start = datetime.combine(day, datetime.min.time(), tz).astimezone(UTC)
-    curve = {(start + timedelta(hours=i)).isoformat(): 150.0 if i == 12 else 0.0 for i in range(hours)}
-    snap = IssuedSnapshot(
-        issued_at=start.isoformat(), status="fresh", raw_hourly_wh=curve, corrected_hourly_wh=curve,
-        corrected_ac_hourly_wh=curve, complete_weather_hours=tuple(curve), weather_day_complete=True,
-        ac_meter_source=coord._ac_comparison_source(),
-    )
-    coord._store.record_issued(day.isoformat(), snap.to_dict())
-    return coord, start, snap
+from tests.helpers.score_evidence import make_ac_score_day as _setup
 
 
 @pytest.mark.parametrize("day,hours", [

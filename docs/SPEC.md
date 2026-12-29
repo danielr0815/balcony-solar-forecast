@@ -1,6 +1,6 @@
 # Spezifikation: Balcony Solar Forecast — Mehrebenen-PV-Prognose mit Selbstlernen
 
-> **Gilt für Version: 0.38.0** · Zuletzt aktualisiert: 2026-12-28
+> **Gilt für Version: 0.39.0** · Zuletzt aktualisiert: 2026-12-29
 >
 > Diese Spezifikation beschreibt **ausschließlich den Ist-Stand dieser Version**:
 > was die Integration `balcony_solar_forecast` heute tut und tun muss. Sie
@@ -7705,7 +7705,7 @@ einem klaren Tag prüfen:
 <a id="req-qua-0032"></a>
 **REQ-QUA-0032** · Getrennte Testtage, vergleichbare Messintervalle, Referenzvektoren und Vertragswächter sichern die Bewertung ab. Die Werkzeugtests prüfen Installation, isolierten Browserstart, Freigabe am validierten Stand und Abweichungen von der Typfehler-Baseline.
 
-[REQ-EVA-0027](requirements/EVA.md#req-eva-0027) [REQ-EVA-0028](requirements/EVA.md#req-eva-0028) [REQ-EVA-0029](requirements/EVA.md#req-eva-0029) [REQ-EVA-0030](requirements/EVA.md#req-eva-0030) [REQ-EVA-0035](requirements/EVA.md#req-eva-0035) [REQ-EVA-0036](requirements/EVA.md#req-eva-0036) [REQ-EVA-0040](requirements/EVA.md#req-eva-0040) [REQ-EVA-0041](requirements/EVA.md#req-eva-0041) [REQ-EVA-0042](requirements/EVA.md#req-eva-0042) [REQ-EVA-0043](requirements/EVA.md#req-eva-0043) [REQ-EVA-0044](requirements/EVA.md#req-eva-0044) [REQ-EVA-0045](requirements/EVA.md#req-eva-0045) [REQ-EVA-0046](requirements/EVA.md#req-eva-0046) [REQ-EVA-0047](requirements/EVA.md#req-eva-0047) [REQ-EVA-0048](requirements/EVA.md#req-eva-0048) [REQ-EVA-0049](requirements/EVA.md#req-eva-0049) [REQ-EVA-0050](requirements/EVA.md#req-eva-0050) [REQ-EVA-0051](requirements/EVA.md#req-eva-0051) [REQ-EVA-0052](requirements/EVA.md#req-eva-0052) [REQ-EVA-0053](requirements/EVA.md#req-eva-0053) [REQ-EVA-0054](requirements/EVA.md#req-eva-0054) [REQ-MSR-0020](requirements/MSR.md#req-msr-0020) [REQ-QUA-0013](requirements/QUA.md#req-qua-0013) [REQ-QUA-0014](requirements/QUA.md#req-qua-0014) [REQ-QUA-0015](requirements/QUA.md#req-qua-0015) [REQ-QUA-0016](requirements/QUA.md#req-qua-0016) [REQ-QUA-0017](requirements/QUA.md#req-qua-0017) [REQ-QUA-0018](requirements/QUA.md#req-qua-0018) [REQ-QUA-0019](requirements/QUA.md#req-qua-0019) [REQ-QUA-0020](requirements/QUA.md#req-qua-0020) [REQ-QUA-0021](requirements/QUA.md#req-qua-0021) [REQ-QUA-0022](requirements/QUA.md#req-qua-0022) [REQ-QUA-0023](requirements/QUA.md#req-qua-0023) [REQ-QUA-0024](requirements/QUA.md#req-qua-0024) [REQ-QUA-0025](requirements/QUA.md#req-qua-0025) [REQ-QUA-0033](requirements/QUA.md#req-qua-0033) [REQ-QUA-0035](requirements/QUA.md#req-qua-0035) [REQ-QUA-0036](requirements/QUA.md#req-qua-0036) [REQ-REL-0010](requirements/REL.md#req-rel-0010) [REQ-SEC-0015](requirements/SEC.md#req-sec-0015)
+[REQ-EVA-0027](requirements/EVA.md#req-eva-0027) [REQ-EVA-0028](requirements/EVA.md#req-eva-0028) [REQ-EVA-0029](requirements/EVA.md#req-eva-0029) [REQ-EVA-0030](requirements/EVA.md#req-eva-0030) [REQ-EVA-0035](requirements/EVA.md#req-eva-0035) [REQ-EVA-0036](requirements/EVA.md#req-eva-0036) [REQ-EVA-0040](requirements/EVA.md#req-eva-0040) [REQ-EVA-0041](requirements/EVA.md#req-eva-0041) [REQ-EVA-0042](requirements/EVA.md#req-eva-0042) [REQ-EVA-0043](requirements/EVA.md#req-eva-0043) [REQ-EVA-0044](requirements/EVA.md#req-eva-0044) [REQ-EVA-0045](requirements/EVA.md#req-eva-0045) [REQ-EVA-0046](requirements/EVA.md#req-eva-0046) [REQ-EVA-0047](requirements/EVA.md#req-eva-0047) [REQ-EVA-0048](requirements/EVA.md#req-eva-0048) [REQ-EVA-0049](requirements/EVA.md#req-eva-0049) [REQ-EVA-0050](requirements/EVA.md#req-eva-0050) [REQ-EVA-0051](requirements/EVA.md#req-eva-0051) [REQ-EVA-0052](requirements/EVA.md#req-eva-0052) [REQ-EVA-0053](requirements/EVA.md#req-eva-0053) [REQ-EVA-0054](requirements/EVA.md#req-eva-0054) [REQ-MSR-0020](requirements/MSR.md#req-msr-0020) [REQ-QUA-0013](requirements/QUA.md#req-qua-0013) [REQ-QUA-0014](requirements/QUA.md#req-qua-0014) [REQ-QUA-0015](requirements/QUA.md#req-qua-0015) [REQ-QUA-0016](requirements/QUA.md#req-qua-0016) [REQ-QUA-0017](requirements/QUA.md#req-qua-0017) [REQ-QUA-0018](requirements/QUA.md#req-qua-0018) [REQ-QUA-0019](requirements/QUA.md#req-qua-0019) [REQ-QUA-0020](requirements/QUA.md#req-qua-0020) [REQ-QUA-0021](requirements/QUA.md#req-qua-0021) [REQ-QUA-0022](requirements/QUA.md#req-qua-0022) [REQ-QUA-0023](requirements/QUA.md#req-qua-0023) [REQ-QUA-0024](requirements/QUA.md#req-qua-0024) [REQ-QUA-0025](requirements/QUA.md#req-qua-0025) [REQ-QUA-0033](requirements/QUA.md#req-qua-0033) [REQ-QUA-0035](requirements/QUA.md#req-qua-0035) [REQ-QUA-0036](requirements/QUA.md#req-qua-0036) [REQ-QUA-0037](requirements/QUA.md#req-qua-0037) [REQ-QUA-0038](requirements/QUA.md#req-qua-0038) [REQ-QUA-0039](requirements/QUA.md#req-qua-0039) [REQ-QUA-0040](requirements/QUA.md#req-qua-0040) [REQ-QUA-0041](requirements/QUA.md#req-qua-0041) [REQ-QUA-0042](requirements/QUA.md#req-qua-0042) [REQ-QUA-0043](requirements/QUA.md#req-qua-0043) [REQ-QUA-0044](requirements/QUA.md#req-qua-0044) [REQ-REL-0010](requirements/REL.md#req-rel-0010) [REQ-SEC-0015](requirements/SEC.md#req-sec-0015)
 
 <details><summary>Regeln und Abnahmekriterien</summary>
 
@@ -7867,9 +7867,9 @@ Der Kern einschließlich const.py muss ohne HA- und Drittabhängigkeiten auskomm
 
 **REQ-QUA-0017 · CI-Coverage-Gate**
 
-Das portable CI-Testprofil muss eine Mindestabdeckung von 95 % erzwingen.
+Das portable CI-Testprofil muss mindestens 95 % Anweisungsabdeckung erzwingen und die Zweigabdeckung aus demselben Lauf getrennt ausweisen.
 
-**Abnahme** Der Tests-Job setzt --cov-fail-under=95 und ein Lauf unter 95 % endet mit Fehler. (UC-0018)
+**Abnahme** Weniger als 95 % ausgeführte Anweisungen führen auch bei vollständiger Zweigabdeckung zum Fehler. Genau 95 % Anweisungsabdeckung bestehen auch bei geringer Zweigabdeckung. (UC-0018)
 
 **REQ-QUA-0018 · Semantische Mutationsproben**
 
@@ -7936,6 +7936,54 @@ Das Store-Testdouble für Nacht-Idempotenz muss die Marker-Zugriffe des Forecast
 Der isolierte Kartenprüfstand muss Tastaturereignisse und Fokus an den tatsächlich erzeugten Bedienelementen nachbilden.
 
 **Abnahme** Nach einem Fokuswechsel ist im selben Schattenbaum genau das zuletzt fokussierte Element aktiv. Der Tastaturhandler empfängt das auslösende Element und die gedrückte Taste. (UC-0018)
+
+**REQ-QUA-0037 · Änderungsabhängige Regression**
+
+Die lokale Entwicklung muss geänderte Symbole, Einzelregeln und Testdefinitionen in kurze, erklärbare Regressionen auflösen.
+
+**Abnahme** Index, Arbeitsbaum und neue Dateien, alte Namen nach Löschungen, eine abweichende Basis, Methoden und Parametrisierungen liefern die zugehörigen Prüfungen. Bei manueller Auswahl bleiben weitere Änderungen sichtbar. (UC-0018)
+
+**REQ-QUA-0038 · Begrenzte Prüfaussage**
+
+Eine unklare Auswahl muss eine kurze Grundprüfung auslösen und den erforderlichen weiterführenden Lauf nennen.
+
+**Abnahme** Leere Diffs, unbekannte Bereiche, defekte Zuordnungen oder fehlende Voraussetzungen ergeben keine positive Feature-Abnahme. Eine Vorschau führt keine Tests aus. (UC-0018)
+
+**REQ-QUA-0039 · Isolierte Tests**
+
+Testmodule müssen unabhängig aufrufbar sein und eigene Ressourcen freigeben. Gemeinsame Hilfen gehören in separate Module.
+
+**Abnahme** Ein Wächter meldet direkte Testmodulimporte. Die Kartenprüfung lässt nach dem Abbau keine Auswahlzeitgeber zurück. Einzelausführung und geänderte Reihenfolge bleiben möglich. (UC-0018)
+
+**REQ-QUA-0040 · Auswahlwirksamkeit und Mutationsisolation**
+
+Der lokale Prüfplan muss für registrierte Mutationsstellen die zugehörige Regression erkennen. Jede Mutation erhält einen isolierten Quellstand.
+
+**Abnahme** Alle registrierten Mutationsziele sind im betroffenen Prüfumfang enthalten. Einzelne Fälle und Gruppen sind wählbar. Unbekannte oder leere Auswahlen liefern einen Fehler. (UC-0018)
+
+**REQ-QUA-0041 · Laufzeitnachweise**
+
+Umfassende Prüfungen müssen technische Laufzeitdaten mit Profil, Testkennung und Status liefern.
+
+**Abnahme** Collection und Testphasen, Parameterfälle, ausgelassene Tests und langsame Fälle sind unterscheidbar. Ein fehlgeschlagener Lauf gilt nie als bestandene Zeitmessung. Zeitüberschreitungen erzeugen Hinweise. (UC-0018)
+
+**REQ-QUA-0042 · Kurze Prognoseregression**
+
+Die lokale Prüfung muss typische Wetter-, Mess- und Betriebsgrenzen mit synthetischen Eingaben unabhängig von der Live-Anlage prüfen.
+
+**Abnahme** Sommer, Winter, Nebel, wechselndes Licht, Verschattung, Wechselrichterruhe, Kanalausfall, Fremdleistung, Wiederanlauf und Zeitumstellung haben überprüfbare Erwartungen. Die vollständigen Referenz- und Freigabeprüfungen bleiben erhalten. (UC-0018)
+
+**REQ-QUA-0043 · Vollständige parallele Testausführung**
+
+Die portable Gesamtsuite muss sich begrenzt parallel und als serielle Referenz ausführen lassen. Ein Coverage-Lauf muss die von allen Prozessen erfassten Anweisungen und Zweige vor der Prüfung des Grenzwerts vereinigen.
+
+**Abnahme** Jeder gesammelte Parameterfall wird genau einmal abgeschlossen. Abweichende Testlisten, fehlende Ergebnisse, Prozessausfälle und fehlende Coverage-Beiträge verhindern die Abnahme. Im Vergleich mit dem seriellen Referenzlauf stimmen die Fälle, Ergebnisse und pro Datei die ausgeführten und fehlenden Anweisungen und Zweige überein. (UC-0018)
+
+**REQ-QUA-0044 · Aktualität der Vertragsprüfungen**
+
+Die Integritätsprüfungen müssen den aktuellen Dateiinhalt und die aktuelle Git-Dateiliste auswerten. Gemeinsame Vorarbeit darf nur für dieselben Eingaben gelten.
+
+**Abnahme** Eine gleich lange Änderung bei unveränderter Dateizeit wird auch im selben Prozess erkannt. Wiederholte Verweise, verschachtelte Importe und neu hinzugekommene oder entfernte Vertragsdateien bleiben prüfbar. (UC-0018)
 
 **REQ-REL-0010 · Validierter Freigabestand**
 
@@ -8013,7 +8061,68 @@ Genauigkeitsziel, weil die Anker durch Abtasten der Tageskurve bestimmt werden.
 **HA-Freiheit des Kerns:** `tests/core/` importiert die Kernmodule ohne HA.
 Ein AST-Importwächter prüft zusätzlich `core/` und `const.py` gegen HA- und
 Drittabhängigkeiten, einschließlich der einzigen lazy-aiohttp-Ausnahme (§2).
-Die Zweigabdeckung wird getrennt berichtet. Gezielte Mutationen prüfen
+Die portable CI-Suite auf dem regulären HA-Profil erfasst Anweisungen und Zweige
+in einem Lauf. Der JSON- und der XML-Bericht enthalten beide Kennzahlen.
+Das Gate prüft den Anteil ausgeführter Anweisungen auf mindestens 95 %.
+Die Zweigabdeckung dient der Auswertung und hat keine eigene Mindestquote.
+Mutationstests laufen als eigener Job parallel.
+
+Die portable Gesamtsuite verteilt Fälle mit pytest-xdist und fasst bei
+aktivierter Coverage die Anweisungen und Zweige aller Prozesse mit
+pytest-cov zusammen. Der Grenzwert gilt für die vereinigten Anweisungen.
+Ein fehlender Prozessbeitrag, abweichende Testlisten, doppelte oder
+unvollständige Fallergebnisse lassen den Lauf scheitern.
+Automatisch laufen bis zu vier Testprozesse. Lokal wählt
+`BSF_TEST_WORKERS=1` die serielle Referenz, Werte von 2 bis 8 legen die
+Parallelität fest. Kleine Auswahlen, Vertragsprüfungen und echte HA-Tests
+laufen weiterhin einzeln. Die Vertragswächter lesen bei jedem Aufruf die
+aktuellen Inhalte und überprüfen Git-Verweise gegen den aktuellen Index.
+Nur der lokale Vertragslauf darf bei unverändertem Inhalt, Prüfcode,
+Suchmodus und Python-Version die aus dem Syntaxbaum ermittelten Namen
+wiederverwenden. Die eigentlichen Vertragsprüfungen laufen immer.
+
+Validate startet für PRs und für Pushes auf `main`. Neuere Änderungen
+ersetzen einen laufenden Check desselben PRs. Die Nachweise einzelner
+Main-Commits bleiben für den Release-Vorabcheck verfügbar. Der Devcontainer
+führt bei gewöhnlichen PRs Setup, Node-Start, Vertrags-, HA-Setup- und
+einen Kartentest aus. Bei Änderungen des Containers, des Setups, der
+Abhängigkeiten oder des Workflows prüft er die volle portable Suite mit
+Lint und Typprüfung. Das gilt auch für Main-Pushes, geplante und manuelle
+Validate-Läufe. Scheitert die Bestimmung des PR-Diffs, läuft die volle Prüfung.
+
+**Lokale Prüfprofile gemäß [ADR-0031](adr/ADR-0031-ci-pruefprofile.md)**
+
+| Stufe | Aufruf | Prüfaussage |
+|---|---|---|
+| L0 | `make test-focus TESTS=…` | Angegebene Testdatei oder pytest-Knoten, HA getrennt |
+| L1 | `make test-change` | Kurze Regressionen zu den bearbeiteten Funktionen, Methoden und Testdefinitionen |
+| L2 | `make test-impact` | Betroffene Gruppen einschließlich aufwendiger Referenzen, Vertragsprüfungen und zugeordneter HA-Tests |
+| L3 | `make test-pr` | Vollständige lokale portable Suite mit Coverage, installierte HA-Version, Ruff, Typprüfung mit Baseline und Importgrenze |
+| L4 | Validate | Gesamte CI mit HA-Mindestprofil, Windows, Mutationen, Chromium und Containerprüfung |
+
+Die Auswahl berücksichtigt den aktuellen Dateistand einschließlich Index
+und neuer Dateien relativ zu HEAD oder zur gemeinsamen Basis mit `BASE`.
+Sie liest beide Seiten der Änderung, die Einzelregeln der Symbol- und
+Testtabellen und für geänderte ADRs deren Regelbezug. `REQ` und `FEATURE`
+grenzen manuell ein und zeigen die übrigen Pfade an. `EXPLAIN=1` zeigt
+die Entscheidung, ohne Tests zu starten. L1 begrenzt breite Änderungen
+an mehr als zwölf relevanten Dateien auf sechs Kernprüfungen. Auch bei
+unklarem Umfang, leerer Auswahl und defekten Zuordnungen kennzeichnet
+der Runner die Einschränkung und nennt die erforderliche Folgeprüfung.
+Ein fehlender Test, eine nicht verfügbare Voraussetzung oder eine
+eingeschränkte Auswahl bestätigt keine vollständige Feature-Abnahme.
+
+L1 bevorzugt kleine unabhängige Erwartungen. L2 und L3 erhalten numerische
+Vergleiche, vollständige Tagesverläufe und die Äquivalenz gegen eingefrorene
+Referenzen. Das lokale Prüfprofil für optionale Geometriearbeiten läuft in
+L3 separat. `make test-fast TESTS=…` prüft wie bisher Verträge und gewählte
+Tests zusammen. `make test-isolation` prüft einen isolierten Aufruf und
+eine reproduzierbar gemischte Reihenfolge. `make test-benchmark` misst
+pro Profil fünf frische Prozesse. Nur erfolgreiche, unveränderte Reihen
+liefern einen Median. Für die CI werden technische Zeiten und Test-IDs
+ohne Rohparameter oder Anlageninhalte veröffentlicht.
+
+Gezielte Mutationen prüfen
 Gruppengrenzen, Alter der Messung, Nachholen fehlender Tage, Leistungsdimension,
 Importschema, Veröffentlichungsraster und Adminregistrierung. Weitere Proben
 prüfen Konfigurationsgrenzen, Mess- und Lernbelege, getrennte AC/DC-Bänder,

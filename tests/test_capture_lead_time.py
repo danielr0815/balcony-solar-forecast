@@ -19,18 +19,7 @@ from scripts.validation.capture_lead_time import (
     reference_capture,
 )
 from scripts.validation.replay_benchmark import compare, load_verified, timestamp
-
-DAY = "2026-06-21"
-START = timestamp(DAY + "T10:00:00Z")
-PLAN = {
-    "timezone": "Europe/Berlin",
-    "entry_id": "synthetic",
-    "dc_sources": {"A": "sensor.dc_a", "B": "sensor.dc_b"},
-    "targets": [START.isoformat(), (START + HOUR).isoformat()],
-    "development_end": "2026-06-19",
-    "selection_end": "2026-06-20",
-    "licence": "CC0-1.0 synthetic example",
-}
+from tests.helpers.capture import DAY, PLAN, START
 
 
 def _entry(at):

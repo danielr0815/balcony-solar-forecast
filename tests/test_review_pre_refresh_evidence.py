@@ -8,8 +8,7 @@ import pytest
 from custom_components.balcony_solar_forecast.core.types import PlaneHourlyModeled
 from custom_components.balcony_solar_forecast.store import validate_state
 from tests.helpers.recorder import _patch_day_statistics
-from tests.test_review_issue_history import _issued_after_midnight
-from tests.test_review_score_evidence import _polar_day, _row
+from tests.helpers.score_evidence import _issued_after_midnight, _polar_day, _row
 
 
 @pytest.mark.parametrize("remove_plane", [False, True])

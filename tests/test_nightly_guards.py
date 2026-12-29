@@ -61,7 +61,7 @@ from tests.helpers.coordinator import (  # noqa: E402
     _make_coordinator,
     _set_test_result,
 )
-from tests.test_fetcher_shapes import (  # noqa: E402
+from tests.helpers.weather_payload import (  # noqa: E402
     _hourly_block,
     _minutely_block,
 )

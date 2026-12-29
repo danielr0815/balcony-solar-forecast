@@ -28,6 +28,7 @@ from custom_components.balcony_solar_forecast.core.types import (  # noqa: E402
     BiasState,
     DriftState,
     InverterCalState,
+    IssuedSnapshot,
     LearnerConfig,
     PlaneConfig,
     ShademapState,
@@ -391,3 +392,14 @@ def _set_test_result(coord, result, *, weather=None):
         day_factor=getattr(coord, "_day_factor", {}), provenance={},
         inverter_eta=coord._configured_inverter_eta(), shademap=None,
     )
+
+
+def _issued_snapshot(*, raw_daily_wh: float, hours: list[tuple[str, float]]) -> dict:
+    """Build a v2 issued snapshot dict with the given hourly raw curve."""
+    raw_hourly = {h: v for h, v in hours}
+    return IssuedSnapshot(
+        issued_at="2026-01-01T00:00:00+00:00",
+        status="fresh",
+        raw_hourly_wh=raw_hourly,
+        corrected_hourly_wh=dict(raw_hourly),
+    ).to_dict()

@@ -12,8 +12,8 @@ from custom_components.balcony_solar_forecast.sensor import (
     EngineDailyKwhMaeSensor,
     EngineHourlyMaeSensor,
 )
+from tests.helpers.ac_meter import configured_ac_meter as site
 from tests.helpers.coordinator import _make_coordinator
-from tests.test_day_projection import site
 
 
 def test_dc_score_dates_are_independent(monkeypatch):

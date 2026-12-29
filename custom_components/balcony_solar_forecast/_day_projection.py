@@ -11,9 +11,9 @@ from homeassistant.util import dt as dt_util
 from ._actuals import _five_minute_buckets, power_statistics, unexpected_dark_ac
 from ._meter_bindings import ac_binding, usable_ac_binding
 from .const import SLOT_MINUTES, STATUS_FRESH
+from .core.measurement_quality import ac_prefix
 
 _LOGGER = logging.getLogger(__name__)
-_STEP = timedelta(minutes=5)
 _SLOT = timedelta(minutes=SLOT_MINUTES)
 _MAX_LAG = timedelta(minutes=15)
 
@@ -60,22 +60,12 @@ async def prefix(coord, now, status, *, diagnostic=None):
             return unavailable("source_changed")
         if unexpected_dark_ac(bins, site, start, until):
             return unavailable("unexpected_dark_ac")
-        cursor = start
-        wh = []
-        sign = -1 if site.ac_actual_invert else 1
-        while cursor < until:
-            row = bins.get(cursor.replace(minute=0), {}).get(cursor.minute)
-            if row is None:
-                # A missing internal interval, malformed reading or duplicate
-                # is never replaced with an estimate.
-                if any(h + timedelta(minutes=m) >= cursor for h, samples in bins.items()
-                       for m in samples):
-                    return unavailable("internal_gap")
-                break
-            wh.append(sign * row[0] / 12)
-            cursor += _STEP
-        if not wh or now - cursor > _MAX_LAG:
-            return unavailable("no_samples" if not wh else "stale_measurements")
+        measured = ac_prefix(bins, start, until, invert=site.ac_actual_invert)
+        if measured is None:
+            return unavailable("internal_gap")
+        cursor, wh = measured
+        if cursor == start or now - cursor > _MAX_LAG:
+            return unavailable("no_samples" if cursor == start else "stale_measurements")
         return source, day, cursor, end, fsum(wh)
     except TimeoutError:
         return unavailable("recorder_timeout")

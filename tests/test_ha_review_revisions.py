@@ -16,10 +16,13 @@ from custom_components.balcony_solar_forecast import (
     _shadow_trial,
 )
 from custom_components.balcony_solar_forecast.store import ForecastStore
-from tests import test_ac_score
-from tests import test_parallel_forecast as trial
-from tests import test_run_bootstrap as boot
+from tests.helpers import bootstrap as boot
+from tests.helpers import dc_review as dr
+from tests.helpers import parallel_forecast as trial
+from tests.helpers.dc_review import dc_review_site as dc_review_site
+from tests.helpers.parallel_forecast import parallel_coordinator as parallel_coordinator
 from tests.helpers.recorder import _patch_day_statistics
+from tests.helpers.score_evidence import make_ac_score_day
 from tests.helpers.store import FakeStore
 
 
@@ -27,7 +30,7 @@ from tests.helpers.store import FakeStore
 async def test_ac_veto_during_scoreboard_pause(monkeypatch, remove_meter):
     day = date(2026, 9, 8)
     iso = day.isoformat()
-    c, start, snap = test_ac_score._setup(monkeypatch, day, 24, "UTC")
+    c, start, snap = make_ac_score_day(monkeypatch, day, 24, "UTC")
     c._store = ForecastStore(None, "e1", store=FakeStore())
     snap = replace(snap, issued_at=(start + timedelta(hours=2)).isoformat(), issue_time_zone="UTC")
     c._store.record_issued(iso, snap.to_dict())
@@ -54,9 +57,9 @@ async def test_ac_veto_during_scoreboard_pause(monkeypatch, remove_meter):
 
 
 @pytest.mark.parametrize("revision", ["duplicate", "expired", "late"])
-async def test_full_day_recorder_revision(monkeypatch, revision):
+async def test_full_day_recorder_revision(monkeypatch, revision, parallel_coordinator):
     monkeypatch.setattr(dt_util, "DEFAULT_TIME_ZONE", ZoneInfo("UTC"))
-    c = trial.coord.__wrapped__(monkeypatch)
+    c = parallel_coordinator
     c._store = ForecastStore(None, "e1", store=FakeStore())
     await trial.publish(c)
     await c._snapshot_issued(trial.DAY)
@@ -130,9 +133,9 @@ async def test_bootstrap_moves_time_zone(monkeypatch, dry_run, stage):
     c.async_import_bootstrap.assert_not_awaited()
 
 
-async def test_service_after_zone_change(monkeypatch):
+async def test_service_after_zone_change(monkeypatch, parallel_coordinator):
     monkeypatch.setattr(dt_util, "DEFAULT_TIME_ZONE", ZoneInfo("UTC"))
-    c = trial.coord.__wrapped__(monkeypatch)
+    c = parallel_coordinator
     await trial.publish(c)
     await c._snapshot_issued(trial.DAY)
     before = trial.service(c)
@@ -147,11 +150,9 @@ async def test_service_after_zone_change(monkeypatch):
 
 
 @pytest.mark.parametrize("invalid", ["missing", "0", True, -1, float("inf"), float("nan")])
-async def test_invalid_module_value_loses_verification(monkeypatch, invalid):
+async def test_invalid_module_value_loses_verification(monkeypatch, invalid, dc_review_site):
     from custom_components.balcony_solar_forecast.const import STORE_KEY_ACTUALS_LOG
-    from tests import test_dc_review as dr
-
-    c = dr.site.__wrapped__(monkeypatch)
+    c = dc_review_site
     c.samples = {k: [dr._row(i) if 96 <= i < 204 else dict(dr._row(i), min=0, mean=0, max=0)
                      for i in range(288)] for k in c.samples}
     now = dr.START + timedelta(days=1, hours=2)
@@ -221,7 +222,7 @@ def test_archive_keeps_dst_day_boundaries(monkeypatch, day, hours):
     from custom_components.balcony_solar_forecast import _services
     from custom_components.balcony_solar_forecast.const import DOMAIN
 
-    c, _, snap = test_ac_score._setup(monkeypatch, day, hours)
+    c, _, snap = make_ac_score_day(monkeypatch, day, hours)
     c.hass.data = {DOMAIN: {"e1": c}}
     raw = c._store.get_issued(day.isoformat())
     raw["issue_time_zone"] = "Europe/Berlin"
@@ -236,8 +237,7 @@ def test_archive_keeps_dst_day_boundaries(monkeypatch, day, hours):
 
 
 def test_corrupt_dc_channel_cannot_trigger_collapse():
-    from tests.helpers.coordinator import _make_coordinator
-    from tests.test_coordinator_learning import _issued_snapshot
+    from tests.helpers.coordinator import _issued_snapshot, _make_coordinator
 
     c = _make_coordinator()
     issued = _issued_snapshot(raw_daily_wh=2000, hours=[("2026-01-15T11:00:00+00:00", 2000)])
@@ -248,7 +248,7 @@ def test_corrupt_dc_channel_cannot_trigger_collapse():
 async def test_legacy_ac_score_obeys_only_matching_persisted_veto(monkeypatch):
     day = date(2026, 9, 8)
     iso = day.isoformat()
-    c, start, snap = test_ac_score._setup(monkeypatch, day, 24, "UTC")
+    c, start, snap = make_ac_score_day(monkeypatch, day, 24, "UTC")
     c._store = ForecastStore(None, "e1", store=FakeStore())
     c._store.record_issued(iso, snap.to_dict())
     c._async_read_ac_actuals = AsyncMock(return_value=snap.corrected_ac_hourly_wh)
@@ -267,7 +267,7 @@ async def test_legacy_ac_score_obeys_only_matching_persisted_veto(monkeypatch):
 async def test_ac_veto_survives_archive_rotation(monkeypatch, matching):
     day = date(2026, 9, 8)
     iso = day.isoformat()
-    c, start, snap = test_ac_score._setup(monkeypatch, day, 24, "UTC")
+    c, start, snap = make_ac_score_day(monkeypatch, day, 24, "UTC")
     c._store = ForecastStore(None, "e1", store=FakeStore())
     c._store.record_issued(iso, snap.to_dict())
     c._async_read_ac_actuals = AsyncMock(return_value=snap.corrected_ac_hourly_wh)
@@ -294,11 +294,9 @@ async def test_ac_veto_survives_archive_rotation(monkeypatch, matching):
 
 
 @pytest.mark.parametrize("failure", ["one_port_missing", "deleted_channel", "partial_expiry", "all_missing"])
-async def test_dc_under_incomplete_history(monkeypatch, failure):
+async def test_dc_under_incomplete_history(monkeypatch, failure, dc_review_site):
     from custom_components.balcony_solar_forecast.const import STORE_KEY_ACTUALS_LOG
-    from tests import test_dc_review as dr
-
-    c = dr.site.__wrapped__(monkeypatch)
+    c = dc_review_site
     c.samples = {k: [dr._row(i) if 96 <= i < 204 else dict(dr._row(i), min=0, mean=0, max=0)
                      for i in range(288)] for k in c.samples}
     now = dr.START + timedelta(days=1, hours=2)
@@ -322,10 +320,8 @@ async def test_dc_under_incomplete_history(monkeypatch, failure):
     assert _dc_review.recent(c).get(dr.ISO) == initial
 
 
-async def test_numeric_zero_replaces_bad_night_energy(monkeypatch):
-    from tests import test_dc_review as dr
-
-    c = dr.site.__wrapped__(monkeypatch)
+async def test_numeric_zero_replaces_bad_night_energy(monkeypatch, dc_review_site):
+    c = dc_review_site
     c.samples = {k: [dr._row(i) if 96 <= i < 204 else dict(dr._row(i), min=0, mean=0, max=0)
                      for i in range(288)] for k in c.samples}
     # The previously positive night hour can legitimately leave the target

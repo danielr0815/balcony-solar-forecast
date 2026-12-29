@@ -137,19 +137,41 @@ def test_type_baseline_normalizes_windows_paths(tmp_path):
     ]
 
 
-def test_portable_ci_actually_invokes_the_coverage_gate():
-    """Check the executed portable job, ignoring workflow comments and the separate branch report."""
+def test_portable_ci_actually_invokes_the_coverage_gate(tmp_path):
+    """Run the same guard as CI with statements and branches in opposite ranges."""
     import shlex
+    import subprocess
+    import sys
 
     yaml = pytest.importorskip("yaml")
-    workflow = Path(__file__).parents[1] / ".github" / "workflows" / "validate.yml"
+    root = Path(__file__).parents[1]
+    workflow = root / ".github" / "workflows" / "validate.yml"
     job = yaml.safe_load(workflow.read_text(encoding="utf-8"))["jobs"]["tests"]
-    step, = [item for item in job["steps"] if item.get("name") == "Run test suite"]
-    assert not job.get("continue-on-error") and not step.get("continue-on-error")
-    args = shlex.split(step["run"], comments=True)
-    assert "pytest" in args and "tests" in args and "--cov" in args
-    assert [arg for arg in args if arg.startswith("--cov-fail-under")] == ["--cov-fail-under=95"]
-    assert "||" not in args
+    suite, = [item for item in job["steps"] if item.get("name") == "Run test suite"]
+    gate, = [item for item in job["steps"] if item.get("name") == "Require 95 percent statement coverage"]
+    assert not any(item.get("continue-on-error") for item in (job, suite, gate))
+    invocation = shlex.split(suite["run"])
+    runner = invocation.index("scripts.test_timing")
+    assert invocation[runner + 1:runner + 4] == ["ci-portable", "pytest", "tests"]
+    assert "--cov" in invocation and "--ignore=tests/integration" in invocation
+    assert "runner.temp" in suite["env"]["COVERAGE_FILE"]
+    assert "--cov-report=json:coverage.json" in shlex.split(suite["run"])
+    assert "--cov-branch" in shlex.split(suite["run"])
+    assert job["steps"].index(suite) < job["steps"].index(gate)
+    assert shlex.split(gate["run"]) == [
+        "uv", "run", "--no-sync", "python", "scripts/check_statement_coverage.py", "coverage.json",
+    ]
+    for covered, branches, expected in [(9499, 100, 1), (9500, 0, 0), (0, 100, 1), (None, 0, 1)]:
+        path = tmp_path / "coverage.json"
+        path.write_text(json.dumps({"totals": {
+            "covered_lines": covered, "num_statements": 10_000,
+            "covered_branches": branches, "num_branches": 100,
+        }}))
+        result = subprocess.run(
+            [sys.executable, str(root / "scripts/check_statement_coverage.py"), str(path)],
+            capture_output=True, text=True, check=False,
+        )
+        assert result.returncode == expected, result.stdout + result.stderr
 
 
 def test_mutation_requires_the_target_assertion_not_an_exception_excerpt():

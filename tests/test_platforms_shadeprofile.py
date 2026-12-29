@@ -47,10 +47,10 @@ from custom_components.balcony_solar_forecast.const import (  # noqa: E402
     ATTR_SP_TRANSMITTANCE,
     ATTR_SP_TRANSMITTANCE_INDIVIDUAL,
 )
-from tests.helpers.shade_entities import _bare, _ShadeCoordinator
 
 # The real-coordinator integration block reuses the learning-test builder.
-from tests.test_coordinator_learning import _make_coordinator  # noqa: E402
+from tests.helpers.coordinator import _make_coordinator  # noqa: E402
+from tests.helpers.shade_entities import _bare, _ShadeCoordinator
 
 # ---------------------------------------------------------------------------
 # Fakes + the __new__ entity builder (mirrors tests/test_platforms._bare).
@@ -59,10 +59,6 @@ from tests.test_coordinator_learning import _make_coordinator  # noqa: E402
 
 class _FakeEntry:
     entry_id = "abc123"
-
-
-
-
 
 
 # ---------------------------------------------------------------------------

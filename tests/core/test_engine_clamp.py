@@ -24,7 +24,7 @@ from balcony_solar_forecast.core.types import (
 )
 
 # Reuse the exact analytic stand-ins + fixtures the learner tests use.
-from .test_engine_learning import (  # noqa: F401  (patched_physics is a fixture)
+from tests.helpers.engine import (  # noqa: F401  (patched_physics is a fixture)
     _NOON_INDEX,
     _TEST_DATE,
     _clear_sky_series,

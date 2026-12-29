@@ -16,49 +16,10 @@ from custom_components.balcony_solar_forecast.store import (
     ForecastStore,
     _validate_v3,
 )
-from tests.helpers.coordinator import _make_coordinator
 from tests.helpers.recorder import _patch_day_statistics
+from tests.helpers.score_evidence import _polar_day, _recorded_coordinator, _row
 from tests.helpers.store import FakeStore
 from tests.helpers.weather import _coord, _FakeFetcher, _om_payload
-
-
-def _recorded_coordinator(monkeypatch, tz, *, latitude, longitude):
-    monkeypatch.setattr(dt_util, "DEFAULT_TIME_ZONE", tz)
-    c = _make_coordinator()
-    c._site = replace(c._site, latitude=latitude, longitude=longitude)
-    c.hass.config.time_zone = tz.key
-    c.data = None
-    store = ForecastStore(None, "e1", store=FakeStore())
-    c._store = store
-    day = date(2026, 6, 21)
-    monkeypatch.setattr(c, "_catchup_days", lambda _: [day])
-    start = datetime.combine(day, datetime.min.time(), tz).astimezone(UTC)
-    return c, day, start
-
-
-def _row(start, watts):
-    return {"start": start.timestamp(), "min": watts, "mean": watts, "max": watts}
-
-
-def _polar_day(monkeypatch, *, issue_minutes=0, include_last_hour=True):
-    c, day, start = _recorded_coordinator(monkeypatch, ZoneInfo("Asia/Kolkata"), latitude=78.2, longitude=15.6)
-    base = start.replace(minute=0) + timedelta(hours=1)
-    curve = {(base + timedelta(hours=i)).isoformat(): 220.0 for i in range(24 if include_last_hour else 23)}
-    planes = {
-        p.name: PlaneHourlyModeled(raw_wh=dict.fromkeys(curve, 110), corrected_wh=dict.fromkeys(curve, 110))
-        for p in c._site.planes
-    }
-    snapshot = IssuedSnapshot(
-        issued_at=(start + timedelta(minutes=issue_minutes)).isoformat(),
-        status="fresh", raw_hourly_wh=curve, corrected_hourly_wh=curve,
-        raw_daily_kwh={day.isoformat(): 5.28}, corrected_daily_kwh={day.isoformat(): 5.28},
-        complete_weather_hours=tuple(curve), weather_day_complete=True, per_plane=planes,
-        leading_edge_forecast_known=True,
-        per_plane_daily_wh={p.name: {"raw": 2640, "corrected": 2640} for p in c._site.planes},
-    )
-    c._store.record_issued(day.isoformat(), snapshot.to_dict())
-    rows = [_row(start + timedelta(minutes=i * 5), 100 + (i // 12) % 8) for i in range(294)]
-    return c, day, start, snapshot, rows
 
 
 @pytest.mark.parametrize("already_reloaded", [False, True])

@@ -32,4 +32,6 @@ Codepfade beginnen unter `custom_components/balcony_solar_forecast/`.
 - [ADR-0029](ADR-0029-ac-messung-bei-dunkelheit.md) begründet die Sperre bei anhaltender scheinbarer AC-Erzeugung im Dunkeln.
 - [ADR-0030](ADR-0030-intraday-schwachlicht.md) begründet die gedämpfte Intraday-Korrektur bei anhaltendem Schwachlicht.
 
+- [ADR-0031](ADR-0031-ci-pruefprofile.md) ordnet Tests nach Anlass und erhält die vollständige Freigabeprüfung.
+
 Die [Prüfmatrix](../traceability/README.md) führt von der SPEC zu Tests und Implementierung.

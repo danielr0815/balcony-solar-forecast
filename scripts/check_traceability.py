@@ -7,8 +7,12 @@ import io
 import json
 import os
 import re
+import sys
 from collections import Counter
+from contextlib import suppress
+from hashlib import sha256
 from pathlib import Path
+from tempfile import NamedTemporaryFile
 
 if __package__:
     from . import trace_ids
@@ -47,10 +51,84 @@ def python_names(body, prefix="", *, tests=False):
                     yield prefix + target.id
 
 
-def symbols(path):
-    source = path.read_text(encoding="utf-8")
+def _encoded_entries(entries):
+    return json.dumps(entries, sort_keys=True, separators=(",", ":")).encode()
+
+
+class _PythonNameIndex:
+    """Local, content-keyed AST names. The contract check always runs."""
+
+    def __init__(self, root, path):
+        self.root = root
+        self.path = path.absolute()
+        self.version = [sys.implementation.name, sys.version, sha256(Path(__file__).read_bytes()).hexdigest()]
+        self.previous = {}
+        self.current = {}
+        # A checksum detects accidental damage. Public checks always derive
+        # their names directly from ASTs.
+        with suppress(OSError, ValueError, KeyError, RuntimeError):
+            if self._safe_path() and self.path.is_file():
+                data = json.loads(self.path.read_bytes())
+                if not isinstance(data, dict) or data["version"] != self.version:
+                    return
+                entries = data["entries"]
+                if (isinstance(entries, dict)
+                        and all(isinstance(names, list) and all(isinstance(name, str) for name in names)
+                                for names in entries.values())
+                        and data["checksum"] == sha256(_encoded_entries(entries)).hexdigest()):
+                    self.previous = entries
+
+    def _safe_path(self):
+        return self.path.is_relative_to(self.root) and self.path == self.path.resolve()
+
+    def names(self, path, *, tests):
+        source = path.read_bytes()
+        mode = "tests" if tests else "symbols"
+        key = f"{mode}:{sha256(source).hexdigest()}"
+        names = self.current.get(key, self.previous.get(key))
+        if names is None:
+            text = source.decode("utf-8").replace("\r\n", "\n").replace("\r", "\n")
+            names = list(python_names(ast.parse(text).body, tests=tests))
+        self.current[key] = names
+        return names
+
+    def save(self):
+        if self.previous == self.current:
+            return
+        temporary = None
+        try:
+            if not self._safe_path():
+                return
+            self.path.parent.mkdir(parents=True, exist_ok=True)
+            # Place the temporary file on the same filesystem for atomic replacement.
+            with NamedTemporaryFile(dir=self.path.parent, delete=False) as stream:
+                temporary = Path(stream.name)
+                data = dict(version=self.version, entries=self.current,
+                            checksum=sha256(_encoded_entries(self.current)).hexdigest())
+                stream.write(_encoded_entries(data))
+            if self._safe_path():
+                temporary.replace(self.path)
+                temporary = None
+        except (OSError, RuntimeError):
+            # A read-only or concurrently changed cache directory cannot fail a contract check.
+            pass
+        finally:
+            if temporary is not None:
+                with suppress(OSError):
+                    temporary.unlink(missing_ok=True)
+
+
+def _python_file_names(path, *, tests=False, index=None):
+    if index is not None:
+        return index.names(path, tests=tests)
+    tree = ast.parse(path.read_text(encoding="utf-8"))
+    return python_names(tree.body, tests=tests)
+
+
+def symbols(path, *, index=None):
     if path.suffix == ".py":
-        return set(python_names(ast.parse(source).body))
+        return set(_python_file_names(path, index=index))
+    source = path.read_text(encoding="utf-8")
     if path.suffix != ".js":
         raise ValueError(f"Unbekanntes Symbolformat: {path}")
     # Project JS style: top-level declarations, two-space methods, closing brace in column one.
@@ -76,11 +154,11 @@ def js_cases(path):
         yield from re.findall(r"^async function (check\w+|interactions)\(", source, re.M)
 
 
-def inventory(root):
+def inventory(root, *, index=None):
     for path in sorted((root / "tests").rglob("*.py")):
-        tree = ast.parse(path.read_text(encoding="utf-8"))
-        for name in python_names(tree.body, tests=True):
-            yield f"{path.relative_to(root).as_posix()}::{name}"
+        key = path.relative_to(root).as_posix()
+        for name in _python_file_names(path, tests=True, index=index):
+            yield f"{key}::{name}"
     for path in [*sorted((root / "tests/harness").glob("*.mjs")),
                  root / "scripts/validation/browser_cards.mjs"]:
         key = path.relative_to(root).as_posix()
@@ -130,7 +208,7 @@ def read_tests(path, sections, content=None):
             yield key, assigned, direct
 
 
-def check(root, *, write=False, graph=None):
+def check(root, *, write=False, graph=None, index_path=None):
     directory = root / "docs" / "traceability"
     spec = (root / "docs/SPEC.md").read_text(encoding="utf-8")
     headings = unique(re.findall(r"^#{2,6} §(\d+(?:\.\d+)*)\s", spec, re.M), "Abschnitt")
@@ -142,6 +220,12 @@ def check(root, *, write=False, graph=None):
     adrs = decisions(root, sections)
     referenced = set()
     cache = {}
+    checked_paths = set()
+    resolved_root = root.resolve()
+    index = None
+    if index_path is not None and not write and not os.environ.get("CI"):
+        with suppress(OSError):
+            index = _PythonNameIndex(resolved_root, index_path)
     for number, entry in sections.items():
         if not entry["requirement"].strip() or not entry["symbols"]:
             raise ValueError(f"Anforderung oder Symbol fehlt: §{number}")
@@ -151,11 +235,13 @@ def check(root, *, write=False, graph=None):
         for ref in unique(entry["symbols"], number):
             file, sep, name = ref.partition("::")
             path = root / file
-            if Path(file).is_absolute() or not path.resolve().is_relative_to(root.resolve()) or not path.is_file():
-                raise ValueError(f"Datei fehlt: §{number} {ref}")
+            if file not in checked_paths:
+                if Path(file).is_absolute() or not path.resolve().is_relative_to(resolved_root) or not path.is_file():
+                    raise ValueError(f"Datei fehlt: §{number} {ref}")
+                checked_paths.add(file)
             if sep:
                 if path not in cache:
-                    cache[path] = symbols(path)
+                    cache[path] = symbols(path, index=index)
                 if name not in cache[path]:
                     raise ValueError(f"Symbol fehlt: §{number} {ref}")
     if diff := referenced ^ adrs.keys():
@@ -176,11 +262,14 @@ def check(root, *, write=False, graph=None):
     if not os.environ.get("CI") and local.is_file():
         rows.extend(read_tests(local, sections))
     mapped = unique((key for key, _, _ in rows), "Testzuordnung")
-    actual = unique(inventory(root), "Testdefinition")
+    definitions = inventory(root) if index is None else inventory(root, index=index)
+    actual = unique(definitions, "Testdefinition")
     if mapped != actual:
         raise ValueError(f"Ohne Zuordnung: {sorted(actual - mapped)}\nVerwaist: {sorted(mapped - actual)}")
     for path, content in views.items():
         trace_ids.sync(path, content, write)
+    if index is not None:
+        index.save()
     return sections, public, adrs
 
 

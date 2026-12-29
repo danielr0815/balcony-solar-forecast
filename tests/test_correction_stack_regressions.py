@@ -30,7 +30,7 @@ from custom_components.balcony_solar_forecast.core.types import (  # noqa: E402
     ShademapState,
     SiteConfig,
 )
-from tests.test_coordinator_learning import _Entry, _make_coordinator  # noqa: E402
+from tests.helpers.coordinator import _Entry, _make_coordinator  # noqa: E402
 
 
 def _site(*, partial: bool = False, ac_meter: bool = False) -> SiteConfig:

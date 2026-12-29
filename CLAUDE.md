@@ -47,7 +47,13 @@ numpy/pandas/pvlib.
    angeforderten Versionswert, SPEC-Stempel, Changelog und grünen Main-Commit.
    Erst danach erzeugt der Release-Workflow Tag und Release. HACS liefert den Zipball des Tags aus — ein Bump nach dem Tag wirkt
    nicht. Version nur im Release-PR anfassen.
-5. **Tests und Lint:**
+5. **Tests und Lint**
+
+   In der Entwicklung `make test-focus TESTS=…` oder `make test-change` nutzen.
+   Nach dem Feature folgt `make test-impact`. Vor dem PR einmal `make test-pr`
+   am stabilen Stand ausführen. Bei eingeschränkter Auswahl den angezeigten
+   Folgelauf beachten. Die Prüfstufen stehen in SPEC §21 und ADR-0031.
+
    ```
    uv run pytest tests --ignore=tests/integration -p no:homeassistant     # überall (Windows/POSIX), via make: `make test`
    uv run ruff check .                         # via make: `make lint`

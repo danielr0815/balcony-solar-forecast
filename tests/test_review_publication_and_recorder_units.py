@@ -7,8 +7,8 @@ from homeassistant.helpers.update_coordinator import UpdateFailed
 
 from custom_components.balcony_solar_forecast import coordinator as coord_mod
 from scripts.validation import capture_lead_time as capture
+from tests.helpers.capture import DAY, PLAN, START
 from tests.helpers.weather import NOW, _om_payload, _warm_coordinator
-from tests.test_capture_lead_time import DAY, PLAN, START
 
 
 @pytest.mark.parametrize(("delay_in", "seconds_after_end"), [("executor", 0), ("presenter", 1)])

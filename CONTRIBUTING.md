@@ -170,13 +170,61 @@ with synchronous tests' event-loop setup, and import POSIX-only `fcntl` on
 Windows. `pytest-asyncio` still runs async tests. Do not add `-q`: `pyproject.toml`
 already sets it; a second occurrence hides pytest's result summary.
 
-The normal CI unit job enforces **95% statement coverage**. A separate job
-reports branch coverage without a percentage gate; uncovered decisions guide
-review, not tests written just to increase a number. `scripts/mutation_smoke.py`
-checks three deliberate semantic defects in a temporary copy: disabled group
-clamping, acceptance of stale power labels, and lost nightly catchup gaps. The
-baseline test must pass and each mutant must cause an assertion failure;
-collection errors do not count as detection.
+During development, run `make test-change` for the working tree or
+`make test-focus TESTS=tests/core/test_winter_intraday.py` for a file or node.
+Use `make test-change EXPLAIN=1` for a preview. Set `BASE=origin/main` to
+include committed changes since the merge base. A manual `REQ=REQ-LRN-0119`
+or `FEATURE=intraday` overrides automatic selection. Available features are
+`intraday`, `dark-ac`, `solar`, `shade`, `inverter`, `comparison`, `cards` and
+`forecast`. An inconclusive selection runs a short smoke and returns a nonzero
+status. Follow the printed recommendation. On Windows or without make, use
+`uv run --no-sync python -m scripts.test_impact --help`.
+
+Run `make test-impact` after a feature, then `make test-pr` once on the stable
+tree before opening a PR. The latter requires Linux, Node and the locked HA
+environment. Coverage, lifecycle and the local tooling checks have separate
+logs under `.codex-artifacts/test-runs/`. CI additionally runs mutations, the
+minimum HA version, Chromium, Windows and the container. Use `make test-contract`
+for contract-only checks or `make test-fast TESTS=…` for contracts plus a file.
+Use `make test-geometry` only with the optional local suite installed.
+
+Local `make test-contract` reuses Python definition names by source content,
+interpreter and scanner version in `.codex-artifacts/test-runs/contract-index.json`.
+Each run checks the current file list and all links. The direct register
+check, feature and PR profiles and CI always parse the sources afresh.
+
+`make test-isolation` checks isolated and shuffled execution. Run all semantic
+probes with `make test-mutations` or restrict development to `CASE=group-clamp`
+or `GROUP=bias` (`JOBS=2` by default). `make test-benchmark` measures five
+fresh processes per short profile. Use
+`uv run --no-sync python -m scripts.test_benchmark --full` for extended
+measurements. Timing targets are advisory. A failed or modified run cannot
+supply a successful median. See SPEC §21 and ADR-0031.
+
+`make test` and the portable stage of `make test-pr` run pytest-xdist with
+up to four workers by default. After updating the checkout, run
+`uv sync --locked --group dev` to install the test dependencies. Use
+`make test BSF_TEST_WORKERS=1` for the serial reference or set the value
+to 2–8 for a fixed worker count. Small selections and HA lifecycle tests
+stay serial. The optional local geometry suite runs separately in
+`make test`, the portable benchmark and L3.
+The controller requires the same ordered collection from every worker,
+one result for each phase of each case and evidence from every worker
+in the merged coverage data for this run.
+When changing the runner, compare serial and parallel node IDs, outcomes
+and per-file line and branch sets on an unchanged checkout.
+
+The normal CI unit job uses pytest-cov to merge the workers' data and
+enforces **95% statement coverage** using the statement counts. Branch
+coverage is reported independently. Mutation tests run in parallel and
+require a passing baseline and a failure of the targeted assertion.
+
+Validate runs on PRs and pushes to `main`. New pushes cancel superseded runs
+for the same PR. The Devcontainer checks setup, the contract and representative
+integration and frontend tests on ordinary PRs. Container, bootstrap, dependency
+or workflow changes and all main, scheduled or manual runs use the full
+container checks. The release guard still expects a green Validate push run
+for the exact main commit.
 
 Test intent determines the evidence (see CLAUDE rule 6): bugfix tests fail
 semantically on the previous implementation; feature tests check the new

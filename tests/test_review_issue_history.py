@@ -10,27 +10,16 @@ from homeassistant.util import dt as dt_util
 from custom_components.balcony_solar_forecast.core import solpos
 from custom_components.balcony_solar_forecast.core.types import (
     IssuedSnapshot,
-    PlaneHourlyModeled,
 )
 from custom_components.balcony_solar_forecast.store import validate_state
 from tests.helpers.recorder import _patch_day_statistics
+from tests.helpers.score_evidence import (
+    _issued_after_midnight,
+    _polar_day,
+    _recorded_coordinator,
+    _row,
+)
 from tests.helpers.weather import FETCH_INTERVAL, _FakeFetcher, _om_payload
-from tests.test_review_score_evidence import _polar_day, _recorded_coordinator, _row
-
-
-def _issued_after_midnight(monkeypatch):
-    c, day, start = _recorded_coordinator(monkeypatch, ZoneInfo("UTC"), latitude=62, longitude=0)
-    curve = {(start + timedelta(hours=h)).isoformat(): 200.0 if h == 12 else 0.0 for h in range(24)}
-    snapshot = IssuedSnapshot(
-        issued_at=(start + timedelta(hours=1, minutes=30)).isoformat(),
-        status="fresh", raw_hourly_wh=curve, corrected_hourly_wh=curve,
-        complete_weather_hours=tuple(curve),
-        per_plane={p.name: PlaneHourlyModeled() for p in c._site.planes},
-    )
-    c._store.record_issued(day.isoformat(), snapshot.to_dict())
-    rows = [_row(start + timedelta(minutes=i * 5), 100 if i // 12 == 12 else 0) for i in range(288)]
-    early = [_row(start + timedelta(minutes=i * 5), 2) if i < 12 else row for i, row in enumerate(rows)]
-    return c, day, start, snapshot, rows, early
 
 
 @pytest.mark.parametrize("already_withdrawn", [True, False])
