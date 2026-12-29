@@ -48,6 +48,8 @@ from balcony_solar_forecast.core.types import (
     WeatherSlot,
 )
 
+from tests.helpers.engine import _assert_result_bit_equal
+
 # ===========================================================================
 # FROZEN pre-refactor reference — a VERBATIM copy of engine._plane_poa_split as
 # it stood BEFORE the audit-#9 refactor. This is the ground truth the new
@@ -184,14 +186,6 @@ def _ref_gate_split(comps: _RefComps, tau: float):
 # ===========================================================================
 # Bit-equality assertions over the full ForecastResult
 # ===========================================================================
-
-
-def _assert_result_bit_equal(a, b) -> None:
-    # Both runs use the CURRENT engine/result schema; only the plane-physics
-    # primitives are replaced by the frozen reference. Dataclass equality
-    # recursively includes every field, so AC/slow/diagnostic additions cannot
-    # silently fall outside this whole-result equivalence proof.
-    assert a == b
 
 
 # ===========================================================================

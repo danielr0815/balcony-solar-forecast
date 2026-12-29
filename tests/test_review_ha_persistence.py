@@ -5,9 +5,11 @@ import subprocess
 from pathlib import Path
 
 import pytest
+from balcony_solar_forecast import _services as svc
+from homeassistant.exceptions import ServiceValidationError
 
-from tests.test_install_dashboard import (
-    ServiceValidationError,
+from tests.helpers.dashboard import _Call as DashboardCall
+from tests.helpers.dashboard import (
     _FakeCoordinator,
     _FakeDash,
     _FakeHass,
@@ -15,21 +17,8 @@ from tests.test_install_dashboard import (
     _patch_registry,
     _registry_for_all_keys,
 )
-from tests.test_install_dashboard import (
-    _Call as DashboardCall,
-)
-from tests.test_install_dashboard import (
-    svc as dashboard_svc,
-)
-from tests.test_services_learning import (
-    _Call,
-    _IssuedCoordinator,
-    svc,
-)
-from tests.test_services_learning import (
-    _FakeHass as IssuedHass,
-)
-from tests.test_services_wiring import _WiredHass
+from tests.helpers.services import _Call, _IssuedCoordinator, _WiredHass
+from tests.helpers.services import _FakeHass as IssuedHass
 
 
 @pytest.mark.parametrize("foreign", [
@@ -47,7 +36,7 @@ async def test_dashboard_install_preserves_foreign_layouts(foreign, monkeypatch)
     )
     _patch_registry(monkeypatch, _registry_for_all_keys())
     with pytest.raises(ServiceValidationError, match="refusing to overwrite"):
-        await dashboard_svc._handle_install_dashboard(hass, DashboardCall({"dashboard": "balcony-solar"}))
+        await svc._handle_install_dashboard(hass, DashboardCall({"dashboard": "balcony-solar"}))
     assert dash.saved is None
 
 
@@ -59,7 +48,7 @@ async def test_dashboard_install_accepts_known_empty_sections(monkeypatch):
         {"e1": _FakeCoordinator()}, lovelace=_FakeLovelace({"balcony-solar": dash}),
     )
     _patch_registry(monkeypatch, _registry_for_all_keys())
-    await dashboard_svc._handle_install_dashboard(hass, DashboardCall({"dashboard": "balcony-solar"}))
+    await svc._handle_install_dashboard(hass, DashboardCall({"dashboard": "balcony-solar"}))
     assert dash.saved is not None
     assert len(dash.saved["views"]) == 4
     assert all(view["title"] for view in dash.saved["views"])

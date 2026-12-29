@@ -100,25 +100,13 @@ from tests.helpers.coordinator import (
 from tests.helpers.coordinator import (
     _FakeStore as _FakeStore,
 )
+from tests.helpers.coordinator import _issued_snapshot, _set_test_result
 from tests.helpers.coordinator import (
     _make_coordinator as _make_coordinator,
 )
-from tests.helpers.coordinator import _set_test_result
 from tests.helpers.coordinator import (
     _site as _site,
 )
-
-
-def _issued_snapshot(*, raw_daily_wh: float, hours: list[tuple[str, float]]) -> dict:
-    """Build a v2 issued snapshot dict with the given hourly raw curve."""
-    raw_hourly = {h: v for h, v in hours}
-    return IssuedSnapshot(
-        issued_at="2026-01-01T00:00:00+00:00",
-        status="fresh",
-        raw_hourly_wh=raw_hourly,
-        corrected_hourly_wh=dict(raw_hourly),
-    ).to_dict()
-
 
 # ---------------------------------------------------------------------------
 # Live-actual label gates (_usable_power)

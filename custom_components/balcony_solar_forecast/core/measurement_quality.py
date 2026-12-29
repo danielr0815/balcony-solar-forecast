@@ -1,15 +1,20 @@
-"""Shared DC label boundaries for recorder, bootstrap and diagnostics."""
+"""Shared AC and DC label boundaries for recorder, bootstrap and diagnostics."""
 from __future__ import annotations
 
 import math
 from collections.abc import Mapping, Sequence
 from datetime import datetime, timedelta
+from typing import TYPE_CHECKING
 
 from ..const import (
     COLLAPSE_FORECAST_MIN_WH,
     COLLAPSE_MEASURED_MAX_FRAC,
     LABEL_FROZEN_MIN_REPEATS,
 )
+from . import solpos
+
+if TYPE_CHECKING:
+    from .types import SiteConfig
 
 
 def power_watts(value: object, unit: str = "W", *, signed: bool = False) -> float | None:
@@ -84,3 +89,52 @@ def power_source_problem(attributes: dict) -> str | None:
     if attributes.get('state_class') not in (None, 'measurement'):
         return 'invalid_power_source'
     return None
+
+
+FiveMinuteBuckets = dict[datetime, dict[int, tuple[float, float] | None]]
+
+
+def unexpected_dark_ac(
+    buckets: FiveMinuteBuckets, site: SiteConfig, start: datetime, end: datetime,
+) -> bool:
+    """Reject sustained apparent generation on a shared AC path, never subtract it.
+
+    Three consecutive 15 W means exceed the 3 Wh pre-issue noise budget.
+    Unlike the publication guard this also detects charging after issue.
+    """
+    step = timedelta(minutes=5)
+    previous = None
+    consecutive = 0
+    sign = -1 if site.ac_actual_invert else 1
+    for hour in sorted(buckets):
+        for minute, sample in sorted(buckets[hour].items()):
+            if sample is None or sign * sample[0] < 15:
+                continue
+            at = hour + timedelta(minutes=minute)
+            if not start <= at <= end - step:
+                continue
+            if solpos.sun_position(at + step / 2, site.latitude, site.longitude)[1] > -7:
+                continue
+            consecutive = consecutive + 1 if previous is not None and at - previous == step else 1
+            if consecutive == 3:
+                return True
+            previous = at
+    return False
+
+
+def ac_prefix(
+    bins: FiveMinuteBuckets, start: datetime, until: datetime, *, invert: bool,
+) -> tuple[datetime, list[float]] | None:
+    """Return end and Wh per closed bin. The caller checks freshness before summing."""
+    cursor = start
+    wh = []
+    sign = -1 if invert else 1
+    while cursor < until:
+        row = bins.get(cursor.replace(minute=0), {}).get(cursor.minute)
+        if row is None:
+            if any(h + timedelta(minutes=m) >= cursor for h, samples in bins.items() for m in samples):
+                return None
+            break
+        wh.append(sign * row[0] / 12)
+        cursor += timedelta(minutes=5)
+    return cursor, wh

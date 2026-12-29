@@ -88,7 +88,17 @@ Test-Environment installiert ist.
 
 ---
 
-## 3. Tests: Aufbau und Kommandos
+## 3. Tests und Prüfprofile
+
+Für die tägliche Arbeit gelten SPEC §21 und ADR-0031. Einzelne Tests mit
+`make test-focus TESTS=…`, kurze Regressionen mit `make test-change`, die
+Vorschau mit `EXPLAIN=1` und die Feature-Abnahme mit `make test-impact`
+ausführen. Am stabilen Stand bündelt `make test-pr` die lokalen Prüfungen.
+`make test-benchmark` schreibt Zeitreihen unter `.codex-artifacts/test-runs/`.
+Die portable Vollsuite läuft mit bis zu vier Prozessen. Für den seriellen
+Vergleich `make test BSF_TEST_WORKERS=1` nutzen. Bei `make test-pr` prüft
+das 95-Prozent-Gate den gemeinsamen Coverage-Bericht aller Prozesse.
+Die vollständige Befehlsübersicht steht in [CONTRIBUTING](../../CONTRIBUTING.md).
 
 * `tests/core/`: reine Rechenkern-Tests. Ein Namespace-Package-Shim umgeht das
   HA-importierende Root-`__init__.py`.
@@ -176,7 +186,7 @@ WebSocket-Vertrag nutzen die HA- und Browser-Tests dieselbe Datei
 `tests/fixtures/measurement_history.json`.
 
 Coverage dient zum Auffinden ungesicherter Entscheidungen, nicht zum Erzeugen
-von Tests ohne Verhaltensaussage. Der separate Branch-Bericht hat kein
+von Tests ohne Verhaltensaussage. Der Zweigbericht aus demselben Testlauf hat kein
 Prozent-Gate; der vorhandene Statement-Grenzwert bleibt unverändert.
 
 ### Bit-Identitäts-Tests für Abwärtskompatibilität
@@ -460,13 +470,13 @@ aufgelöst zu werden.
 | `validate-hassfest` | Manifest-/HA-Struktur-Konformität |
 | `spec-reminder` | nur PR-Hinweis; der harte SPEC-Vertrag läuft in pytest |
 | `lint` | Ruff, sauberer mypy-Scope, expliziter Typfehler-Ratchet, AST-Importgrenze, synchrone Versionen |
-| `tests` | portable Suite + Node-Harness, **95 % Statement-Coverage**, XML-Artefakt |
-| `branch-coverage` | eigener Branch-Bericht ohne Prozent-Gate und sieben semantische Mutationstests |
+| `tests` | portable Suite, Node und Chromium, kombinierter Coverage-Bericht als XML und JSON, **95 % Anweisungsabdeckung** |
+| `mutations` | gezielte semantische Mutationstests parallel zur portablen Suite |
 | `ha-lifecycle` | echte HA-Instanz ohne Unit-Shims, getrennter Linux-Lauf |
 | `tests-ha-min` | portable Suite und echter HA-Lifecycle gegen **exakt** den Wert aus `hacs.json` |
 | `windows-bootstrap` | PowerShell-Smoke mit vorhandenen uv-/Python-Launcher-Varianten, ohne Installation |
 | `golden-reproduction` | nächtlich/manuell: Referenzen mit separat gesperrtem pvlib-Environment reproduzieren |
-| `devcontainer` | Container bauen, portable Suite + Ruff + mypy darin ausführen |
+| `devcontainer` | Container bauen und gezielt prüfen. Volle portable Suite, Ruff und mypy bei Änderungen der Entwicklungsumgebung, auf main sowie bei geplanten und manuellen Läufen |
 
 `hacs.json` deklariert `2026.3.0`. Der Minimum-Job installiert diese exakte
 Version auf Basis von `uv sync --locked --only-group core-test` und verwendet

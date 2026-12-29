@@ -75,6 +75,9 @@ from __future__ import annotations
 import ast
 import importlib.util
 import json
+import os
+import py_compile
+import random
 import re
 import subprocess
 from pathlib import Path
@@ -159,6 +162,16 @@ _CITE_RUN_RE = re.compile(
 _SECTION_NO_RE = re.compile(r"\d+(?:\.\d+)*")
 
 
+def _located_matches(pattern, text):
+    """Track line numbers without recounting the preceding lines at each match."""
+    offset, line = 0, 1
+    for match in pattern.finditer(text):
+        start = match.start()
+        line += text.count("\n", offset, start)
+        yield line, match.group()
+        offset = start
+
+
 def _scan_citations() -> list[tuple[str, int, str]]:
     """Every SPEC citation in the tree as ``(relative path, line, section)``."""
     found: list[tuple[str, int, str]] = []
@@ -172,9 +185,8 @@ def _scan_citations() -> list[tuple[str, int, str]]:
             if rel.startswith(_CITATION_EXCLUDES):
                 continue
             text = _read(path)
-            for run in _CITE_RUN_RE.finditer(text):
-                line = text.count("\n", 0, run.start()) + 1
-                for sec in _SECTION_NO_RE.findall(run.group(0)):
+            for line, run in _located_matches(_CITE_RUN_RE, text):
+                for sec in _SECTION_NO_RE.findall(run):
                     found.append((rel, line, sec))
     return found
 
@@ -337,7 +349,8 @@ def test_every_top_level_section_is_covered_by_the_signpost():
 # `battery-manager-ha/docs/orders/…` belongs to another repository and must not
 # be resolved here. Trailing "*" / "…" mark an intentional family reference
 # ("docs/adr/ADR-0022-*"), a trailing "/" a directory.
-_DOC_REF_RE = re.compile(r"(?<![\w/.\-])docs/[A-Za-z0-9._/*…-]+")
+# Place the lookbehind after the literal so the regex can search for the prefix.
+_DOC_REF_RE = re.compile(r"docs/(?<![\w/.\-]docs/)[A-Za-z0-9._/*…-]+")
 # Sentence punctuation that can cling to a path in prose ("see docs/SPEC.md.").
 _REF_TRAILERS = ".,;:)`'\"„“”"
 
@@ -357,7 +370,7 @@ def _tracked_files() -> set[str]:
     return {p for p in proc.stdout.split("\0") if p}
 
 
-def _scan_doc_refs() -> list[tuple[str, int, str]]:
+def _scan_doc_refs(tracked: set[str]) -> list[tuple[str, int, str]]:
     """Every ``docs/…`` reference as ``(relative path, line, reference)``.
 
     Scanned: tracked markdown anywhere plus the code/test sources already
@@ -366,7 +379,7 @@ def _scan_doc_refs() -> list[tuple[str, int, str]]:
     which are not references and would only produce false positives.
     """
     found: list[tuple[str, int, str]] = []
-    for rel in sorted(_tracked_files()):
+    for rel in sorted(tracked):
         suffix = Path(rel).suffix.lower()
         is_source = rel.startswith(("custom_components/", "tests/"))
         if not (suffix == ".md" or (is_source and suffix in _SCAN_SUFFIXES)):
@@ -375,9 +388,8 @@ def _scan_doc_refs() -> list[tuple[str, int, str]]:
         if not path.is_file():  # tracked but deleted in the working tree
             continue
         text = _read(path)
-        for m in _DOC_REF_RE.finditer(text):
-            ref = m.group(0).rstrip(_REF_TRAILERS)
-            found.append((rel, text.count("\n", 0, m.start()) + 1, ref))
+        for line, ref in _located_matches(_DOC_REF_RE, text):
+            found.append((rel, line, ref.rstrip(_REF_TRAILERS)))
     return found
 
 
@@ -399,14 +411,15 @@ def test_every_doc_reference_resolves_to_a_tracked_file():
     exact failure this guard was written for — const.py, the SPEC and the
     changelog citing an ADR that was still untracked.
     """
-    refs = _scan_doc_refs()
+    tracked = _tracked_files()
+    refs = _scan_doc_refs(tracked)
     # Sanity: a broken regex or glob would make this test vacuously green.
     assert len(refs) > 20, f"doc-reference scanner found only {len(refs)}"
 
-    tracked = _tracked_files()
+    references = {ref for _, _, ref in refs}
+    unresolved = {ref for ref in references if not _doc_ref_resolves(ref, tracked)}
     dangling = sorted(
-        {(ref, rel, line) for rel, line, ref in refs
-         if not _doc_ref_resolves(ref, tracked)}
+        {(ref, rel, line) for rel, line, ref in refs if ref in unresolved}
     )
     assert not dangling, (
         "documents referenced in tracked files but not tracked themselves:\n"
@@ -496,7 +509,10 @@ def _const_module():
     """
     spec = importlib.util.spec_from_file_location("_bsf_const_guard", _CONST_PY)
     module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
+    # Compile source directly. Bytecode reuse can conceal same-size edits
+    # made within the file timestamp's resolution.
+    code = compile(_CONST_PY.read_bytes(), str(_CONST_PY), "exec", dont_inherit=True)
+    exec(code, module.__dict__)
     return module
 
 
@@ -782,3 +798,60 @@ def test_unknown_section_in_compound_citation_is_rejected(monkeypatch, tmp_path)
     monkeypatch.setitem(globals(), "_scan_citations", lambda: found * 151)
     with pytest.raises(AssertionError, match="§999"):
         test_every_spec_citation_resolves_to_a_heading()
+
+
+def test_source_scans_match_legacy_order_and_line_numbers(monkeypatch, tmp_path):
+    """Keep the original matching boundaries and locations for both scans."""
+    monkeypatch.setitem(globals(), "_SCAN_ROOTS", (tmp_path,))
+    monkeypatch.setitem(globals(), "_REPO", tmp_path)
+    docs = "docs" + "/"
+    choices = (
+        f" {docs}guide.md. ", f"other/{docs}foreign.md ", f"ö{docs}embedded.md ",
+        f"{docs}adr/ADR-*", f"{docs}adr/ADR-…", f"{docs}folder/", "\n\n",
+        " " + "SPEC\n§1.3 und\n§2 + §3.5 ", " " + "SPEC §2, §1.4 ",
+        f"x{docs}*{docs}adr/ok.md", f"{docs}more/{docs}local.md",
+    )
+    rng = random.Random(21)
+    content = "\n".join("".join(rng.choices(choices, k=5)) for _ in range(100))
+    tracked = {f"{docs}guide.md", "notes.md", "deleted.md", "tests/example.py"}
+    for name in ("notes.md", "scratch.md", "tests/example.py"):
+        path = tmp_path / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(content, encoding="utf-8")
+    old_docs = re.compile(r"(?<![\w/.\-])docs/[A-Za-z0-9._/*…-]+")
+    old_refs = [
+        (name, content.count("\n", 0, match.start()) + 1, match[0].rstrip(_REF_TRAILERS))
+        for name in ("notes.md", "tests/example.py")
+        for match in old_docs.finditer(content)
+    ]
+    assert _scan_doc_refs(tracked) == old_refs
+    old_citations = [
+        (name, content.count("\n", 0, match.start()) + 1, section)
+        for name in ("notes.md", "scratch.md", "tests/example.py")
+        for match in _CITE_RUN_RE.finditer(content)
+        for section in _SECTION_NO_RE.findall(match[0])
+    ]
+    assert _scan_citations() == old_citations
+
+    notes = tmp_path / "notes.md"
+    previous = notes.stat()
+    notes.write_text(content.replace("guide.md", "other.md"), encoding="utf-8")
+    os.utime(notes, ns=(previous.st_atime_ns, previous.st_mtime_ns))
+    changed = [
+        (name, line, ref.replace("guide.md", "other.md") if name == "notes.md" else ref)
+        for name, line, ref in old_refs
+    ]
+    assert _scan_doc_refs(tracked) == changed
+    assert _scan_doc_refs(tracked - {"notes.md"}) == [item for item in changed if item[0] != "notes.md"]
+
+
+def test_spec_constants_read_source_even_with_matching_bytecode(monkeypatch, tmp_path):
+    const = tmp_path / "const.py"
+    const.write_text('INTEGRATION_VERSION = "1.2.3"\n', encoding="utf-8")
+    monkeypatch.setitem(globals(), "_CONST_PY", const)
+    previous = const.stat()
+    py_compile.compile(str(const), doraise=True, invalidation_mode=py_compile.PycInvalidationMode.TIMESTAMP)
+    assert _const_module().INTEGRATION_VERSION == "1.2.3"
+    const.write_text('INTEGRATION_VERSION = "1.2.4"\n', encoding="utf-8")
+    os.utime(const, ns=(previous.st_atime_ns, previous.st_mtime_ns))
+    assert _const_module().INTEGRATION_VERSION == "1.2.4"

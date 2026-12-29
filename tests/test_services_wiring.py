@@ -25,10 +25,7 @@ from homeassistant.core import Context, ServiceCall  # noqa: E402
 from homeassistant.exceptions import ServiceValidationError  # noqa: E402
 
 from custom_components.balcony_solar_forecast import _services as svc  # noqa: E402
-
-# Reuse the established fakes/builders (same import-reuse pattern as
-# tests/test_nightly_orchestration.py).
-from tests.test_services_learning import (  # noqa: E402
+from tests.helpers.services import (  # noqa: E402
     _Call,
     _FakeCoordinator,
     _FakeHass,
@@ -37,29 +34,8 @@ from tests.test_services_learning import (  # noqa: E402
     _ShadeCoordinator,
     _ShadeProfileCoordinator,
     _uniform,
+    _WiredHass,
 )
-
-
-class _ServicesRegistry:
-    """``hass.services`` stand-in: keeps the registered handlers invocable."""
-
-    def __init__(self) -> None:
-        self.handlers: dict[str, object] = {}
-
-    def has_service(self, domain: str, service: str) -> bool:
-        return service in self.handlers
-
-    def async_register(self, domain, service, handler, *args, **kwargs) -> None:
-        self.handlers[service] = handler
-
-
-class _WiredHass(_FakeHass):
-    def __init__(self, store, *, allowed=True) -> None:
-        super().__init__(store, allowed=allowed)
-        self.services = _ServicesRegistry()
-
-    def async_run_hass_job(self, job, call):
-        return job.target(call)
 
 
 def _wired(store) -> _WiredHass:

@@ -77,7 +77,21 @@ POSIX-only `fcntl` — kein Test benutzt es, es würde die Suite nur brechen.
 Kein zweites `-q` auf der Kommandozeile: `pyproject.toml` setzt bereits
 `addopts = "-q"`, ein weiteres verschluckt die Ergebniszeile.
 
-Der `tests`-Job der CI gatet Coverage bei **`--cov-fail-under=95`** und
+Während der Umsetzung L0 `make test-focus TESTS=tests/test_…py` oder L1
+`make test-change` verwenden. Bei Bedarf `REQ=…`, `FEATURE=…`, `BASE=…` oder
+`EXPLAIN=1` setzen. Eingeschränkte Ergebnisse ausweisen und den Folgelauf
+beachten. Nach Abschluss des Features `make test-impact`, vor dem PR einmal
+`make test-pr` auf dem stabilen Gesamtstand ausführen. Gleiche Nachweise nur
+bei identischen Eingaben und identischer Umgebung wiederverwenden.
+Gemeinsame Fakes und Fixtures nach `tests/helpers/` auslagern. L1 ersetzt
+keine Abnahme. Umfassende Prüfungen gehören zum stabilen Stand.
+
+`make test` und die portable Suite in `make test-pr` nutzen standardmäßig
+bis zu vier pytest-xdist-Prozesse. Bei Änderungen am Runner die serielle
+Referenz mit `BSF_TEST_WORKERS=1` gegen die parallele Ausführung prüfen.
+Testfälle, Ergebnisse und Mengen der Zeilen und Zweige müssen übereinstimmen.
+
+Der `tests`-Job der CI erzwingt **95 % Anweisungsabdeckung** und
 installiert Node 22 per `actions/setup-node`, damit der JS-Harness
 (`tests/harness/`) garantiert läuft statt still zu skippen.
 

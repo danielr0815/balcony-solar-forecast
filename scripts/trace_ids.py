@@ -228,7 +228,7 @@ def build(root, sections, adrs):
     require(sep, "Markierung in SPEC fehlt")
     chapters = sorted((folder / "details").glob("*.md"))
     body = "\n\n".join(p.read_text(encoding="utf-8").rstrip() for p in chapters)
-    body = (body.replace("](../../HISTORIE.md)", "](HISTORIE.md)").replace("](../../adr/)", "](adr/)")
+    body = (body.replace("](../../HISTORIE.md)", "](HISTORIE.md)").replace("](../../adr/", "](adr/")
             .replace("](../../../scripts/", "](../scripts/").replace("](../../traceability/", "](traceability/"))
     require(HEADING.findall(body) == list(sections), "Abschnittsfolge der Teilfassungen")
     nav = " · ".join(f"[{cat}](requirements/{cat}.md)" for cat in categories)

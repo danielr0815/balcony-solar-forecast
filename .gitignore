@@ -8,6 +8,7 @@ venv/
 .coverage
 .coverage.branch
 coverage.xml
+coverage.json
 coverage-branches.xml
 htmlcov/
 .idea/
@@ -23,3 +24,4 @@ scratchpad/
 .playwright-mcp/
 # uv.lock is deliberately NOT ignored: it is the single source of truth for
 # the dev toolchain and is committed.
+.codex-artifacts/

@@ -149,9 +149,9 @@ Der Kern einschließlich const.py muss ohne HA- und Drittabhängigkeiten auskomm
 <a id="req-qua-0017"></a>
 ### REQ-QUA-0017 · CI-Coverage-Gate
 
-Das portable CI-Testprofil muss eine Mindestabdeckung von 95 % erzwingen.
+Das portable CI-Testprofil muss mindestens 95 % Anweisungsabdeckung erzwingen und die Zweigabdeckung aus demselben Lauf getrennt ausweisen.
 
-**Abnahme** Der Tests-Job setzt --cov-fail-under=95 und ein Lauf unter 95 % endet mit Fehler.
+**Abnahme** Weniger als 95 % ausgeführte Anweisungen führen auch bei vollständiger Zweigabdeckung zum Fehler. Genau 95 % Anweisungsabdeckung bestehen auch bei geringer Zweigabdeckung.
 
 **Bezug** §21 · UC-0018
 
@@ -260,5 +260,77 @@ Das Store-Testdouble für Nacht-Idempotenz muss die Marker-Zugriffe des Forecast
 Der isolierte Kartenprüfstand muss Tastaturereignisse und Fokus an den tatsächlich erzeugten Bedienelementen nachbilden.
 
 **Abnahme** Nach einem Fokuswechsel ist im selben Schattenbaum genau das zuletzt fokussierte Element aktiv. Der Tastaturhandler empfängt das auslösende Element und die gedrückte Taste.
+
+**Bezug** §21 · UC-0018
+
+<a id="req-qua-0037"></a>
+### REQ-QUA-0037 · Änderungsabhängige Regression
+
+Die lokale Entwicklung muss geänderte Symbole, Einzelregeln und Testdefinitionen in kurze, erklärbare Regressionen auflösen.
+
+**Abnahme** Index, Arbeitsbaum und neue Dateien, alte Namen nach Löschungen, eine abweichende Basis, Methoden und Parametrisierungen liefern die zugehörigen Prüfungen. Bei manueller Auswahl bleiben weitere Änderungen sichtbar.
+
+**Bezug** §21 · UC-0018
+
+<a id="req-qua-0038"></a>
+### REQ-QUA-0038 · Begrenzte Prüfaussage
+
+Eine unklare Auswahl muss eine kurze Grundprüfung auslösen und den erforderlichen weiterführenden Lauf nennen.
+
+**Abnahme** Leere Diffs, unbekannte Bereiche, defekte Zuordnungen oder fehlende Voraussetzungen ergeben keine positive Feature-Abnahme. Eine Vorschau führt keine Tests aus.
+
+**Bezug** §21 · UC-0018
+
+<a id="req-qua-0039"></a>
+### REQ-QUA-0039 · Isolierte Tests
+
+Testmodule müssen unabhängig aufrufbar sein und eigene Ressourcen freigeben. Gemeinsame Hilfen gehören in separate Module.
+
+**Abnahme** Ein Wächter meldet direkte Testmodulimporte. Die Kartenprüfung lässt nach dem Abbau keine Auswahlzeitgeber zurück. Einzelausführung und geänderte Reihenfolge bleiben möglich.
+
+**Bezug** §21 · UC-0018
+
+<a id="req-qua-0040"></a>
+### REQ-QUA-0040 · Auswahlwirksamkeit und Mutationsisolation
+
+Der lokale Prüfplan muss für registrierte Mutationsstellen die zugehörige Regression erkennen. Jede Mutation erhält einen isolierten Quellstand.
+
+**Abnahme** Alle registrierten Mutationsziele sind im betroffenen Prüfumfang enthalten. Einzelne Fälle und Gruppen sind wählbar. Unbekannte oder leere Auswahlen liefern einen Fehler.
+
+**Bezug** §21 · UC-0018
+
+<a id="req-qua-0041"></a>
+### REQ-QUA-0041 · Laufzeitnachweise
+
+Umfassende Prüfungen müssen technische Laufzeitdaten mit Profil, Testkennung und Status liefern.
+
+**Abnahme** Collection und Testphasen, Parameterfälle, ausgelassene Tests und langsame Fälle sind unterscheidbar. Ein fehlgeschlagener Lauf gilt nie als bestandene Zeitmessung. Zeitüberschreitungen erzeugen Hinweise.
+
+**Bezug** §21 · UC-0018
+
+<a id="req-qua-0042"></a>
+### REQ-QUA-0042 · Kurze Prognoseregression
+
+Die lokale Prüfung muss typische Wetter-, Mess- und Betriebsgrenzen mit synthetischen Eingaben unabhängig von der Live-Anlage prüfen.
+
+**Abnahme** Sommer, Winter, Nebel, wechselndes Licht, Verschattung, Wechselrichterruhe, Kanalausfall, Fremdleistung, Wiederanlauf und Zeitumstellung haben überprüfbare Erwartungen. Die vollständigen Referenz- und Freigabeprüfungen bleiben erhalten.
+
+**Bezug** §21 · UC-0018
+
+<a id="req-qua-0043"></a>
+### REQ-QUA-0043 · Vollständige parallele Testausführung
+
+Die portable Gesamtsuite muss sich begrenzt parallel und als serielle Referenz ausführen lassen. Ein Coverage-Lauf muss die von allen Prozessen erfassten Anweisungen und Zweige vor der Prüfung des Grenzwerts vereinigen.
+
+**Abnahme** Jeder gesammelte Parameterfall wird genau einmal abgeschlossen. Abweichende Testlisten, fehlende Ergebnisse, Prozessausfälle und fehlende Coverage-Beiträge verhindern die Abnahme. Im Vergleich mit dem seriellen Referenzlauf stimmen die Fälle, Ergebnisse und pro Datei die ausgeführten und fehlenden Anweisungen und Zweige überein.
+
+**Bezug** §21 · UC-0018
+
+<a id="req-qua-0044"></a>
+### REQ-QUA-0044 · Aktualität der Vertragsprüfungen
+
+Die Integritätsprüfungen müssen den aktuellen Dateiinhalt und die aktuelle Git-Dateiliste auswerten. Gemeinsame Vorarbeit darf nur für dieselben Eingaben gelten.
+
+**Abnahme** Eine gleich lange Änderung bei unveränderter Dateizeit wird auch im selben Prozess erkannt. Wiederholte Verweise, verschachtelte Importe und neu hinzugekommene oder entfernte Vertragsdateien bleiben prüfbar.
 
 **Bezug** §21 · UC-0018

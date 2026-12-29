@@ -6,7 +6,7 @@ from datetime import UTC, datetime
 import pytest
 from balcony_solar_forecast.core.types import ForecastResult, PlaneResult
 
-from .test_engine_split_equivalence import _assert_result_bit_equal
+from tests.helpers.engine import _assert_result_bit_equal
 
 
 @pytest.mark.parametrize("field", ["ac_watts", "slow_watts"])

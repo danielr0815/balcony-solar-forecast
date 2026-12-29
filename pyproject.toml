@@ -9,7 +9,7 @@
 
 [project]
 name = "balcony-solar-forecast"
-version = "0.38.0"
+version = "0.39.0"
 description = "Self-learning multi-plane PV forecast for Home Assistant: raw-irradiance transposition, per-channel shade learning, quantile bands and a skill scoreboard."
 readme = "README.md"
 # Floor matches homeassistant's own requirement (HA >= 2026.3 needs 3.14.2+).
@@ -36,8 +36,10 @@ Changelog = "https://github.com/danielr0815/balcony-solar-forecast/blob/main/CHA
 # HA and pytest-asyncio are direct dependencies. Neither suite uses PHACC fixtures.
 [dependency-groups]
 # Portable physics/learner suite, without HA's POSIX-only dependencies.
-core-test = ["pytest>=9.0.3", "pytest-asyncio>=1.3.0", "aiohttp>=3.13.0", "tzdata>=2026.1"]
+core-test = ["pytest>=9.0.3", "pytest-asyncio>=1.3.0", "aiohttp>=3.13.0", "tzdata>=2026.1", "pyyaml>=6.0.3"]
+parallel-test = ["pytest-xdist>=3.8.0"]
 dev = [
+    { include-group = "parallel-test" },
     "homeassistant>=2026.12.3",
     "pytest>=9.0.3",
     "pytest-cov>=7.1.0",
@@ -87,10 +89,13 @@ ignore = ["E501"]
 # Measure only the integration itself; tests/, scripts/ and the bundled JS
 # cards are not meaningful coverage targets.
 source = ["custom_components/balcony_solar_forecast"]
+# Distinguish an actual contribution to the merged data from an xdist
+# completion message. Serial runs keep the empty default context.
+context = "${PYTEST_XDIST_TESTRUNUID-}${PYTEST_XDIST_WORKER-}"
 
 [tool.coverage.report]
 # The 95 % statement-coverage gate lives in CI (.github/workflows/validate.yml,
-# tests job: `--cov-fail-under=95`) — deliberately NOT as `fail_under` here, so
+# tests job: `scripts/check_statement_coverage.py`) — deliberately no local limit, so
 # a local `--cov` run stays report-only and never fails on a work-in-progress
 # tree. Keep the CI number in sync with this comment when it moves.
 show_missing = true

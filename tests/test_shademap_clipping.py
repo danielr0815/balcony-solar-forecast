@@ -120,7 +120,7 @@ async def test_nightly_recorder_peaks_censor_short_clipping_and_survive_reload(m
     from custom_components.balcony_solar_forecast import _actuals
     from custom_components.balcony_solar_forecast.store import validate_state
     from tests.helpers.recorder import _patch_day_statistics
-    from tests.test_review_score_evidence import _recorded_coordinator, _row
+    from tests.helpers.score_evidence import _recorded_coordinator, _row
 
     coord, day, midnight = _recorded_coordinator(
         monkeypatch, ZoneInfo("UTC"), latitude=51, longitude=10,
@@ -221,7 +221,7 @@ def test_partial_retry_retains_matching_clip_evidence_without_replacing_labels(m
     from zoneinfo import ZoneInfo
 
     from custom_components.balcony_solar_forecast.store import validate_state
-    from tests.test_review_score_evidence import _recorded_coordinator
+    from tests.helpers.score_evidence import _recorded_coordinator
 
     c, day, _ = _recorded_coordinator(monkeypatch, ZoneInfo("UTC"), latitude=51, longitude=10)
     store = c._store

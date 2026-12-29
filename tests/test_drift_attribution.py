@@ -30,7 +30,7 @@ from custom_components.balcony_solar_forecast.core.types import (  # noqa: E402
     DriftState,
     IssuedSnapshot,
 )
-from tests.test_coordinator_learning import _make_coordinator  # noqa: E402
+from tests.helpers.coordinator import _make_coordinator  # noqa: E402
 
 _HOUR = "T11:00:00+00:00"
 

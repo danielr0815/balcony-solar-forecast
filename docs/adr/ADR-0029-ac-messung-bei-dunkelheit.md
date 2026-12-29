@@ -36,7 +36,8 @@ bei Tageslicht auftreten, liegen außerhalb der Erkennung.
 ## Implementierung und Nachweise
 
 - [Recorder-Prüfung](../../custom_components/balcony_solar_forecast/_actuals.py) mit
-  `unexpected_dark_ac` und `async_read_ac_actuals`.
+  `async_read_ac_actuals` und der [HA-freien Dunkelheitssperre](../../custom_components/balcony_solar_forecast/core/measurement_quality.py)
+  `unexpected_dark_ac`.
 - [Tagesprojektion](../../custom_components/balcony_solar_forecast/_day_projection.py)
   mit `prefix` und dem Status `unexpected_dark_ac`.
 - [AC-Wertung](../../custom_components/balcony_solar_forecast/_ac_score.py) mit

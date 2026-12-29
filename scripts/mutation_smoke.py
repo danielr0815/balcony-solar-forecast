@@ -3,17 +3,24 @@
 
 from __future__ import annotations
 
+import argparse
+import json
+import os
 import re
 import shutil
 import subprocess
 import sys
 import tempfile
 import xml.etree.ElementTree as ET
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+from time import perf_counter
 from typing import NamedTuple
 
 ROOT = Path(__file__).resolve().parents[1]
 COMPONENT = Path("custom_components/balcony_solar_forecast")
+DEFAULT_JOBS = 2
+MAX_JOBS = 8
 
 
 class Mutation(NamedTuple):
@@ -190,10 +197,170 @@ CASES = (
         "if not err.retryable or attempt == MAX_TRIES - 1:",
         "tests/test_fetcher_retry.py::test_retry_limit_is_inclusive[exhausted]",
     ),
+    Mutation(
+        "ac-conversion-efficiency", "core/electrical.py",
+        "scale_ac = eta * scale_dc",
+        "scale_ac = scale_dc",
+        "tests/core/test_engine_ac.py::TestAcUnclipped::test_ac_is_eta_times_dc_everywhere_below_the_limit",
+    ),
+    Mutation(
+        "dc-clip-uses-ac-limit", "core/electrical.py",
+        "clip_point = group.ac_limit_w / eta",
+        "clip_point = group.ac_limit_w",
+        "tests/core/test_engine_ac.py::TestAcClipped::test_clipped_ac_equals_limit_and_dc_uses_physical_clip",
+    ),
+    Mutation(
+        "ac-band-exceeds-ceiling", "core/engine.py",
+        "min(w, ac_slot_ceilings[i]) for i, w in enumerate(ac_p90_w)",
+        "w for w in ac_p90_w",
+        "tests/core/test_engine_ac.py::TestAcBands::test_ac_p90_watts_capped_at_ac_ceiling",
+    ),
+    Mutation(
+        "weak-signal-full-strength", "core/bias.py",
+        "INTRADAY_LOW_LIGHT_STRENGTH * (robust_ratio - INTRADAY_NEUTRAL)",
+        "robust_ratio - INTRADAY_NEUTRAL",
+        "tests/core/test_winter_intraday.py::test_sustained_low_power_corrects_conservatively[20.0-10.0-1.5]",
+    ),
+    Mutation(
+        "weak-signal-use-maximum", "core/bias.py",
+        "_clamp(median(ratios), INTRADAY_SCALAR_MIN, INTRADAY_SCALAR_MAX)",
+        "_clamp(max(ratios), INTRADAY_SCALAR_MIN, INTRADAY_SCALAR_MAX)",
+        "tests/core/test_winter_intraday.py::test_lone_meter_spike_cannot_set_the_weak_signal_strength",
+    ),
+    Mutation(
+        "weak-signal-conflicting-ratios", "core/bias.py",
+        "if max(above, below) < INTRADAY_LOW_LIGHT_MIN_AGREEMENT * slots_needed:",
+        "if max(above, below) == 0:",
+        "tests/core/test_winter_intraday.py::test_conflicting_weak_ratios_remain_neutral",
+    ),
+    Mutation(
+        "weak-signal-expired-window", "core/bias.py",
+        "if last_slot < now_slot - 1:",
+        "if last_slot < now_slot - 2:",
+        "tests/core/test_winter_intraday.py::test_neutral_without_recent_continuous_measured_signal[measurements3]",
+    ),
+    Mutation(
+        "weak-signal-denominator-at-floor", "core/bias.py",
+        "if float(modeled_wh) <= INTRADAY_MIN_MODELED_WH:",
+        "if float(modeled_wh) < INTRADAY_MIN_MODELED_WH:",
+        "tests/core/test_winter_intraday.py::test_low_light_rejects_a_modeled_denominator_at_the_minimum",
+    ),
+    Mutation(
+        "weak-signal-half-regular", "core/bias.py",
+        "if weak_slots <= slots_needed // 2:",
+        "if weak_slots < slots_needed // 2:",
+        "tests/core/test_winter_intraday.py::test_low_light_does_not_bridge_a_window_with_half_regular_power",
+    ),
+    Mutation(
+        "intraday-future-label", "core/bias.py",
+        "if age_min < 0.0 or age_min > INTRADAY_TRAILING_WINDOW_MINUTES:",
+        "if age_min > INTRADAY_TRAILING_WINDOW_MINUTES:",
+        "tests/core/test_bias.py::test_intraday_future_samples_dropped",
+    ),
+    Mutation(
+        "duplicate-recorder-bin-keeps-value", "_actuals.py",
+        "if (start.minute not in samples and low is not None and mean is not None",
+        "if (low is not None and mean is not None",
+        "tests/test_review_nightly_evidence.py::test_recorder_partial_or_duplicate_coverage_does_not_create_hour[13]",
+    ),
+    Mutation(
+        "recorder-edge-ignores-maximum", "_actuals.py",
+        "samples[start.minute] = min(max(mean, low), high), high",
+        "samples[start.minute] = min(max(mean, low), high), mean",
+        "tests/test_review_nightly_evidence.py::test_recorder_checks_all_bucket_extrema_including_day_edges[0-single_peak]",
+    ),
+    Mutation(
+        "eta-calibration-folds-outliers", "core/inverter_cal.py",
+        "if rf < INVERTER_CAL_MIN or rf > INVERTER_CAL_MAX:",
+        "if rf < 0.0:",
+        "tests/core/test_inverter_cal.py::TestUpdate::test_out_of_band_ratios_are_dropped_not_folded",
+    ),
+    Mutation(
+        "eta-minimum-load-is-excluded", "core/inverter_cal.py",
+        "dc < INVERTER_CAL_MIN_LOAD_W",
+        "dc <= INVERTER_CAL_MIN_LOAD_W",
+        "tests/core/test_inverter_cal.py::TestEligibleRatio::test_at_min_load_is_eligible",
+    ),
+    Mutation(
+        "repeat-training-day", "_nightly.py",
+        "    if coord._store.is_day_trained(iso):\n"
+        "        _LOGGER.debug(\"Training for %s already recorded; skipping\", iso)\n"
+        "        return\n",
+        "",
+        "tests/test_training_idempotence_rollback.py::test_train_and_guard_second_run_is_noop",
+    ),
+    Mutation(
+        "consume-day-without-actuals", "core/training_plan.py",
+        "context.has_issued and context.has_actuals,",
+        "context.has_issued,",
+        "tests/test_training_idempotence_rollback.py::test_day_without_actuals_is_retried_later",
+    ),
+    Mutation(
+        "train-empirical-on-collapse", "core/training_plan.py",
+        "TrainingPlan(True, not context.collapsed, not context.collapsed,",
+        "TrainingPlan(True, not context.collapsed, True,",
+        "tests/test_correction_stack_regressions.py::test_collapse_day_is_quarantined_from_quantiles_and_drift",
+    ),
+    Mutation(
+        "auto-disable-loses-bias-rollback", "_nightly.py",
+        "        coord._restore_layer_snapshot(LEARNER_LAYER_DAY_AHEAD, decision.day_ahead_start)\n",
+        "",
+        "tests/test_training_idempotence_rollback.py::test_auto_disable_restores_pre_streak_state",
+    ),
+    Mutation(
+        "auto-disable-keeps-dependent-quantiles", "_nightly.py",
+        "        coord._quantile_state = QuantileState()\n        coord._persist_quantile_state()",
+        "        coord._persist_quantile_state()",
+        "tests/test_correction_stack_regressions.py::test_auto_disable_invalidates_states_dependent_on_removed_layers",
+    ),
+    Mutation(
+        "slow-disable-sticks-after-reenable", "core/learner_config.py",
+        "drift = replace(drift, slow_disabled=False, slow_loss_streak=0)",
+        "drift = replace(drift, slow_loss_streak=0)",
+        "tests/test_nightly_guards.py::test_rebuild_learner_config_clears_slow_disable_on_reenable",
+    ),
+    Mutation(
+        "intraday-ignores-shademap", "core/intraday.py",
+        "(plane.slow_watts or plane.raw_watts or plane.watts)",
+        "(plane.raw_watts or plane.slow_watts or plane.watts)",
+        "tests/test_correction_stack_regressions.py::test_intraday_references_slow_only_curve_not_raw",
+    ),
+    Mutation(
+        "train-on-old-model", "_nightly.py",
+        "if not _issued_matches_learning_basis(coord, issued):\n            # Leave the date unconsumed.",
+        "if not issued:\n            # Leave the date unconsumed.",
+        "tests/test_nightly_issued_compatibility.py::test_nightly_catchup_uses_issued_compatibility_only_for_forecast_learners[changed_model]",
+    ),
+    Mutation(
+        "quantile-training-keeps-old-bins", "core/quantiles.py",
+        "_trim_ring(bins[key], cutoff=cutoff)",
+        "_trim_ring(bins[key], cutoff=\"\")",
+        "tests/core/test_correction_stack_regressions.py::test_quantile_training_expires_untouched_old_bins",
+    ),
+    Mutation(
+        "quantile-one-day-counts-as-mature", "core/quantiles.py",
+        "n < QUANTILE_MIN_SAMPLES or effective_days < QUANTILE_MIN_DAYS",
+        "n < QUANTILE_MIN_SAMPLES",
+        "tests/core/test_quantiles.py::TestDayGate::test_bursty_single_day_stays_collapsed",
+    ),
+    Mutation(
+        "ensemble-narrows-trained-band", "core/ensembleband.py",
+        "lo = min(learned.p10, f10)",
+        "lo = max(learned.p10, f10)",
+        "tests/core/test_ensembleband.py::test_fuse_never_narrows_when_ensemble_tighter",
+    ),
+    Mutation(
+        "utc-hour-midpoint-at-start", "core/daylight.py",
+        "cur+timedelta(minutes=30)",
+        "cur",
+        "tests/test_review_measurement_quality.py::test_half_hour_timezone_does_not_shift_recorder_solar_midpoints",
+    ),
 )
 
 
 def mutate(source: str, case: Mutation) -> str:
+    if not case.before or case.before == case.after:
+        raise ValueError(f"{case.name}: mutation must change the source")
     if source.count(case.before) != 1:
         raise ValueError(f"{case.name}: expected a single mutation site in {case.file}")
     result = source.replace(case.before, case.after, 1)
@@ -205,7 +372,10 @@ def run_tests(root: Path, targets: list[str], report: Path) -> subprocess.Comple
     report.unlink(missing_ok=True)
     return subprocess.run(
         [sys.executable, "-B", "-m", "pytest", "-p", "no:homeassistant",
-         *targets, "--tb=short", "--junitxml", str(report)], cwd=root, text=True, capture_output=True,
+         *targets, "--tb=short", "-o", "junit_family=xunit2", "--junitxml", str(report)],
+        cwd=root, text=True, capture_output=True,
+        env={k: v for k, v in os.environ.items()
+             if k not in {"PYTEST_ADDOPTS", "PYTEST_PLUGINS", "PYTEST_DISABLE_PLUGIN_AUTOLOAD"}},
         timeout=120,
     )
 
@@ -234,35 +404,124 @@ def semantic_failure(results: list[ET.Element], target: str) -> bool:
     return failure.get("message", "").startswith(("assert ", "AssertionError", "Failed: DID NOT RAISE "))
 
 
-def main() -> int:
-    with tempfile.TemporaryDirectory(prefix="bsf-mutations-") as tmp:
-        root = Path(tmp)
-        for name in ("custom_components", "tests", "scripts"):
-            shutil.copytree(ROOT / name, root / name,
-                            ignore=shutil.ignore_patterns("__pycache__", ".pytest_cache"))
-        shutil.copy2(ROOT / "pyproject.toml", root / "pyproject.toml")
-        report = root / "result.xml"
-        baseline = run_tests(root, [case.test for case in CASES], report)
-        results = test_results(report)
-        outcome_tags = {"failure", "error", "skipped"}
-        failed = any(child.tag in outcome_tags for case in results for child in case)
-        if baseline.returncode or len(results) != len(CASES) or failed:
-            print("Mutation baseline failed:\n" + baseline.stdout + baseline.stderr)
-            return 1
-        for case in CASES:
+def case_groups(case: Mutation) -> set[str]:
+    path = Path(case.file)
+    return {path.stem, "core" if path.parts[0] == "core" else "ha"}
+
+
+def select_cases(names: list[str], groups: list[str]) -> tuple[Mutation, ...]:
+    unknown_names = set(names) - {case.name for case in CASES}
+    unknown_groups = set(groups) - {group for case in CASES for group in case_groups(case)}
+    if unknown_names or unknown_groups:
+        raise ValueError(f"Unknown mutation cases {sorted(unknown_names)} or groups {sorted(unknown_groups)}")
+    selected = CASES if not names and not groups else tuple(
+        case for case in CASES if case.name in names or case_groups(case).intersection(groups)
+    )
+    if not selected:
+        raise ValueError("No mutation cases selected")
+    return selected
+
+
+def junit_identity(target: str) -> tuple[str, str]:
+    node, bracket, parameter = target.partition("[")
+    file, *classes, test = node.split("::")
+    return (".".join([file.removesuffix(".py").replace("/", "."), *classes]), test + bracket + parameter)
+
+
+def result_identity(result: ET.Element) -> tuple[str, str]:
+    return result.get("classname", ""), result.get("name", "")
+
+
+def baseline_passed(results: list[ET.Element], targets: list[str]) -> bool:
+    expected = sorted(junit_identity(target) for target in targets)
+    outcomes = {"failure", "error", "skipped"}
+    return (sorted(map(result_identity, results)) == expected
+            and all(child.tag not in outcomes for result in results for child in result))
+
+
+def run_case(snapshot: Path, work: Path, case: Mutation) -> tuple[bool, float, str]:
+    started = perf_counter()
+    try:
+        # Every probe starts from the same pristine snapshot. Tests can create
+        # caches or modify their copy without leaving state for another probe.
+        with tempfile.TemporaryDirectory(dir=work, prefix="case-") as tmp:
+            root = shutil.copytree(snapshot, Path(tmp) / "source")
             path = root / COMPONENT / case.file
-            original = path.read_text(encoding="utf-8")
-            path.write_text(mutate(original, case), encoding="utf-8")
-            try:
-                result = run_tests(root, [case.test], report)
-            finally:
-                path.write_text(original, encoding="utf-8")
-            if result.returncode != 1 or not semantic_failure(test_results(report), case.test):
-                print(f"Mutation {case.name} survived or failed non-semantically:\n"
+            path.write_text(mutate(path.read_text(encoding="utf-8"), case), encoding="utf-8")
+            report = Path(tmp) / "result.xml"
+            result = run_tests(root, [case.test], report)
+            results = test_results(report)
+            if (result.returncode == 1
+                    and [result_identity(item) for item in results] == [junit_identity(case.test)]
+                    and semantic_failure(results, case.test)):
+                return True, perf_counter() - started, f"Killed {case.name}: {case.test}"
+            detail = (f"Mutation {case.name} survived or failed non-semantically:\n"
                       + result.stdout + result.stderr)
-                return 1
-            print(f"Killed {case.name}: {case.test}", flush=True)
-    return 0
+    except (OSError, ValueError, SyntaxError, subprocess.SubprocessError) as err:
+        detail = f"Mutation {case.name} could not run: {err}"
+    return False, perf_counter() - started, detail
+
+
+def run_cases(cases: tuple[Mutation, ...], jobs: int) -> list[dict]:
+    with tempfile.TemporaryDirectory(prefix="bsf-mutations-") as tmp:
+        work = Path(tmp)
+        snapshot = work / "snapshot"
+        snapshot.mkdir()
+        for name in ("custom_components", "tests", "scripts"):
+            shutil.copytree(ROOT / name, snapshot / name,
+                            ignore=shutil.ignore_patterns("__pycache__", ".pytest_cache"))
+        shutil.copy2(ROOT / "pyproject.toml", snapshot / "pyproject.toml")
+        baseline_root = shutil.copytree(snapshot, work / "baseline")
+        targets = list(dict.fromkeys(case.test for case in cases))
+        report = work / "baseline.xml"
+        started = perf_counter()
+        baseline = run_tests(baseline_root, targets, report)
+        if baseline.returncode or not baseline_passed(test_results(report), targets):
+            print("Mutation baseline failed:\n" + baseline.stdout + baseline.stderr, file=sys.stderr)
+            return [{"name": case.name, "success": False, "duration_seconds": 0.0} for case in cases]
+        print(f"Mutation baseline passed ({len(targets)} tests, {perf_counter() - started:.2f}s)", flush=True)
+
+        with ThreadPoolExecutor(max_workers=min(jobs, len(cases))) as workers:
+            futures = [workers.submit(run_case, snapshot, work, case) for case in cases]
+            outcomes = []
+            for case, future in zip(cases, futures, strict=True):
+                success, elapsed, detail = future.result()
+                print(detail, file=sys.stdout if success else sys.stderr, flush=True)
+                outcomes.append({"name": case.name, "success": success, "duration_seconds": elapsed})
+            return outcomes
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--case", action="append", default=[], help="Select a named case (repeatable)")
+    parser.add_argument("--group", action="append", default=[], help="Select a file stem, core or ha (repeatable)")
+    parser.add_argument("--jobs", type=int, default=DEFAULT_JOBS, help=f"Parallel probes (1–{MAX_JOBS}, default {DEFAULT_JOBS})")
+    parser.add_argument("--report", type=Path, help="Write a JSON summary")
+    args = parser.parse_args(argv)
+    started = perf_counter()
+    outcomes = []
+    try:
+        cases = select_cases(args.case, args.group)
+        if not 1 <= args.jobs <= MAX_JOBS:
+            raise ValueError(f"--jobs must be between 1 and {MAX_JOBS}")
+    except ValueError as err:
+        print(err, file=sys.stderr)
+    else:
+        try:
+            outcomes = run_cases(cases, args.jobs)
+        except (OSError, subprocess.SubprocessError) as err:
+            print(f"Mutation baseline could not run: {err}", file=sys.stderr)
+            outcomes = [{"name": case.name, "success": False, "duration_seconds": 0.0} for case in cases]
+    success = bool(outcomes) and all(case["success"] for case in outcomes)
+    if args.report is not None:
+        summary = {"success": success, "duration_seconds": perf_counter() - started, "cases": outcomes}
+        try:
+            args.report.parent.mkdir(parents=True, exist_ok=True)
+            args.report.write_text(json.dumps(summary, indent=2) + "\n", encoding="utf-8")
+        except OSError as err:
+            print(f"Could not write mutation report: {err}", file=sys.stderr)
+            return 1
+    return 0 if success else 1
 
 
 if __name__ == "__main__":

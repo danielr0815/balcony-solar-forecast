@@ -232,31 +232,45 @@ await check("shade controls, accessible labels/table and real compare events", a
       "date.profile": { state: "2026-09-26" } }, callService: (...args) => { writes.push(args); },
   });
   const card = make(Shade, true); card._hass = h;
-  card.setConfig({ entry_id: "second", sensor: "sensor.profile", module_select: "select.module", date_entity: "date.profile" });
-  card._render(h, card._resolveIds(h), h.states["sensor.profile"], h.states["select.module"], h.states["date.profile"]);
-  for (const label of elements(card.shadowRoot, (el) => el.tagName === "label").slice(0, 3)) {
-    assert.ok(label.htmlFor, "visible label must have an input association");
-    assert.equal(elements(card.shadowRoot, (el) => el.id === label.htmlFor).length, 1);
+  // A mock service never pushes the confirmation. Exercise the real detach
+  // path so neither browser-zone run waits for the production timeout.
+  const cleared = new Set();
+  const clear = globalThis.clearTimeout;
+  globalThis.clearTimeout = (timer) => { cleared.add(timer); clear(timer); };
+  try {
+    card.setConfig({ entry_id: "second", sensor: "sensor.profile", module_select: "select.module", date_entity: "date.profile" });
+    card._render(h, card._resolveIds(h), h.states["sensor.profile"], h.states["select.module"], h.states["date.profile"]);
+    for (const label of elements(card.shadowRoot, (el) => el.tagName === "label").slice(0, 3)) {
+      assert.ok(label.htmlFor, "visible label must have an input association");
+      assert.equal(elements(card.shadowRoot, (el) => el.id === label.htmlFor).length, 1);
+    }
+    assert.ok(elements(card.shadowRoot, (el) => el.tagName === "svg")[0].getAttribute("aria-label"));
+    assert.equal(elements(card.shadowRoot, (el) => el.tagName === "table").length, 1);
+    const select = elements(card.shadowRoot, (el) => el.tagName === "select")[0];
+    select.value = "M2"; select.dispatch("change");
+    assert.deepEqual(writes[0], ["select", "select_option", { entity_id: "select.module", option: "M2" }]);
+    const date = elements(card.shadowRoot, (el) => el.id === "shade-date")[0];
+    date.value = "2026-09-25"; date.dispatch("change");
+    assert.deepEqual(writes[1], ["date", "set_value", { entity_id: "date.profile", date: "2026-09-25" }]);
+    const single = elements(card.shadowRoot, (el) => el.tagName === "button" && el.textContent === "Einzeln")[0];
+    single.dispatch("click");
+    assert.equal(elements(card.shadowRoot, (el) => el.tagName === "button" && el.textContent === "Einzeln")[0].getAttribute("aria-pressed"), "true");
+    const compare = elements(card.shadowRoot, (el) => el.className === "compare-input")[0];
+    compare.value = "2026-06-21"; compare.dispatch("change"); await settle();
+    assert.equal(calls[0].service, "get_shade_profile"); assert.equal(calls[0].service_data.entry_id, "second");
+    assert.equal(writes.length, 2, "comparison must not change the shared date entity");
+    assert.match(card.shadowRoot.textContent, /2026-06-21/);
+    const overlay = elements(card.shadowRoot, (el) => el.tagName === "rect" && el.listeners.pointermove?.length)[0];
+    assert.ok(overlay, "must register an actual pointer listener"); overlay.dispatch("pointermove", { clientX: 400 });
+    assert.match(elements(card.shadowRoot, (el) => el.className.includes("readout"))[0].textContent, /Verschattung/);
+    const pending = Object.values(card._selection).map((item) => item.timer);
+    assert.equal(pending.length, 2);
+    card.disconnectedCallback();
+    assert.ok(pending.every((timer) => timer && cleared.has(timer)));
+  } finally {
+    globalThis.clearTimeout = clear;
+    card.disconnectedCallback();
   }
-  assert.ok(elements(card.shadowRoot, (el) => el.tagName === "svg")[0].getAttribute("aria-label"));
-  assert.equal(elements(card.shadowRoot, (el) => el.tagName === "table").length, 1);
-  const select = elements(card.shadowRoot, (el) => el.tagName === "select")[0];
-  select.value = "M2"; select.dispatch("change");
-  assert.deepEqual(writes[0], ["select", "select_option", { entity_id: "select.module", option: "M2" }]);
-  const date = elements(card.shadowRoot, (el) => el.id === "shade-date")[0];
-  date.value = "2026-09-25"; date.dispatch("change");
-  assert.deepEqual(writes[1], ["date", "set_value", { entity_id: "date.profile", date: "2026-09-25" }]);
-  const single = elements(card.shadowRoot, (el) => el.tagName === "button" && el.textContent === "Einzeln")[0];
-  single.dispatch("click");
-  assert.equal(elements(card.shadowRoot, (el) => el.tagName === "button" && el.textContent === "Einzeln")[0].getAttribute("aria-pressed"), "true");
-  const compare = elements(card.shadowRoot, (el) => el.className === "compare-input")[0];
-  compare.value = "2026-06-21"; compare.dispatch("change"); await settle();
-  assert.equal(calls[0].service, "get_shade_profile"); assert.equal(calls[0].service_data.entry_id, "second");
-  assert.equal(writes.length, 2, "comparison must not change the shared date entity");
-  assert.match(card.shadowRoot.textContent, /2026-06-21/);
-  const overlay = elements(card.shadowRoot, (el) => el.tagName === "rect" && el.listeners.pointermove?.length)[0];
-  assert.ok(overlay, "must register an actual pointer listener"); overlay.dispatch("pointermove", { clientX: 400 });
-  assert.match(elements(card.shadowRoot, (el) => el.className.includes("readout"))[0].textContent, /Verschattung/);
 });
 await check("shade colour thresholds agree with Python and confidence is observable", async () => {
   const threshold = Number(process.env.BSF_SHADE_THRESHOLD || "0.5");

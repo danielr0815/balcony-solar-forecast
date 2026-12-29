@@ -2,10 +2,16 @@ name: Validate
 
 on:
   push:
+    branches: [main]
   pull_request:
   schedule:
     - cron: "0 0 * * *"
   workflow_dispatch:
+
+# Cancel only superseded runs of the same PR. Keep push evidence per main SHA.
+concurrency:
+  group: validate-${{ github.event_name }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 # Least privilege by default; a job that needs more declares it job-locally.
 permissions:
@@ -166,25 +172,39 @@ jobs:
       - name: Install dev dependencies
         run: uv sync --locked --group dev
 
-      # Keep the optional HA plugin disabled in both suites. pytest-asyncio
-      # drives async tests directly. Real HA lifecycle tests run separately.
-      # Coverage source comes from [tool.coverage.run] in pyproject.toml.
-      # Coverage is GATED at 95 % of the integration's statements
-      # (`--cov-fail-under=95`, review 0.23.x): the suite stood at ~92 % with
-      # the diagnostics/lifecycle/backfill paths untested, and every new
-      # behaviour is required to land with its test (CLAUDE.md rule 6) — the
-      # gate keeps it that way. `--cov-report=term-missing` prints the
-      # per-file summary (skip-covered trims fully-covered files) so a
-      # violation names the uncovered lines directly in the log; the XML
-      # report is kept as a build artifact (no external service).
-      # No `-q` here: `pyproject.toml` already sets `addopts = "-q"`, and a
-      # second one escalates to `-qq`, which drops the `N passed, M skipped`
-      # line from the log — the one line a CI run exists to show.
+      # pytest-cov merges the workers. Its branch-enabled total combines lines
+      # and decisions, so the subsequent gate reads statement counts explicitly.
       - name: Run test suite
+        env:
+          COVERAGE_FILE: ${{ runner.temp }}/bsf-${{ github.run_id }}-${{ github.run_attempt }}.coverage
         run: >-
-          uv run --no-sync pytest tests --ignore=tests/integration -p no:homeassistant
-          --cov --cov-fail-under=95 --cov-report=term-missing:skip-covered
-          --cov-report=xml
+          uv run --no-sync python -m scripts.test_timing ci-portable pytest tests --ignore=tests/integration -p no:homeassistant
+          --cov --cov-branch --cov-report=term-missing:skip-covered
+          --cov-report=json:coverage.json --cov-report=xml
+
+      - name: Upload coverage report
+        uses: "actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a" # v7
+        with:
+          name: coverage-xml
+          path: |
+            coverage.xml
+            coverage.json
+          if-no-files-found: ignore
+
+      - name: Upload technical timing report
+        if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
+        with:
+          name: test-timings
+          path: .codex-artifacts/test-runs/ci-portable.json
+          include-hidden-files: true
+          if-no-files-found: error
+
+      - name: Require 95 percent statement coverage
+        run: uv run --no-sync python scripts/check_statement_coverage.py coverage.json
+
+      - name: Check standalone and shuffled test selection
+        run: make test-isolation
 
       - name: Exercise both cards in isolated Chromium
         env:
@@ -194,12 +214,6 @@ jobs:
           node .ha-dev/playwright-runtime/node_modules/playwright/cli.js install chromium
           node scripts/validation/browser_cards.mjs "$RUNNER_TEMP/bsf-browser"
 
-      - name: Upload coverage report
-        uses: "actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a" # v7
-        with:
-          name: coverage-xml
-          path: coverage.xml
-          if-no-files-found: ignore
 
   # Same suite, but against the DECLARED MINIMUM HA (hacs.json
   # "homeassistant": 2026.3.0) instead of the lockfile's latest: the floor is
@@ -220,63 +234,73 @@ jobs:
       # cannot accidentally use a serializer supplied only by newer HA.
       - name: Install the supported Home Assistant floor
         run: |
-          uv sync --locked --only-group core-test
+          uv sync --locked --only-group core-test --only-group parallel-test
           floor="$(uv run --no-sync python -c 'import json; print(json.load(open("hacs.json"))["homeassistant"])')"
           uv pip install "homeassistant==$floor"
           uv run --no-sync python -c 'from importlib.metadata import version; print("Testing Home Assistant", version("homeassistant"))'
 
       - name: Run test suite (minimum HA)
-        run: uv run --no-sync pytest tests --ignore=tests/integration -p no:homeassistant
+        run: uv run --no-sync python -m scripts.test_timing ci-min pytest tests --ignore=tests/integration -p no:homeassistant
 
       - name: Run real HA lifecycle (minimum HA)
-        run: uv run --no-sync pytest --confcutdir=tests/integration tests/integration -p no:homeassistant
+        run: uv run --no-sync python -m scripts.test_timing ci-ha pytest --confcutdir=tests/integration tests/integration -p no:homeassistant
 
   devcontainer:
     runs-on: "ubuntu-latest"
-    name: Devcontainer (build + full suite)
+    name: Devcontainer
     steps:
       - name: Checkout
         uses: "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1" # v7
+        with:
+          fetch-depth: 0
 
-      # Builds .devcontainer/devcontainer.json (incl. postCreateCommand =
-      # uv sync) and runs the full check battery INSIDE the container, so a
-      # broken devcontainer fails immediately. The lint/tests jobs give
-      # faster feedback via setup-uv; this job proves the container itself.
-      # No cacheFrom: the devcontainer is image-based (no Dockerfile), the
-      # only layers are the pulled base image plus the node feature.
+      - name: Select container test scope
+        id: scope
+        env:
+          EVENT: ${{ github.event_name }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          full=true
+          if [[ "$EVENT" == pull_request ]] && changed=$(git diff --name-only --no-renames "$BASE_SHA...$HEAD_SHA" -- \
+            .devcontainer .github/workflows/validate.yml .python-version pyproject.toml uv.lock Makefile \
+            scripts/setup-env.sh scripts/setup_env.py scripts/setup-env.ps1); then
+            if [[ -z "$changed" ]]; then full=false; fi
+          fi
+          echo "full=$full" >> "$GITHUB_OUTPUT"
+
       - name: Build and test in devcontainer
         uses: "devcontainers/ci@513af61f4de4f75d37e4438f184ba4358f0fc1ca" # v0.3.1900000450
         with:
-          runCmd: >-
-            uv run --no-sync pytest tests --ignore=tests/integration -p no:homeassistant
-            && uv run --no-sync ruff check .
-            && uv run --no-sync mypy
+          runCmd: |
+            set -e
+            node --version
+            if [ '${{ steps.scope.outputs.full }}' = true ]; then
+              make test
+              uv run --no-sync ruff check .
+              uv run --no-sync mypy
+            else
+              make test-fast TESTS='tests/test_setup_path.py tests/test_frontend_harness.py::test_cards_production_window_and_calculation_time'
+            fi
 
-  branch-coverage:
+  mutations:
     runs-on: ubuntu-latest
-    name: Branch coverage (report only)
+    name: Targeted semantic mutation checks
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - uses: astral-sh/setup-uv@c771a70e6277c0a99b617c7a806ffedaca235ff9 # v9.0.0
         with:
           enable-cache: true
-      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7
-        with:
-          node-version: 22
       - run: uv sync --locked --group dev
-      - name: Report decisions independently of the statement gate
-        env:
-          COVERAGE_FILE: .coverage.branch
-        run: >-
-          uv run --no-sync pytest tests --ignore=tests/integration -p no:homeassistant --cov --cov-branch
-          --cov-fail-under=0 --cov-report=term-missing:skip-covered
-          --cov-report=xml:coverage-branches.xml
-      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
-        with:
-          name: coverage-branches
-          path: coverage-branches.xml
       - name: Targeted semantic mutation checks
-        run: uv run --no-sync python scripts/mutation_smoke.py
+        run: uv run --no-sync python scripts/mutation_smoke.py --jobs 3 --report mutation-results.json
+      - name: Upload mutation evidence
+        if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
+        with:
+          name: mutation-results
+          path: mutation-results.json
+          if-no-files-found: error
 
   windows-bootstrap:
     runs-on: windows-latest
@@ -296,7 +320,7 @@ jobs:
         with:
           enable-cache: true
       - run: uv sync --locked --only-group core-test
-      - run: uv run --no-sync pytest tests/core -p no:homeassistant
+      - run: uv run --no-sync python -m scripts.test_timing ci-windows pytest tests/core -p no:homeassistant
 
   golden-reproduction:
     if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
@@ -318,4 +342,4 @@ jobs:
         with:
           enable-cache: true
       - run: uv sync --locked --group dev
-      - run: uv run --no-sync pytest --confcutdir=tests/integration tests/integration -p no:homeassistant
+      - run: uv run --no-sync python -m scripts.test_timing ci-ha pytest --confcutdir=tests/integration tests/integration -p no:homeassistant

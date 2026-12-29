@@ -13,8 +13,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.39.0] - 2026-12-29
+
 ### Changed
 
+- Move AC measurement checks and intraday decisions into the independent
+  forecast core. Existing installations keep their configuration and learned
+  data. No change to forecast rules or sensor IDs is intended.
+- Add change-aware local regression tests, focused forecast scenarios and a
+  single pre-PR check. Measure individual test cases and expand the mutation
+  checks for measurement, learning and forecast errors.
+- Run the portable suite in parallel and combine statement and branch
+  coverage. Reject incomplete results, including missing worker data.
+- Speed up local SPEC and traceability checks. Full checks still derive
+  the contract directly from the current source.
+- Run Validate once per pull request update, cancel superseded PR checks
+  and scope container checks to the change.
 - Record the AC darkness safeguard and the low-light intraday decision in
   linked ADRs. Require requirements and decision records in change reviews.
 

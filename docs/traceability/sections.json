@@ -396,7 +396,8 @@
       "custom_components/balcony_solar_forecast/config_flow.py::_user_schema",
       "custom_components/balcony_solar_forecast/config_flow.py::BalconySolarForecastConfigFlow.async_step_guided_panel",
       "custom_components/balcony_solar_forecast/config_flow.py::BalconySolarForecastConfigFlow.async_step_guided_group",
-      "custom_components/balcony_solar_forecast/config_flow.py::BalconySolarForecastOptionsFlow"
+      "custom_components/balcony_solar_forecast/config_flow.py::BalconySolarForecastOptionsFlow",
+      "custom_components/balcony_solar_forecast/_site_validation.py::_number"
     ],
     "adrs": [
       "0023"
@@ -616,7 +617,8 @@
       "custom_components/balcony_solar_forecast/_intraday.py::SamplingBasis.recorder_samples",
       "custom_components/balcony_solar_forecast/_intraday.py::read_port_stats",
       "custom_components/balcony_solar_forecast/core/bias.py::apply_intraday_scalar",
-      "custom_components/balcony_solar_forecast/core/bias.py::_low_light_scalar"
+      "custom_components/balcony_solar_forecast/core/bias.py::_low_light_scalar",
+      "custom_components/balcony_solar_forecast/core/intraday.py::quarter_observations"
     ],
     "adrs": [
       "0024",
@@ -638,7 +640,8 @@
       "custom_components/balcony_solar_forecast/coordinator.py::BalconySolarCoordinator._build_learner_hooks",
       "custom_components/balcony_solar_forecast/coordinator.py::BalconySolarCoordinator._day_ahead_active",
       "custom_components/balcony_solar_forecast/coordinator.py::BalconySolarCoordinator.async_reset_day_ahead_bias",
-      "custom_components/balcony_solar_forecast/core/bias.py::apply_day_ahead_bias"
+      "custom_components/balcony_solar_forecast/core/bias.py::apply_day_ahead_bias",
+      "custom_components/balcony_solar_forecast/_nightly.py::_apply_drift_decision"
     ],
     "adrs": [
       "0024"
@@ -696,7 +699,11 @@
       "custom_components/balcony_solar_forecast/_nightly_measurements.py::store_hourly_actuals",
       "custom_components/balcony_solar_forecast/_nightly_quality.py::learning_basis_digest",
       "custom_components/balcony_solar_forecast/_nightly_inputs.py::day_ahead_training_samples",
-      "custom_components/balcony_solar_forecast/_nightly_inputs.py::shademap_inputs"
+      "custom_components/balcony_solar_forecast/_nightly_inputs.py::shademap_inputs",
+      "custom_components/balcony_solar_forecast/_actuals.py::_five_minute_buckets",
+      "custom_components/balcony_solar_forecast/core/training_plan.py::plan_training",
+      "custom_components/balcony_solar_forecast/core/intraday.py::quarter_observations",
+      "custom_components/balcony_solar_forecast/core/daylight.py::daylight_hour_keys"
     ],
     "adrs": [
       "0026"
@@ -1005,7 +1012,8 @@
       "custom_components/balcony_solar_forecast/_glue_util.py::_daily_kwh_from_hourly",
       "custom_components/balcony_solar_forecast/_glue_util.py::_power_at",
       "custom_components/balcony_solar_forecast/_glue_util.py::_power_now_ac",
-      "custom_components/balcony_solar_forecast/_actuals.py::unexpected_dark_ac"
+      "custom_components/balcony_solar_forecast/core/measurement_quality.py::unexpected_dark_ac",
+      "custom_components/balcony_solar_forecast/core/measurement_quality.py::ac_prefix"
     ],
     "adrs": [
       "0024",
@@ -1056,7 +1064,8 @@
       "custom_components/balcony_solar_forecast/_nightly_measurements.py::site_measured_hourly",
       "custom_components/balcony_solar_forecast/_sensor_measurements.py::MeasuredAcPowerSensor",
       "custom_components/balcony_solar_forecast/_sensor_measurements.py::MeasuredDcTotalSensor",
-      "custom_components/balcony_solar_forecast/_sensor_measurements.py::MeasuredDcTotalSensor._report_transition"
+      "custom_components/balcony_solar_forecast/_sensor_measurements.py::MeasuredDcTotalSensor._report_transition",
+      "custom_components/balcony_solar_forecast/_glue_util.py::_usable_power"
     ],
     "adrs": [],
     "id": "REQ-MSR-0015",
@@ -1202,11 +1211,13 @@
       "custom_components/balcony_solar_forecast/_scoreboard_glue.py::IssueTiming",
       "custom_components/balcony_solar_forecast/_nightly_measurements.py::needs_power_verification",
       "custom_components/balcony_solar_forecast/_day_projection.py::prefix",
-      "custom_components/balcony_solar_forecast/_actuals.py::unexpected_dark_ac",
+      "custom_components/balcony_solar_forecast/core/measurement_quality.py::unexpected_dark_ac",
       "custom_components/balcony_solar_forecast/_actuals.py::async_read_ac_actuals",
       "custom_components/balcony_solar_forecast/_dc_review.py::_weather_errors",
       "custom_components/balcony_solar_forecast/_dc_counters.py::PowerSpan.comparison",
-      "custom_components/balcony_solar_forecast/_dc_counters.py::integrate_power"
+      "custom_components/balcony_solar_forecast/_dc_counters.py::integrate_power",
+      "custom_components/balcony_solar_forecast/_scoreboard_glue.py::_legacy_leading_edge_known",
+      "custom_components/balcony_solar_forecast/core/shadow_trial_phases.py::for_diagnostics"
     ],
     "adrs": [
       "0024",
@@ -1348,7 +1359,8 @@
       "custom_components/balcony_solar_forecast/store.py::ForecastStore.get_bias_state",
       "custom_components/balcony_solar_forecast/core/types.py::BiasState.from_dict",
       "custom_components/balcony_solar_forecast/core/types.py::QuantileState.from_dict",
-      "custom_components/balcony_solar_forecast/coordinator.py::BalconySolarCoordinator._load_learner_states"
+      "custom_components/balcony_solar_forecast/coordinator.py::BalconySolarCoordinator._load_learner_states",
+      "custom_components/balcony_solar_forecast/_store_state.py::_coerce_comparison_ring"
     ],
     "adrs": [
       "0027"
@@ -1669,7 +1681,7 @@
       "scripts/trace_ids.py::read_links",
       "scripts/trace_ids.py::export_graph",
       ".github/workflows/validate.yml",
-      "tests/core/test_engine_split_equivalence.py::_assert_result_bit_equal",
+      "tests/helpers/engine.py::_assert_result_bit_equal",
       "custom_components/balcony_solar_forecast/store.py::ForecastStore",
       "tests/harness/card_dom.mjs",
       "scripts/validation/bsf_fetch.py::_OriginRedirect.redirect_request",
@@ -1682,10 +1694,43 @@
       "scripts/validation/replay_benchmark.py::strata",
       "scripts/validation/replay_benchmark.py::_previous_day_reference",
       "scripts/trace_ids.py::mutation_targets",
-      "scripts/trace_ids.py::check_evidence"
+      "scripts/trace_ids.py::check_evidence",
+      "scripts/check_statement_coverage.py::check",
+      "scripts/test_selection.py::select",
+      "scripts/test_selection.py::changed_names",
+      "scripts/test_selection.py::changes",
+      "scripts/test_selection.py::FEATURES",
+      "scripts/test_selection.py::Plan.fallback",
+      "scripts/test_impact.py::main",
+      "Makefile",
+      "tests/test_test_isolation.py::_test_module_imports",
+      "tests/harness/cards_regression_harness.mjs",
+      "scripts/test_timing.py::Timing",
+      "scripts/test_timing.py::run",
+      "scripts/mutation_smoke.py::select_cases",
+      "scripts/mutation_smoke.py::baseline_passed",
+      "scripts/mutation_smoke.py::run_case",
+      "scripts/mutation_smoke.py::run_cases",
+      "custom_components/balcony_solar_forecast/core/engine.py::compute_forecast",
+      "scripts/check_pr.py::main",
+      "scripts/test_benchmark.py::main",
+      "scripts/test_timing.py::ParallelTiming",
+      "scripts/test_timing.py::worker_count",
+      "scripts/check_pr.py::build_checks",
+      "scripts/test_benchmark.py::environment",
+      "tests/test_test_isolation.py::_imports",
+      "tests/test_spec_integrity.py::_scan_citations",
+      "tests/test_spec_integrity.py::_scan_doc_refs",
+      "tests/test_spec_integrity.py::_const_module",
+      "scripts/check_traceability.py::_PythonNameIndex",
+      "scripts/check_traceability.py::_python_file_names",
+      "scripts/test_timing.py::Timing.pytest_configure",
+      "scripts/test_timing.py::_merged_coverage_contexts",
+      "scripts/test_timing.py::main"
     ],
     "adrs": [
-      "0028"
+      "0028",
+      "0031"
     ],
     "gap": "Eine vorab festgelegte Testperiode und die fachliche Freigabe auf realen Wetterlagen müssen je Untersuchung separat belegt werden.",
     "id": "REQ-QUA-0032",

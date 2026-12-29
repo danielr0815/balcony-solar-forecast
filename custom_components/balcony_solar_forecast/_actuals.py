@@ -34,11 +34,13 @@ from .const import (
 from .core import SiteConfig, solpos
 from .core import shademap as shademap_mod
 from .core.measurement_quality import (
+    FiveMinuteBuckets,
     dc_power,
     frozen_hourly,
     frozen_nonzero,
     power_watts,
 )
+from .core.measurement_quality import unexpected_dark_ac as unexpected_dark_ac
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -232,34 +234,6 @@ async def read_dc_day(hass, site, day: date) -> DCRead | None:
     return await get_instance(hass).async_add_executor_job(_read)
 
 
-def unexpected_dark_ac(
-    buckets: _FiveMinuteBuckets, site: SiteConfig, start: datetime, end: datetime,
-) -> bool:
-    """Reject sustained apparent generation on a shared AC path, never subtract it.
-
-    Three consecutive 15 W means exceed the 3 Wh pre-issue noise budget.
-    Unlike the publication guard this also detects charging after issue.
-    """
-    step = timedelta(minutes=5)
-    previous = None
-    consecutive = 0
-    sign = -1 if site.ac_actual_invert else 1
-    for hour in sorted(buckets):
-        for minute, sample in sorted(buckets[hour].items()):
-            if sample is None or sign * sample[0] < 15:
-                continue
-            at = hour + timedelta(minutes=minute)
-            if not start <= at <= end - step:
-                continue
-            if solpos.sun_position(at + step / 2, site.latitude, site.longitude)[1] > -7:
-                continue
-            consecutive = consecutive + 1 if previous is not None and at - previous == step else 1
-            if consecutive == 3:
-                return True
-            previous = at
-    return False
-
-
 async def async_read_ac_actuals(
     hass,
     ac_entity: str | None,
@@ -339,7 +313,7 @@ def _ac_hourly_from_stats(
     return hourly
 
 
-_FiveMinuteBuckets = dict[datetime, dict[int, tuple[float, float] | None]]
+_FiveMinuteBuckets = FiveMinuteBuckets
 
 
 def _five_minute_buckets(rows: list[dict] | None, *, signed: bool = False) -> _FiveMinuteBuckets:

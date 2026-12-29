@@ -10,14 +10,7 @@ import pytest
 from custom_components.balcony_solar_forecast import _actuals
 from custom_components.balcony_solar_forecast import _day_projection as projection
 from custom_components.balcony_solar_forecast.sensor import DayProjectionSensor
-
-
-def site(zone="UTC"):
-    return SimpleNamespace(
-        hass=SimpleNamespace(config=SimpleNamespace(time_zone=zone)),
-        _site=SimpleNamespace(ac_actual_entity="sensor.net", ac_actual_invert=True, latitude=0.0, longitude=180.0),
-        _ac_comparison_source=lambda: "configured", entry=SimpleNamespace(entry_id="x"),
-    )
+from tests.helpers.ac_meter import configured_ac_meter as site
 
 
 def forecast(start, slots):
@@ -147,6 +140,14 @@ async def test_recorder_gaps_staleness_and_changes(monkeypatch):
     assert await projection.prefix(coord, now, "fresh") is None
     assert await projection.prefix(coord, now, "cached") is None
     assert await projection.prefix(coord, start, "fresh") is None
+
+    # A stale prefix must be diagnosed before even an overflowing sum is evaluated.
+    coord._site.ac_actual_invert = False
+    bins[start] = {minute: (-1.79e308, 0) for minute in range(0, 60, 5)}
+    bins[start + timedelta(hours=1)] = {0: (-1.79e308, 0)}
+    diagnostic = {}
+    assert await projection.prefix(coord, start + timedelta(minutes=85), "fresh", diagnostic=diagnostic) is None
+    assert diagnostic == {"status": "stale_measurements"}
 
     async def fail(*args):
         raise RuntimeError("Recorder unavailable")

@@ -21,7 +21,7 @@ Abschnittsverträge bündeln den Kontext. Nur Einzelregeln benennen konkrete Abn
 | [MSR](MSR.md) | Messwerte | 20 |
 | [PER](PER.md) | Effizienz | 7 |
 | [PHY](PHY.md) | Physik | 29 |
-| [QUA](QUA.md) | Qualität | 29 |
+| [QUA](QUA.md) | Qualität | 37 |
 | [REL](REL.md) | Auslieferung | 12 |
 | [SEC](SEC.md) | Schutz und Berechtigungen | 16 |
 | [STO](STO.md) | Persistenz | 41 |
@@ -103,7 +103,7 @@ Abschnittsverträge bündeln den Kontext. Nur Einzelregeln benennen konkrete Abn
 
 ### UC-0018 · Änderung prüfen und ausliefern
 
-[REQ-CFG-0037](CFG.md#req-cfg-0037) [REQ-CFG-0038](CFG.md#req-cfg-0038) [REQ-EVA-0027](EVA.md#req-eva-0027) [REQ-EVA-0028](EVA.md#req-eva-0028) [REQ-EVA-0029](EVA.md#req-eva-0029) [REQ-EVA-0040](EVA.md#req-eva-0040) [REQ-QUA-0001](QUA.md#req-qua-0001) [REQ-QUA-0002](QUA.md#req-qua-0002) [REQ-QUA-0003](QUA.md#req-qua-0003) [REQ-QUA-0004](QUA.md#req-qua-0004) [REQ-QUA-0005](QUA.md#req-qua-0005) [REQ-QUA-0006](QUA.md#req-qua-0006) [REQ-QUA-0007](QUA.md#req-qua-0007) [REQ-QUA-0008](QUA.md#req-qua-0008) [REQ-QUA-0009](QUA.md#req-qua-0009) [REQ-QUA-0010](QUA.md#req-qua-0010) [REQ-QUA-0011](QUA.md#req-qua-0011) [REQ-QUA-0013](QUA.md#req-qua-0013) [REQ-QUA-0014](QUA.md#req-qua-0014) [REQ-QUA-0015](QUA.md#req-qua-0015) [REQ-QUA-0016](QUA.md#req-qua-0016) [REQ-QUA-0017](QUA.md#req-qua-0017) [REQ-QUA-0018](QUA.md#req-qua-0018) [REQ-QUA-0019](QUA.md#req-qua-0019) [REQ-QUA-0020](QUA.md#req-qua-0020) [REQ-QUA-0021](QUA.md#req-qua-0021) [REQ-QUA-0022](QUA.md#req-qua-0022) [REQ-QUA-0023](QUA.md#req-qua-0023) [REQ-QUA-0024](QUA.md#req-qua-0024) [REQ-QUA-0025](QUA.md#req-qua-0025) [REQ-QUA-0033](QUA.md#req-qua-0033) [REQ-QUA-0034](QUA.md#req-qua-0034) [REQ-QUA-0035](QUA.md#req-qua-0035) [REQ-QUA-0036](QUA.md#req-qua-0036) [REQ-REL-0001](REL.md#req-rel-0001) [REQ-REL-0010](REL.md#req-rel-0010) [REQ-SEC-0015](SEC.md#req-sec-0015) [REQ-QUA-0026](../SPEC.md#req-qua-0026) [REQ-QUA-0027](../SPEC.md#req-qua-0027) [REQ-QUA-0028](../SPEC.md#req-qua-0028) [REQ-QUA-0029](../SPEC.md#req-qua-0029) [REQ-QUA-0030](../SPEC.md#req-qua-0030) [REQ-CFG-0052](../SPEC.md#req-cfg-0052) [REQ-QUA-0032](../SPEC.md#req-qua-0032)
+[REQ-CFG-0037](CFG.md#req-cfg-0037) [REQ-CFG-0038](CFG.md#req-cfg-0038) [REQ-EVA-0027](EVA.md#req-eva-0027) [REQ-EVA-0028](EVA.md#req-eva-0028) [REQ-EVA-0029](EVA.md#req-eva-0029) [REQ-EVA-0040](EVA.md#req-eva-0040) [REQ-QUA-0001](QUA.md#req-qua-0001) [REQ-QUA-0002](QUA.md#req-qua-0002) [REQ-QUA-0003](QUA.md#req-qua-0003) [REQ-QUA-0004](QUA.md#req-qua-0004) [REQ-QUA-0005](QUA.md#req-qua-0005) [REQ-QUA-0006](QUA.md#req-qua-0006) [REQ-QUA-0007](QUA.md#req-qua-0007) [REQ-QUA-0008](QUA.md#req-qua-0008) [REQ-QUA-0009](QUA.md#req-qua-0009) [REQ-QUA-0010](QUA.md#req-qua-0010) [REQ-QUA-0011](QUA.md#req-qua-0011) [REQ-QUA-0013](QUA.md#req-qua-0013) [REQ-QUA-0014](QUA.md#req-qua-0014) [REQ-QUA-0015](QUA.md#req-qua-0015) [REQ-QUA-0016](QUA.md#req-qua-0016) [REQ-QUA-0017](QUA.md#req-qua-0017) [REQ-QUA-0018](QUA.md#req-qua-0018) [REQ-QUA-0019](QUA.md#req-qua-0019) [REQ-QUA-0020](QUA.md#req-qua-0020) [REQ-QUA-0021](QUA.md#req-qua-0021) [REQ-QUA-0022](QUA.md#req-qua-0022) [REQ-QUA-0023](QUA.md#req-qua-0023) [REQ-QUA-0024](QUA.md#req-qua-0024) [REQ-QUA-0025](QUA.md#req-qua-0025) [REQ-QUA-0033](QUA.md#req-qua-0033) [REQ-QUA-0034](QUA.md#req-qua-0034) [REQ-QUA-0035](QUA.md#req-qua-0035) [REQ-QUA-0036](QUA.md#req-qua-0036) [REQ-QUA-0037](QUA.md#req-qua-0037) [REQ-QUA-0038](QUA.md#req-qua-0038) [REQ-QUA-0039](QUA.md#req-qua-0039) [REQ-QUA-0040](QUA.md#req-qua-0040) [REQ-QUA-0041](QUA.md#req-qua-0041) [REQ-QUA-0042](QUA.md#req-qua-0042) [REQ-QUA-0043](QUA.md#req-qua-0043) [REQ-QUA-0044](QUA.md#req-qua-0044) [REQ-REL-0001](REL.md#req-rel-0001) [REQ-REL-0010](REL.md#req-rel-0010) [REQ-SEC-0015](SEC.md#req-sec-0015) [REQ-QUA-0026](../SPEC.md#req-qua-0026) [REQ-QUA-0027](../SPEC.md#req-qua-0027) [REQ-QUA-0028](../SPEC.md#req-qua-0028) [REQ-QUA-0029](../SPEC.md#req-qua-0029) [REQ-QUA-0030](../SPEC.md#req-qua-0030) [REQ-CFG-0052](../SPEC.md#req-cfg-0052) [REQ-QUA-0032](../SPEC.md#req-qua-0032)
 
 ### UC-0019 · Anlage in Betrieb prüfen
 
@@ -196,7 +196,7 @@ Zuordnungen zeigen den fachlichen Bezug. Die Testzahl ist kein Nachweis bestande
 | [REQ-CFG-0007](CFG.md#req-cfg-0007) | Modulspezifischer Ross-Wert | 6.1 | 1 | 3 |  |
 | [REQ-CFG-0008](CFG.md#req-cfg-0008) | Öffentliches Site-Schema | 7 | 5 | 31 | [ADR-0022](../../docs/adr/ADR-0022-horizont-tau-und-diffus-floor.md) [ADR-0023](../../docs/adr/ADR-0023-onboarding-standortkonfiguration.md) [ADR-0025](../../docs/adr/ADR-0025-stabile-modulidentitaet-und-anzeigenamen.md) |
 | [REQ-CFG-0009](CFG.md#req-cfg-0009) | Einheitlicher Konfigurationsentwurf | 7.1 | 3 | 2 | [ADR-0023](../../docs/adr/ADR-0023-onboarding-standortkonfiguration.md) |
-| [REQ-CFG-0010](CFG.md#req-cfg-0010) | Typprüfung vor Konvertierung | 7.1 | 1 | 3 |  |
+| [REQ-CFG-0010](CFG.md#req-cfg-0010) | Typprüfung vor Konvertierung | 7.1 | 2 | 3 |  |
 | [REQ-CFG-0011](CFG.md#req-cfg-0011) | Eindeutiger Anlagenname | 7.1 | 1 | 4 |  |
 | [REQ-CFG-0012](CFG.md#req-cfg-0012) | Koordinaten im Site-Objekt | 7.1 | 1 | 2 |  |
 | [REQ-CFG-0013](CFG.md#req-cfg-0013) | Neuvorgaben | 7.1 | 2 | 9 |  |
@@ -271,8 +271,8 @@ Zuordnungen zeigen den fachlichen Bezug. Die Testzahl ist kein Nachweis bestande
 | [REQ-ELE-0001](ELE.md#req-ele-0001) | Elektrische Leistungsberechnung | 6 | 5 | 15 | [ADR-0024](../../docs/adr/ADR-0024-postclip-korrekturen-und-positive-himmelsintegration.md) |
 | [REQ-ELE-0002](ELE.md#req-ele-0002) | Ross-Zelltemperatur | 6.1 | 3 | 2 |  |
 | [REQ-ELE-0003](ELE.md#req-ele-0003) | DC-Systemwirkungsgrad | 6.2 | 2 | 2 |  |
-| [REQ-ELE-0004](ELE.md#req-ele-0004) | Gruppenwirkungsgrad | 6.3 | 4 | 6 |  |
-| [REQ-ELE-0005](ELE.md#req-ele-0005) | Physikalischer DC-Clip-Punkt | 6.3 | 1 | 4 | [ADR-0024](../../docs/adr/ADR-0024-postclip-korrekturen-und-positive-himmelsintegration.md) |
+| [REQ-ELE-0004](ELE.md#req-ele-0004) | Gruppenwirkungsgrad | 6.3 | 4 | 8 |  |
+| [REQ-ELE-0005](ELE.md#req-ele-0005) | Physikalischer DC-Clip-Punkt | 6.3 | 2 | 6 | [ADR-0024](../../docs/adr/ADR-0024-postclip-korrekturen-und-positive-himmelsintegration.md) |
 | [REQ-ELE-0006](ELE.md#req-ele-0006) | Proportionale Clamp-Verteilung | 6.4 | 2 | 3 | [ADR-0024](../../docs/adr/ADR-0024-postclip-korrekturen-und-positive-himmelsintegration.md) |
 | [REQ-ELE-0007](ELE.md#req-ele-0007) | Letzter DC-Clamp | 6.4 | 1 | 13 | [ADR-0024](../../docs/adr/ADR-0024-postclip-korrekturen-und-positive-himmelsintegration.md) |
 | [REQ-ELE-0008](ELE.md#req-ele-0008) | Freie Module | 6.4 | 1 | 2 |  |
@@ -285,7 +285,7 @@ Zuordnungen zeigen den fachlichen Bezug. Die Testzahl ist kein Nachweis bestande
 | [REQ-ELE-0021](ELE.md#req-ele-0021) | Leistungszuwachs mit Einstrahlung | 6.2 | 1 | 3 |  |
 | [REQ-ELE-0022](ELE.md#req-ele-0022) | AC-Leistung vor letzter Begrenzung | 6.4 | 1 | 2 |  |
 | [REQ-ELE-0023](ELE.md#req-ele-0023) | Gelernter Wirkungsgrad im AC-Pfad | 6.3 | 1 | 3 |  |
-| [REQ-ELE-0024](ELE.md#req-ele-0024) | Korrektur auf begrenzter Basis | 6.4 | 1 | 2 |  |
+| [REQ-ELE-0024](ELE.md#req-ele-0024) | Korrektur auf begrenzter Basis | 6.4 | 2 | 2 |  |
 | [REQ-EVA-0001](EVA.md#req-eva-0001) | Ergänzende DC-Intervallprüfung | 9.7 | 1 | 6 |  |
 | [REQ-EVA-0002](EVA.md#req-eva-0002) | Drift als Stunden-MAE | 9.8 | 3 | 7 |  |
 | [REQ-EVA-0003](EVA.md#req-eva-0003) | Vollständige Prognosefehler | 9.8 | 1 | 2 |  |
@@ -294,7 +294,7 @@ Zuordnungen zeigen den fachlichen Bezug. Die Testzahl ist kein Nachweis bestande
 | [REQ-EVA-0006](EVA.md#req-eva-0006) | Taglicht-Stundenfehler | 15.1 | 2 | 2 |  |
 | [REQ-EVA-0007](EVA.md#req-eva-0007) | Kapazitätsbezogener DC-nRMSE | 15.1 | 1 | 3 |  |
 | [REQ-EVA-0008](EVA.md#req-eva-0008) | Wetterstratifizierung | 15.1 | 1 | 2 |  |
-| [REQ-EVA-0009](EVA.md#req-eva-0009) | Zeitgerechte ausgegebene Referenz | 15.2 | 8 | 9 | [ADR-0024](../../docs/adr/ADR-0024-postclip-korrekturen-und-positive-himmelsintegration.md) [ADR-0026](../../docs/adr/ADR-0026-zeit-und-lernevidenz.md) |
+| [REQ-EVA-0009](EVA.md#req-eva-0009) | Zeitgerechte ausgegebene Referenz | 15.2 | 9 | 9 | [ADR-0024](../../docs/adr/ADR-0024-postclip-korrekturen-und-positive-himmelsintegration.md) [ADR-0026](../../docs/adr/ADR-0026-zeit-und-lernevidenz.md) |
 | [REQ-EVA-0010](EVA.md#req-eva-0010) | Dauerhaftes Verspätungsveto | 15.2 | 1 | 7 | [ADR-0026](../../docs/adr/ADR-0026-zeit-und-lernevidenz.md) |
 | [REQ-EVA-0011](EVA.md#req-eva-0011) | Zeitzone der archivierten Ausgabe | 15.2 | 1 | 6 | [ADR-0026](../../docs/adr/ADR-0026-zeit-und-lernevidenz.md) |
 | [REQ-EVA-0012](EVA.md#req-eva-0012) | Belegte lokale DC-Tagesenergie | 15.2 | 1 | 9 | [ADR-0026](../../docs/adr/ADR-0026-zeit-und-lernevidenz.md) |
@@ -307,8 +307,8 @@ Zuordnungen zeigen den fachlichen Bezug. Die Testzahl ist kein Nachweis bestande
 | [REQ-EVA-0019](EVA.md#req-eva-0019) | Passiver M4-M8-Parallelversuch | 15.2 | 2 | 5 |  |
 | [REQ-EVA-0020](EVA.md#req-eva-0020) | Gemeinsame Stunden des Parallelversuchs | 15.2 | 2 | 4 |  |
 | [REQ-EVA-0021](EVA.md#req-eva-0021) | Geometrischer Viertelstundenplan | 15.2 | 2 | 3 |  |
-| [REQ-EVA-0022](EVA.md#req-eva-0022) | Einheitliche Phasenstundenbelege | 15.2 | 3 | 6 |  |
-| [REQ-EVA-0023](EVA.md#req-eva-0023) | Betriebsfenster beider Module | 15.2 | 1 | 3 |  |
+| [REQ-EVA-0022](EVA.md#req-eva-0022) | Einheitliche Phasenstundenbelege | 15.2 | 3 | 7 |  |
+| [REQ-EVA-0023](EVA.md#req-eva-0023) | Betriebsfenster beider Module | 15.2 | 2 | 4 |  |
 | [REQ-EVA-0024](EVA.md#req-eva-0024) | Hoymiles-Zählervergleich | 15.2 | 2 | 15 |  |
 | [REQ-EVA-0025](EVA.md#req-eva-0025) | Zähler-Nachholfenster | 15.2 | 1 | 2 | [ADR-0026](../../docs/adr/ADR-0026-zeit-und-lernevidenz.md) |
 | [REQ-EVA-0026](EVA.md#req-eva-0026) | Rückblickende AC-Referenzen | 15.5 | 1 | 3 |  |
@@ -338,15 +338,15 @@ Zuordnungen zeigen den fachlichen Bezug. Die Testzahl ist kein Nachweis bestande
 | [REQ-EVA-0053](EVA.md#req-eva-0053) | Getrennte Schattenphasen | 21 | 1 | 3 |  |
 | [REQ-EVA-0054](EVA.md#req-eva-0054) | Eindeutige Sonneneinstrahlung für Schattenversuche | 21 | 1 | 1 |  |
 | [REQ-EVA-0055](EVA.md#req-eva-0055) | Zeitachsenintegrität des Parallelversuchs | 15.2 | 1 | 2 |  |
-| [REQ-EVA-0056](EVA.md#req-eva-0056) | AC-Leistung bei Dunkelheit | 15.2 | 3 | 3 | [ADR-0029](../../docs/adr/ADR-0029-ac-messung-bei-dunkelheit.md) |
+| [REQ-EVA-0056](EVA.md#req-eva-0056) | AC-Leistung bei Dunkelheit | 15.2 | 3 | 5 | [ADR-0029](../../docs/adr/ADR-0029-ac-messung-bei-dunkelheit.md) |
 | [REQ-EVA-0057](EVA.md#req-eva-0057) | Korrekturen je Wetterklasse | 15.2 | 1 | 1 |  |
 | [REQ-EVA-0058](EVA.md#req-eva-0058) | Zählerbasis und Leistungsintegral | 15.2 | 2 | 1 |  |
 | [REQ-FCT-0001](FCT.md#req-fct-0001) | Solarer Tagesabschnitt | 8 | 2 | 2 |  |
 | [REQ-FCT-0002](FCT.md#req-fct-0002) | Stetige Überblendung | 8 | 1 | 4 |  |
 | [REQ-FCT-0003](FCT.md#req-fct-0003) | Abklingende Anwendung | 9.4 | 1 | 5 |  |
-| [REQ-FCT-0004](FCT.md#req-fct-0004) | Vollständige AC-Kalendertage | 14.1 | 9 | 5 | [ADR-0024](../../docs/adr/ADR-0024-postclip-korrekturen-und-positive-himmelsintegration.md) |
+| [REQ-FCT-0004](FCT.md#req-fct-0004) | Vollständige AC-Kalendertage | 14.1 | 9 | 6 | [ADR-0024](../../docs/adr/ADR-0024-postclip-korrekturen-und-positive-himmelsintegration.md) |
 | [REQ-FCT-0005](FCT.md#req-fct-0005) | Skalarfreie Heute-Headline | 14.1 | 2 | 8 |  |
-| [REQ-FCT-0006](FCT.md#req-fct-0006) | Zeitanteilige Tagesprojektion | 14.1 | 4 | 6 | [ADR-0029](../../docs/adr/ADR-0029-ac-messung-bei-dunkelheit.md) |
+| [REQ-FCT-0006](FCT.md#req-fct-0006) | Zeitanteilige Tagesprojektion | 14.1 | 5 | 7 | [ADR-0029](../../docs/adr/ADR-0029-ac-messung-bei-dunkelheit.md) |
 | [REQ-GEO-0001](GEO.md#req-geo-0001) | Ebenenbezogener Horizont | 5 | 5 | 3 | [ADR-0022](../../docs/adr/ADR-0022-horizont-tau-und-diffus-floor.md) [ADR-0024](../../docs/adr/ADR-0024-postclip-korrekturen-und-positive-himmelsintegration.md) |
 | [REQ-GEO-0002](GEO.md#req-geo-0002) | Horizontstützpunkt | 5.1 | 2 | 4 | [ADR-0022](../../docs/adr/ADR-0022-horizont-tau-und-diffus-floor.md) |
 | [REQ-GEO-0003](GEO.md#req-geo-0003) | Interpolierte Horizontkante | 5.2 | 3 | 6 | [ADR-0022](../../docs/adr/ADR-0022-horizont-tau-und-diffus-floor.md) |
@@ -355,8 +355,8 @@ Zuordnungen zeigen den fachlichen Bezug. Die Testzahl ist kein Nachweis bestande
 | [REQ-GEO-0006](GEO.md#req-geo-0006) | Positive Himmelsintegration | 5.3 | 1 | 2 | [ADR-0022](../../docs/adr/ADR-0022-horizont-tau-und-diffus-floor.md) [ADR-0024](../../docs/adr/ADR-0024-postclip-korrekturen-und-positive-himmelsintegration.md) |
 | [REQ-GEO-0007](GEO.md#req-geo-0007) | Profilintegration | 5.3 | 2 | 3 | [ADR-0022](../../docs/adr/ADR-0022-horizont-tau-und-diffus-floor.md) |
 | [REQ-GEO-0008](GEO.md#req-geo-0008) | Diffuser Sektorwert | 5.3 | 1 | 6 | [ADR-0022](../../docs/adr/ADR-0022-horizont-tau-und-diffus-floor.md) |
-| [REQ-GEO-0009](GEO.md#req-geo-0009) | Beam unter der Horizontkante | 5.4 | 3 | 7 | [ADR-0022](../../docs/adr/ADR-0022-horizont-tau-und-diffus-floor.md) |
-| [REQ-GEO-0010](GEO.md#req-geo-0010) | Diffus getrennt vom Beam | 5.4 | 1 | 3 | [ADR-0022](../../docs/adr/ADR-0022-horizont-tau-und-diffus-floor.md) |
+| [REQ-GEO-0009](GEO.md#req-geo-0009) | Beam unter der Horizontkante | 5.4 | 3 | 8 | [ADR-0022](../../docs/adr/ADR-0022-horizont-tau-und-diffus-floor.md) |
+| [REQ-GEO-0010](GEO.md#req-geo-0010) | Diffus getrennt vom Beam | 5.4 | 1 | 4 | [ADR-0022](../../docs/adr/ADR-0022-horizont-tau-und-diffus-floor.md) |
 | [REQ-GEO-0011](GEO.md#req-geo-0011) | Nordbezogener Azimut | 20.1 | 5 | 7 |  |
 | [REQ-GEO-0012](GEO.md#req-geo-0012) | Neigung gegen die Horizontale | 20.2 | 3 | 5 |  |
 | [REQ-GEO-0013](GEO.md#req-geo-0013) | Geometrische Azimutkonsistenz | 20.1 | 1 | 3 |  |
@@ -380,8 +380,8 @@ Zuordnungen zeigen den fachlichen Bezug. Die Testzahl ist kein Nachweis bestande
 | [REQ-LRN-0012](LRN.md#req-lrn-0012) | Adaptiver EMA-Start | 9.1 | 1 | 5 |  |
 | [REQ-LRN-0013](LRN.md#req-lrn-0013) | Klarheits- und Beam-Gate | 9.1 | 1 | 15 |  |
 | [REQ-LRN-0014](LRN.md#req-lrn-0014) | Messseitige Klarheit | 9.1 | 2 | 8 |  |
-| [REQ-LRN-0015](LRN.md#req-lrn-0015) | Zensierte Gruppenstunde | 9.1 | 1 | 7 |  |
-| [REQ-LRN-0016](LRN.md#req-lrn-0016) | Deckungsgleiche Anlagenbasis | 9.1 | 1 | 5 |  |
+| [REQ-LRN-0015](LRN.md#req-lrn-0015) | Zensierte Gruppenstunde | 9.1 | 1 | 8 |  |
+| [REQ-LRN-0016](LRN.md#req-lrn-0016) | Deckungsgleiche Anlagenbasis | 9.1 | 1 | 6 |  |
 | [REQ-LRN-0017](LRN.md#req-lrn-0017) | Öffnen opaker Zellen | 9.1 | 1 | 3 |  |
 | [REQ-LRN-0018](LRN.md#req-lrn-0018) | Transmittanzklemme | 9.1 | 1 | 8 |  |
 | [REQ-LRN-0019](LRN.md#req-lrn-0019) | Statischer Startprior | 9.1 | 1 | 7 |  |
@@ -394,10 +394,10 @@ Zuordnungen zeigen den fachlichen Bezug. Die Testzahl ist kein Nachweis bestande
 | [REQ-LRN-0026](LRN.md#req-lrn-0026) | Flüchtiger Intraday-Skalar | 9.4 | 2 | 2 | [ADR-0024](../../docs/adr/ADR-0024-postclip-korrekturen-und-positive-himmelsintegration.md) |
 | [REQ-LRN-0027](LRN.md#req-lrn-0027) | Live-Grenze bei fünf Wh | 9.4 | 1 | 2 |  |
 | [REQ-LRN-0028](LRN.md#req-lrn-0028) | Recorder-Grenze über fünf Wh | 9.4 | 1 | 1 |  |
-| [REQ-LRN-0029](LRN.md#req-lrn-0029) | Identische Module im Verhältnis | 9.4 | 1 | 3 |  |
-| [REQ-LRN-0030](LRN.md#req-lrn-0030) | Rearm-Abdeckung | 9.4 | 1 | 2 |  |
-| [REQ-LRN-0031](LRN.md#req-lrn-0031) | Vor-Intraday-Referenz | 9.4 | 3 | 7 |  |
-| [REQ-LRN-0032](LRN.md#req-lrn-0032) | Zensierte Intraday-Samples | 9.4 | 1 | 4 |  |
+| [REQ-LRN-0029](LRN.md#req-lrn-0029) | Identische Module im Verhältnis | 9.4 | 2 | 4 |  |
+| [REQ-LRN-0030](LRN.md#req-lrn-0030) | Rearm-Abdeckung | 9.4 | 1 | 3 |  |
+| [REQ-LRN-0031](LRN.md#req-lrn-0031) | Vor-Intraday-Referenz | 9.4 | 3 | 9 |  |
+| [REQ-LRN-0032](LRN.md#req-lrn-0032) | Zensierte Intraday-Samples | 9.4 | 1 | 5 |  |
 | [REQ-LRN-0033](LRN.md#req-lrn-0033) | Elevationsschwelle | 9.4 | 1 | 2 |  |
 | [REQ-LRN-0034](LRN.md#req-lrn-0034) | Neutraler Energieboden | 9.4 | 1 | 3 | [ADR-0030](../../docs/adr/ADR-0030-intraday-schwachlicht.md) |
 | [REQ-LRN-0035](LRN.md#req-lrn-0035) | Energie- und Altersgewichtung | 9.4 | 1 | 4 |  |
@@ -411,31 +411,31 @@ Zuordnungen zeigen den fachlichen Bezug. Die Testzahl ist kein Nachweis bestande
 | [REQ-LRN-0043](LRN.md#req-lrn-0043) | Mindestbelegung der Biaszelle | 9.5 | 1 | 6 |  |
 | [REQ-LRN-0044](LRN.md#req-lrn-0044) | Biasgrenzen | 9.5 | 1 | 9 |  |
 | [REQ-LRN-0045](LRN.md#req-lrn-0045) | Deaktivierter Bias | 9.5 | 1 | 2 |  |
-| [REQ-LRN-0046](LRN.md#req-lrn-0046) | Abhängige Lernbasis | 9.5 | 1 | 4 |  |
+| [REQ-LRN-0046](LRN.md#req-lrn-0046) | Abhängige Lernbasis | 9.5 | 2 | 5 |  |
 | [REQ-LRN-0047](LRN.md#req-lrn-0047) | Gepaarte Eta-Kalibrierung | 9.6 | 3 | 4 | [ADR-0024](../../docs/adr/ADR-0024-postclip-korrekturen-und-positive-himmelsintegration.md) |
 | [REQ-LRN-0048](LRN.md#req-lrn-0048) | Gruppenweiser Eta-Clip-Ausschluss | 9.6 | 1 | 3 |  |
-| [REQ-LRN-0049](LRN.md#req-lrn-0049) | Mindestlast für Eta | 9.6 | 1 | 2 |  |
+| [REQ-LRN-0049](LRN.md#req-lrn-0049) | Mindestlast für Eta | 9.6 | 1 | 3 |  |
 | [REQ-LRN-0050](LRN.md#req-lrn-0050) | Vollständiger Eta-Nenner | 9.6 | 1 | 4 |  |
-| [REQ-LRN-0051](LRN.md#req-lrn-0051) | Plausibler Eta-Bereich | 9.6 | 1 | 4 |  |
+| [REQ-LRN-0051](LRN.md#req-lrn-0051) | Plausibler Eta-Bereich | 9.6 | 2 | 5 |  |
 | [REQ-LRN-0052](LRN.md#req-lrn-0052) | Eta-Mindestbelegung | 9.6 | 2 | 7 |  |
 | [REQ-LRN-0053](LRN.md#req-lrn-0053) | Quellenbezogene Eta-Evidenz | 9.6 | 1 | 8 |  |
 | [REQ-LRN-0054](LRN.md#req-lrn-0054) | Entkoppelte Nachtverarbeitung | 9.7 | 19 | 6 |  |
 | [REQ-LRN-0055](LRN.md#req-lrn-0055) | Vollständige Site-Stunden | 9.7 | 1 | 5 |  |
-| [REQ-LRN-0056](LRN.md#req-lrn-0056) | Tageslichtabdeckung | 9.7 | 1 | 3 |  |
+| [REQ-LRN-0056](LRN.md#req-lrn-0056) | Tageslichtabdeckung | 9.7 | 3 | 5 |  |
 | [REQ-LRN-0057](LRN.md#req-lrn-0057) | Belegte Modellstunden | 9.7 | 1 | 1 |  |
 | [REQ-LRN-0058](LRN.md#req-lrn-0058) | Kompatible Modellidentität | 9.7 | 1 | 5 | [ADR-0026](../../docs/adr/ADR-0026-zeit-und-lernevidenz.md) |
-| [REQ-LRN-0059](LRN.md#req-lrn-0059) | Kompatible Korrekturbasis | 9.7 | 1 | 3 | [ADR-0026](../../docs/adr/ADR-0026-zeit-und-lernevidenz.md) |
-| [REQ-LRN-0060](LRN.md#req-lrn-0060) | Nachholfenster | 9.7 | 1 | 11 |  |
-| [REQ-LRN-0061](LRN.md#req-lrn-0061) | Idempotente Teilschritte | 9.7 | 1 | 7 |  |
+| [REQ-LRN-0059](LRN.md#req-lrn-0059) | Kompatible Korrekturbasis | 9.7 | 2 | 4 | [ADR-0026](../../docs/adr/ADR-0026-zeit-und-lernevidenz.md) |
+| [REQ-LRN-0060](LRN.md#req-lrn-0060) | Nachholfenster | 9.7 | 1 | 12 |  |
+| [REQ-LRN-0061](LRN.md#req-lrn-0061) | Idempotente Teilschritte | 9.7 | 3 | 9 |  |
 | [REQ-LRN-0062](LRN.md#req-lrn-0062) | Effektiver Ausgabezeitpunkt | 9.7 | 2 | 3 | [ADR-0026](../../docs/adr/ADR-0026-zeit-und-lernevidenz.md) |
 | [REQ-LRN-0063](LRN.md#req-lrn-0063) | Produktion vor Ausgabe | 9.7 | 1 | 2 | [ADR-0026](../../docs/adr/ADR-0026-zeit-und-lernevidenz.md) |
 | [REQ-LRN-0064](LRN.md#req-lrn-0064) | Ungeklärter Mitternachtsrand | 9.7 | 1 | 4 | [ADR-0026](../../docs/adr/ADR-0026-zeit-und-lernevidenz.md) |
-| [REQ-LRN-0065](LRN.md#req-lrn-0065) | Schutz vor falschen Labels | 9.8 | 4 | 5 |  |
+| [REQ-LRN-0065](LRN.md#req-lrn-0065) | Schutz vor falschen Labels | 9.8 | 4 | 6 |  |
 | [REQ-LRN-0066](LRN.md#req-lrn-0066) | Eingefrorene Werte und Lücken | 9.8 | 1 | 3 |  |
-| [REQ-LRN-0067](LRN.md#req-lrn-0067) | Datierte Verlustserie | 9.8 | 3 | 10 |  |
+| [REQ-LRN-0067](LRN.md#req-lrn-0067) | Datierte Verlustserie | 9.8 | 4 | 11 |  |
 | [REQ-LRN-0068](LRN.md#req-lrn-0068) | Schichtbezogene Drift | 9.8 | 1 | 11 |  |
-| [REQ-LRN-0069](LRN.md#req-lrn-0069) | Automatischer Rücksetzpunkt | 9.8 | 1 | 4 |  |
-| [REQ-LRN-0070](LRN.md#req-lrn-0070) | Persistente Kollapssperre | 9.8 | 3 | 16 |  |
+| [REQ-LRN-0069](LRN.md#req-lrn-0069) | Automatischer Rücksetzpunkt | 9.8 | 2 | 5 |  |
+| [REQ-LRN-0070](LRN.md#req-lrn-0070) | Persistente Kollapssperre | 9.8 | 4 | 17 |  |
 | [REQ-LRN-0071](LRN.md#req-lrn-0071) | Manueller gemeinsamer Rollback | 9.8 | 4 | 2 |  |
 | [REQ-LRN-0072](LRN.md#req-lrn-0072) | Anlaufschutz für Meldungen | 10 | 1 | 4 |  |
 | [REQ-LRN-0073](LRN.md#req-lrn-0073) | Begrenzte Bias-Rücksetzung | 19 | 1 | 6 |  |
@@ -444,7 +444,7 @@ Zuordnungen zeigen den fachlichen Bezug. Die Testzahl ist kein Nachweis bestande
 | [REQ-LRN-0085](LRN.md#req-lrn-0085) | Eigenständige Intraday-Ausgabekurve | 9.4 | 1 | 2 |  |
 | [REQ-LRN-0086](LRN.md#req-lrn-0086) | Intraday-Kurvenformat | 9.4 | 1 | 1 |  |
 | [REQ-LRN-0087](LRN.md#req-lrn-0087) | Unverwertbare Intraday-Kurveneinträge | 9.4 | 1 | 2 |  |
-| [REQ-LRN-0088](LRN.md#req-lrn-0088) | Verwertbares Intraday-Zeitfenster | 9.4 | 1 | 4 |  |
+| [REQ-LRN-0088](LRN.md#req-lrn-0088) | Verwertbares Intraday-Zeitfenster | 9.4 | 1 | 5 |  |
 | [REQ-LRN-0089](LRN.md#req-lrn-0089) | Intraday-Eingangsgültigkeit | 9.4 | 1 | 3 |  |
 | [REQ-LRN-0090](LRN.md#req-lrn-0090) | Intraday-Verhältnis aus DC-Energien | 9.4 | 1 | 2 |  |
 | [REQ-LRN-0091](LRN.md#req-lrn-0091) | RLS-Konvergenz | 9.5 | 1 | 4 |  |
@@ -473,20 +473,20 @@ Zuordnungen zeigen den fachlichen Bezug. Die Testzahl ist kein Nachweis bestande
 | [REQ-LRN-0114](LRN.md#req-lrn-0114) | Neutraler Intraday-Ausgang bei nicht unterstützter Aggregation | 9.4 | 1 | 1 |  |
 | [REQ-LRN-0115](LRN.md#req-lrn-0115) | Unverwertbarer Shademap-Kanal | 9.1 | 1 | 2 |  |
 | [REQ-LRN-0116](LRN.md#req-lrn-0116) | Fingerprint-Abgleich ohne vorhandenen Speicherzugriff | 7.7 | 1 | 1 |  |
-| [REQ-LRN-0117](LRN.md#req-lrn-0117) | Positive eingefrorene Messreihe | 9.8 | 1 | 2 |  |
+| [REQ-LRN-0117](LRN.md#req-lrn-0117) | Positive eingefrorene Messreihe | 9.8 | 1 | 3 |  |
 | [REQ-LRN-0118](LRN.md#req-lrn-0118) | Bootstrap-Geometrie der Messkanäle | 12.4 | 1 | 2 |  |
-| [REQ-LRN-0119](LRN.md#req-lrn-0119) | Anhaltendes Schwachlicht | 9.4 | 2 | 9 | [ADR-0030](../../docs/adr/ADR-0030-intraday-schwachlicht.md) |
+| [REQ-LRN-0119](LRN.md#req-lrn-0119) | Anhaltendes Schwachlicht | 9.4 | 2 | 15 | [ADR-0030](../../docs/adr/ADR-0030-intraday-schwachlicht.md) |
 | [REQ-MSR-0001](MSR.md#req-msr-0001) | Drei Recorderintervalle | 9.4 | 1 | 2 |  |
 | [REQ-MSR-0002](MSR.md#req-msr-0002) | Recorder-Abfragezeitraum | 9.4 | 1 | 1 |  |
 | [REQ-MSR-0003](MSR.md#req-msr-0003) | Gültige Leistungsdimension | 9.7 | 1 | 3 |  |
-| [REQ-MSR-0004](MSR.md#req-msr-0004) | Zwölf gültige Fünfminutenwerte | 9.7 | 2 | 3 |  |
-| [REQ-MSR-0005](MSR.md#req-msr-0005) | Gültige Bucket-Grenzen | 9.7 | 1 | 3 |  |
+| [REQ-MSR-0004](MSR.md#req-msr-0004) | Zwölf gültige Fünfminutenwerte | 9.7 | 3 | 4 |  |
+| [REQ-MSR-0005](MSR.md#req-msr-0005) | Gültige Bucket-Grenzen | 9.7 | 3 | 5 |  |
 | [REQ-MSR-0006](MSR.md#req-msr-0006) | Ortsmitternachtsränder | 9.7 | 1 | 2 |  |
 | [REQ-MSR-0007](MSR.md#req-msr-0007) | Sekunden und Millisekunden | 9.7 | 1 | 7 |  |
 | [REQ-MSR-0008](MSR.md#req-msr-0008) | Gültige Live-Einzelleistung | 9.8 | 1 | 6 |  |
 | [REQ-MSR-0009](MSR.md#req-msr-0009) | Stündliche Kanalplausibilität | 10 | 1 | 3 |  |
 | [REQ-MSR-0010](MSR.md#req-msr-0010) | Ereignisgesteuerte DC-Summe | 14.3 | 5 | 8 |  |
-| [REQ-MSR-0011](MSR.md#req-msr-0011) | Leistungseinheiten und Transportfrische | 14.3 | 5 | 10 |  |
+| [REQ-MSR-0011](MSR.md#req-msr-0011) | Leistungseinheiten und Transportfrische | 14.3 | 6 | 9 |  |
 | [REQ-MSR-0012](MSR.md#req-msr-0012) | Vorzeichenkorrigierte AC-Messung | 14.3 | 2 | 6 |  |
 | [REQ-MSR-0013](MSR.md#req-msr-0013) | Eindeutige Recorder-Stunden | 14.3 | 7 | 10 |  |
 | [REQ-MSR-0014](MSR.md#req-msr-0014) | Nachweis der Hoymiles-Ruhephasen | 15.2 | 3 | 3 |  |
@@ -503,7 +503,7 @@ Zuordnungen zeigen den fachlichen Bezug. Die Testzahl ist kein Nachweis bestande
 | [REQ-PER-0006](PER.md#req-per-0006) | Store-Rückmeldung über Lernerpersistenz | 16.3 | 1 | 2 |  |
 | [REQ-PER-0007](PER.md#req-per-0007) | Wiederholung einer Prüfentscheidung | 16.3 | 1 | 1 |  |
 | [REQ-PER-0008](PER.md#req-per-0008) | Kurzrevisionen im regulären Store-Flush | 16.3 | 1 | 1 |  |
-| [REQ-PHY-0001](PHY.md#req-phy-0001) | Lokale Physikkette | 4 | 4 | 21 |  |
+| [REQ-PHY-0001](PHY.md#req-phy-0001) | Lokale Physikkette | 4 | 4 | 22 |  |
 | [REQ-PHY-0002](PHY.md#req-phy-0002) | NOAA-Sonnenstand | 4.1 | 2 | 3 |  |
 | [REQ-PHY-0003](PHY.md#req-phy-0003) | Negative Nachtelevation | 4.1 | 1 | 2 |  |
 | [REQ-PHY-0004](PHY.md#req-phy-0004) | Scheinbarer Mittag | 4.1 | 1 | 6 |  |
@@ -517,7 +517,7 @@ Zuordnungen zeigen den fachlichen Bezug. Die Testzahl ist kein Nachweis bestande
 | [REQ-PHY-0012](PHY.md#req-phy-0012) | Bifazialer Strahlgewinn | 4.5 | 2 | 4 |  |
 | [REQ-PHY-0013](PHY.md#req-phy-0013) | Bodenreflex | 4.6 | 2 | 3 |  |
 | [REQ-PHY-0014](PHY.md#req-phy-0014) | Schneealbedo | 4.6 | 1 | 4 |  |
-| [REQ-PHY-0015](PHY.md#req-phy-0015) | Viertelstundenmittel | 4.7 | 4 | 7 |  |
+| [REQ-PHY-0015](PHY.md#req-phy-0015) | Viertelstundenmittel | 4.7 | 4 | 8 |  |
 | [REQ-PHY-0016](PHY.md#req-phy-0016) | Übereinstimmung mit der Engine | 17.2 | 5 | 5 | [ADR-0022](../../docs/adr/ADR-0022-horizont-tau-und-diffus-floor.md) |
 | [REQ-PHY-0017](PHY.md#req-phy-0017) | Lokaler Sonnenpfad | 17.3 | 6 | 3 |  |
 | [REQ-PHY-0018](PHY.md#req-phy-0018) | Stabile Azimutachse | 17.3 | 1 | 4 |  |
@@ -529,7 +529,7 @@ Zuordnungen zeigen den fachlichen Bezug. Die Testzahl ist kein Nachweis bestande
 | [REQ-PHY-0034](PHY.md#req-phy-0034) | Elevationswinkel zum Äquinoktium | 4.1 | 1 | 2 |  |
 | [REQ-PHY-0035](PHY.md#req-phy-0035) | Direkter Projektionsanteil | 4.3 | 1 | 4 |  |
 | [REQ-PHY-0036](PHY.md#req-phy-0036) | Gültige POA-Komponenten | 4.3 | 1 | 3 |  |
-| [REQ-PHY-0037](PHY.md#req-phy-0037) | Isotroper Diffusanteil | 4.3 | 1 | 2 |  |
+| [REQ-PHY-0037](PHY.md#req-phy-0037) | Isotroper Diffusanteil | 4.3 | 1 | 3 |  |
 | [REQ-PHY-0038](PHY.md#req-phy-0038) | Horizontale POA-Energiebilanz | 4.3 | 1 | 1 |  |
 | [REQ-PHY-0039](PHY.md#req-phy-0039) | Nächtliche Stundenrekonstruktion | 4.2 | 1 | 2 |  |
 | [REQ-QUA-0001](QUA.md#req-qua-0001) | Geltender Vertrag | 1 | 3 | 3 |  |
@@ -548,19 +548,27 @@ Zuordnungen zeigen den fachlichen Bezug. Die Testzahl ist kein Nachweis bestande
 | [REQ-QUA-0014](QUA.md#req-qua-0014) | Gepinnte Referenzvektoren | 21 | 2 | 5 |  |
 | [REQ-QUA-0015](QUA.md#req-qua-0015) | Standortgebundene Sonnenstandsanker | 21 | 1 | 2 |  |
 | [REQ-QUA-0016](QUA.md#req-qua-0016) | Importwächter für den Kern | 21 | 1 | 2 |  |
-| [REQ-QUA-0017](QUA.md#req-qua-0017) | CI-Coverage-Gate | 21 | 1 | 1 |  |
-| [REQ-QUA-0018](QUA.md#req-qua-0018) | Semantische Mutationsproben | 21 | 1 | 28 |  |
-| [REQ-QUA-0019](QUA.md#req-qua-0019) | Getrennter HA-Lebenszyklus | 21 | 1 | 3 |  |
+| [REQ-QUA-0017](QUA.md#req-qua-0017) | CI-Coverage-Gate | 21 | 4 | 3 | [ADR-0031](../../docs/adr/ADR-0031-ci-pruefprofile.md) |
+| [REQ-QUA-0018](QUA.md#req-qua-0018) | Semantische Mutationsproben | 21 | 3 | 58 |  |
+| [REQ-QUA-0019](QUA.md#req-qua-0019) | Getrennter HA-Lebenszyklus | 21 | 1 | 3 | [ADR-0031](../../docs/adr/ADR-0031-ci-pruefprofile.md) |
 | [REQ-QUA-0020](QUA.md#req-qua-0020) | Typdiagnose-Baseline | 21 | 3 | 3 |  |
-| [REQ-QUA-0021](QUA.md#req-qua-0021) | SPEC- und Traceability-Verträge | 21 | 2 | 7 | [ADR-0028](../../docs/adr/ADR-0028-vertragsregister.md) |
+| [REQ-QUA-0021](QUA.md#req-qua-0021) | SPEC- und Traceability-Verträge | 21 | 2 | 9 | [ADR-0028](../../docs/adr/ADR-0028-vertragsregister.md) [ADR-0031](../../docs/adr/ADR-0031-ci-pruefprofile.md) |
 | [REQ-QUA-0022](QUA.md#req-qua-0022) | Reproduzierbare Entwicklerinstallation | 21 | 2 | 1 |  |
 | [REQ-QUA-0023](QUA.md#req-qua-0023) | Isolierte Browserinstanzen | 21 | 1 | 1 |  |
 | [REQ-QUA-0024](QUA.md#req-qua-0024) | Prüfstatus der Anlagenauswertung | 21 | 4 | 8 |  |
-| [REQ-QUA-0025](QUA.md#req-qua-0025) | Stabile Vertragskennungen | 21 | 7 | 9 | [ADR-0028](../../docs/adr/ADR-0028-vertragsregister.md) |
+| [REQ-QUA-0025](QUA.md#req-qua-0025) | Stabile Vertragskennungen | 21 | 7 | 14 | [ADR-0028](../../docs/adr/ADR-0028-vertragsregister.md) [ADR-0031](../../docs/adr/ADR-0031-ci-pruefprofile.md) |
 | [REQ-QUA-0033](QUA.md#req-qua-0033) | Vollständiger Engine-Äquivalenzwächter | 21 | 1 | 2 |  |
 | [REQ-QUA-0034](QUA.md#req-qua-0034) | Lokalisierte Reparaturgründe | 1.4 | 1 | 2 |  |
 | [REQ-QUA-0035](QUA.md#req-qua-0035) | Store-Marker in Testdoubles | 21 | 1 | 2 |  |
 | [REQ-QUA-0036](QUA.md#req-qua-0036) | DOM für Kartentests | 21 | 1 | 2 |  |
+| [REQ-QUA-0037](QUA.md#req-qua-0037) | Änderungsabhängige Regression | 21 | 6 | 13 | [ADR-0031](../../docs/adr/ADR-0031-ci-pruefprofile.md) |
+| [REQ-QUA-0038](QUA.md#req-qua-0038) | Begrenzte Prüfaussage | 21 | 5 | 2 | [ADR-0031](../../docs/adr/ADR-0031-ci-pruefprofile.md) |
+| [REQ-QUA-0039](QUA.md#req-qua-0039) | Isolierte Tests | 21 | 4 | 4 | [ADR-0031](../../docs/adr/ADR-0031-ci-pruefprofile.md) |
+| [REQ-QUA-0040](QUA.md#req-qua-0040) | Auswahlwirksamkeit und Mutationsisolation | 21 | 5 | 32 | [ADR-0031](../../docs/adr/ADR-0031-ci-pruefprofile.md) |
+| [REQ-QUA-0041](QUA.md#req-qua-0041) | Laufzeitnachweise | 21 | 7 | 26 | [ADR-0031](../../docs/adr/ADR-0031-ci-pruefprofile.md) |
+| [REQ-QUA-0042](QUA.md#req-qua-0042) | Kurze Prognoseregression | 21 | 2 | 11 | [ADR-0031](../../docs/adr/ADR-0031-ci-pruefprofile.md) |
+| [REQ-QUA-0043](QUA.md#req-qua-0043) | Vollständige parallele Testausführung | 21 | 8 | 7 | [ADR-0031](../../docs/adr/ADR-0031-ci-pruefprofile.md) |
+| [REQ-QUA-0044](QUA.md#req-qua-0044) | Aktualität der Vertragsprüfungen | 21 | 11 | 9 | [ADR-0031](../../docs/adr/ADR-0031-ci-pruefprofile.md) |
 | [REQ-REL-0001](REL.md#req-rel-0001) | Kopfversion | 1.1 | 2 | 2 |  |
 | [REQ-REL-0002](REL.md#req-rel-0002) | Ensembleausfall und Opt-in | 11.3 | 1 | 5 |  |
 | [REQ-REL-0003](REL.md#req-rel-0003) | Exklusive Bootstrap-Arbeit | 12.2 | 3 | 6 |  |
@@ -624,7 +632,7 @@ Zuordnungen zeigen den fachlichen Bezug. Die Testzahl ist kein Nachweis bestande
 | [REQ-STO-0038](STO.md#req-sto-0038) | Begrenzte Ausgabe- und Rücksetzringe | 16.2 | 1 | 2 |  |
 | [REQ-STO-0039](STO.md#req-sto-0039) | Ablesbare Archivdaten | 16.1 | 1 | 1 |  |
 | [REQ-STO-0040](STO.md#req-sto-0040) | Kein Migrationsschreiben für aktuelles Schema | 16.1 | 1 | 1 |  |
-| [REQ-STO-0041](STO.md#req-sto-0041) | Begrenzter Legacy-Vergleichsring | 16.4 | 1 | 3 |  |
+| [REQ-STO-0041](STO.md#req-sto-0041) | Begrenzter Legacy-Vergleichsring | 16.4 | 2 | 3 |  |
 | [REQ-STO-0042](STO.md#req-sto-0042) | Verlustfreie Wertungsobjekte im Store | 16.1 | 1 | 2 |  |
 | [REQ-STO-0043](STO.md#req-sto-0043) | Lesbarer Modellfingerprint im Store | 16.1 | 1 | 2 |  |
 | [REQ-STO-0044](STO.md#req-sto-0044) | Neutrale Lerner bei fehlenden Store-Gettern | 16.4 | 1 | 1 |  |
@@ -662,17 +670,17 @@ Zuordnungen zeigen den fachlichen Bezug. Die Testzahl ist kein Nachweis bestande
 | [REQ-UI-0029](UI.md#req-ui-0029) | Sprachunabhängige Sensorerkennung | 18.4 | 1 | 1 |  |
 | [REQ-UI-0030](UI.md#req-ui-0030) | Tagesabdeckung im Produktionsfenster | 18.4 | 2 | 7 |  |
 | [REQ-UI-0031](UI.md#req-ui-0031) | Zeit der aktuellen Prognose | 18.4 | 1 | 2 |  |
-| [REQ-UNC-0001](UNC.md#req-unc-0001) | Bandobergrenze | 6.4 | 1 | 5 |  |
-| [REQ-UNC-0002](UNC.md#req-unc-0002) | Zusammenspiel der Bänder | 11 | 5 | 2 |  |
+| [REQ-UNC-0001](UNC.md#req-unc-0001) | Bandobergrenze | 6.4 | 1 | 6 |  |
+| [REQ-UNC-0002](UNC.md#req-unc-0002) | Zusammenspiel der Bänder | 11 | 5 | 3 |  |
 | [REQ-UNC-0003](UNC.md#req-unc-0003) | Unverschobener Median | 11 | 1 | 1 |  |
 | [REQ-UNC-0004](UNC.md#req-unc-0004) | Empirischer Fehlerquotient | 11.1 | 4 | 19 |  |
-| [REQ-UNC-0005](UNC.md#req-unc-0005) | Gemeinsames Datumsfenster | 11.1 | 1 | 3 |  |
-| [REQ-UNC-0006](UNC.md#req-unc-0006) | Mindestanzahl unabhängiger Tage | 11.1 | 1 | 13 |  |
+| [REQ-UNC-0005](UNC.md#req-unc-0005) | Gemeinsames Datumsfenster | 11.1 | 2 | 4 |  |
+| [REQ-UNC-0006](UNC.md#req-unc-0006) | Mindestanzahl unabhängiger Tage | 11.1 | 1 | 14 |  |
 | [REQ-UNC-0007](UNC.md#req-unc-0007) | Tagescap und Legacy-Evidenz | 11.1 | 1 | 9 |  |
 | [REQ-UNC-0008](UNC.md#req-unc-0008) | Gemessene Modellteilmenge | 11.1 | 1 | 3 |  |
-| [REQ-UNC-0009](UNC.md#req-unc-0009) | Elektrische Bandgrenzen | 11.2 | 6 | 5 | [ADR-0024](../../docs/adr/ADR-0024-postclip-korrekturen-und-positive-himmelsintegration.md) |
+| [REQ-UNC-0009](UNC.md#req-unc-0009) | Elektrische Bandgrenzen | 11.2 | 6 | 6 | [ADR-0024](../../docs/adr/ADR-0024-postclip-korrekturen-und-positive-himmelsintegration.md) |
 | [REQ-UNC-0010](UNC.md#req-unc-0010) | Intraday-Entlastung des Tages-P10 | 11.2 | 2 | 4 |  |
-| [REQ-UNC-0011](UNC.md#req-unc-0011) | Ensemble als Hüllkurve | 11.3 | 2 | 6 |  |
+| [REQ-UNC-0011](UNC.md#req-unc-0011) | Ensemble als Hüllkurve | 11.3 | 2 | 7 |  |
 | [REQ-UNC-0012](UNC.md#req-unc-0012) | Externe Nutzung der Bänder | 11.4 | 1 | Prüfung beim externen Verbraucher |  |
 | [REQ-UNC-0013](UNC.md#req-unc-0013) | Gemeinsame Seeding-Grenzen | 12.6 | 1 | 2 |  |
 | [REQ-UNC-0019](UNC.md#req-unc-0019) | Optionale AC-Quantilkurven | 11.2 | 1 | 4 |  |
@@ -704,7 +712,7 @@ Zuordnungen zeigen den fachlichen Bezug. Die Testzahl ist kein Nachweis bestande
 | [REQ-WTH-0001](WTH.md#req-wth-0001) | Rohwetterabruf | 3 | 1 | 2 |  |
 | [REQ-WTH-0002](WTH.md#req-wth-0002) | UTC-Abfragefenster | 3 | 1 | 1 |  |
 | [REQ-WTH-0003](WTH.md#req-wth-0003) | Leere Antworten | 3 | 1 | 2 |  |
-| [REQ-WTH-0004](WTH.md#req-wth-0004) | Zeitachsenvalidierung | 3 | 1 | 2 | [ADR-0026](../../docs/adr/ADR-0026-zeit-und-lernevidenz.md) |
+| [REQ-WTH-0004](WTH.md#req-wth-0004) | Zeitachsenvalidierung | 3 | 2 | 2 | [ADR-0026](../../docs/adr/ADR-0026-zeit-und-lernevidenz.md) |
 | [REQ-WTH-0005](WTH.md#req-wth-0005) | Numerische Wetterwerte | 3 | 1 | 3 |  |
 | [REQ-WTH-0006](WTH.md#req-wth-0006) | Nutzbares Nahintervall | 3 | 1 | 8 | [ADR-0026](../../docs/adr/ADR-0026-zeit-und-lernevidenz.md) |
 | [REQ-WTH-0007](WTH.md#req-wth-0007) | Konstanter Abrufbezug | 3 | 2 | 1 | [ADR-0026](../../docs/adr/ADR-0026-zeit-und-lernevidenz.md) |
@@ -769,7 +777,7 @@ Zuordnungen zeigen den fachlichen Bezug. Die Testzahl ist kein Nachweis bestande
 | [REQ-ELE-0014](../SPEC.md#req-ele-0014) | Abschnittsvertrag §6.4 · Korrekturen durchlaufen eine zweite anteilige Gruppenbegrenzung und auch die Bänder beachten die Leistungsgrenzen. | 6.4 | 4 | 13 |  |
 | [REQ-ELE-0015](../SPEC.md#req-ele-0015) | Abschnittsvertrag §6.5 · Hauptsensoren liefern AC, während DC als eigene Mess-, Lern- und Diagnosebasis erhalten bleibt. | 6.5 | 5 | 1 |  |
 | [REQ-CFG-0046](../SPEC.md#req-cfg-0046) | Abschnittsvertrag §7 · Setup und Rekonfiguration prüfen Standort, Module, Horizonte und Wechselrichter und unterscheiden Modell- von Anzeigeänderungen. | 7 | 5 | 0 |  |
-| [REQ-CFG-0047](../SPEC.md#req-cfg-0047) | Abschnittsvertrag §7.1 · Geführter und erweiterter Einstieg erstellen denselben Standortdatensatz, strukturelle Änderungen bleiben in entry.data. | 7.1 | 13 | 3 |  |
+| [REQ-CFG-0047](../SPEC.md#req-cfg-0047) | Abschnittsvertrag §7.1 · Geführter und erweiterter Einstieg erstellen denselben Standortdatensatz, strukturelle Änderungen bleiben in entry.data. | 7.1 | 14 | 3 |  |
 | [REQ-CFG-0048](../SPEC.md#req-cfg-0048) | Abschnittsvertrag §7.2 · Der Standort enthält Koordinaten und Module, optionale Strahlungsparameter und eine getrennt validierte AC-Messquelle. | 7.2 | 5 | 8 |  |
 | [REQ-CFG-0049](../SPEC.md#req-cfg-0049) | Abschnittsvertrag §7.3 · Stabile Modul-IDs behalten ihre Lernzuordnung, Anzeigenamen bleiben eindeutig und DC-Messquellen dürfen nicht doppelt zählen. | 7.3 | 6 | 6 |  |
 | [REQ-CFG-0050](../SPEC.md#req-cfg-0050) | Abschnittsvertrag §7.4 · Je Modul sind höchstens 64 Horizontzeilen mit gültigen Winkeln, Profilen und optionaler Diffusradianz zulässig. | 7.4 | 4 | 5 |  |
@@ -782,10 +790,10 @@ Zuordnungen zeigen den fachlichen Bezug. Die Testzahl ist kein Nachweis bestande
 | [REQ-LRN-0075](../SPEC.md#req-lrn-0075) | Abschnittsvertrag §9.1 · Pro Modul und Sonnenstand lernt die Schattenkarte die begrenzte Transmission gegen den ungedämpften Strahl und verwirft ungeeignete Lernstunden. | 9.1 | 14 | 19 |  |
 | [REQ-LRN-0076](../SPEC.md#req-lrn-0076) | Abschnittsvertrag §9.2 · Module bewahren getrennte Verläufe und bündeln geeignete Beiträge derselben Verschattungsgruppe erst beim Lesen nach Stichprobenzahl. | 9.2 | 6 | 6 |  |
 | [REQ-LRN-0077](../SPEC.md#req-lrn-0077) | Abschnittsvertrag §9.3 · Der Gruppenvorschlag vergleicht gemeinsame Bins gewichtet und vereint Gruppen nur bei hinreichender Ähnlichkeit aller Kreuzpaare. | 9.3 | 3 | 0 |  |
-| [REQ-LRN-0078](../SPEC.md#req-lrn-0078) | Abschnittsvertrag §9.4 · Der transiente Intraday-Faktor bewertet aktuelle Messungen gegen die bereits langsam korrigierte Kurve und schließt Sättigung sowie ungeeignete Randstunden aus. | 9.4 | 16 | 5 |  |
-| [REQ-LRN-0079](../SPEC.md#req-lrn-0079) | Abschnittsvertrag §9.5 · θ lernt je eindeutiger Wetter- und Sonnenzeitzelle gegen die gemessene Teilmenge der Slow-only-Kurve und wirkt erst nach ausreichendem Training. | 9.5 | 11 | 33 |  |
+| [REQ-LRN-0078](../SPEC.md#req-lrn-0078) | Abschnittsvertrag §9.4 · Der transiente Intraday-Faktor bewertet aktuelle Messungen gegen die bereits langsam korrigierte Kurve und schließt Sättigung sowie ungeeignete Randstunden aus. | 9.4 | 17 | 5 |  |
+| [REQ-LRN-0079](../SPEC.md#req-lrn-0079) | Abschnittsvertrag §9.5 · θ lernt je eindeutiger Wetter- und Sonnenzeitzelle gegen die gemessene Teilmenge der Slow-only-Kurve und wirkt erst nach ausreichendem Training. | 9.5 | 12 | 33 |  |
 | [REQ-LRN-0080](../SPEC.md#req-lrn-0080) | Abschnittsvertrag §9.6 · Die an den AC-Zähler gebundene η-Kalibrierung verwendet vollständige AC/DC-Messpaare ab 100 W DC mit ausreichendem Abstand zur Gruppengrenze. | 9.6 | 9 | 15 |  |
-| [REQ-LRN-0081](../SPEC.md#req-lrn-0081) | Abschnittsvertrag §9.7 · Der Nachtlauf verarbeitet abgeschlossene Ortstage in Reihenfolge und trennt Nachmessung und Bewertung vom jeweils einmaligen Lernen. | 9.7 | 29 | 27 |  |
+| [REQ-LRN-0081](../SPEC.md#req-lrn-0081) | Abschnittsvertrag §9.7 · Der Nachtlauf verarbeitet abgeschlossene Ortstage in Reihenfolge und trennt Nachmessung und Bewertung vom jeweils einmaligen Lernen. | 9.7 | 33 | 27 |  |
 | [REQ-LRN-0082](../SPEC.md#req-lrn-0082) | Abschnittsvertrag §9.8 · Unplausible Messungen und Produktionsausfall sperren das Training, anhaltende Drift kann die betroffene Schicht abschalten und zurücksetzen. | 9.8 | 23 | 19 |  |
 | [REQ-DIA-0025](../SPEC.md#req-dia-0025) | Abschnittsvertrag §10 · Fehlende Kanäle, wiederholte Verwürfe und unplausible η-Verhältnisse werden ursachenbezogen gemeldet, ohne Anlauf- oder Nachholeffekte doppelt zu zählen. | 10 | 9 | 6 |  |
 | [REQ-UNC-0014](../SPEC.md#req-unc-0014) | Abschnittsvertrag §11 · Historische Fehler bilden Quantilbänder, die optionale Ensembleprognose darf nur die äußeren Grenzen erweitern. | 11 | 6 | 29 |  |
@@ -802,22 +810,22 @@ Zuordnungen zeigen den fachlichen Bezug. Die Testzahl ist kein Nachweis bestande
 | [REQ-BST-0023](../SPEC.md#req-bst-0023) | Abschnittsvertrag §12.6 · Historische Quantile verwenden die erneut begrenzte Vorabprognose der gemessenen Module und dieselben Tages- und Fenstergrenzen wie der Nachtlauf. | 12.6 | 5 | 2 |  |
 | [REQ-SYS-0010](../SPEC.md#req-sys-0010) | Abschnittsvertrag §13 · Mit zunehmendem Wetteralter wechselt die Ausgabe von frisch über Cache und reine Physik zu nicht verfügbar und weist den Zustand sichtbar aus. | 13 | 8 | 15 |  |
 | [REQ-API-0017](../SPEC.md#req-api-0017) | Abschnittsvertrag §14 · HA liefert getrennte AC- und DC-Prognosen, Messwerte, Zeitreihen und Diagnosen mit erkennbarem Ausgabestatus. | 14 | 6 | 0 |  |
-| [REQ-FCT-0007](../SPEC.md#req-fct-0007) | Abschnittsvertrag §14.1 · Die AC-Tagesprognose erfordert vollständige Ortstage und entfernt für heute den Intraday-Faktor, die optionale Projektion ergänzt die Messung zeitanteilig. | 14.1 | 15 | 21 |  |
+| [REQ-FCT-0007](../SPEC.md#req-fct-0007) | Abschnittsvertrag §14.1 · Die AC-Tagesprognose erfordert vollständige Ortstage und entfernt für heute den Intraday-Faktor, die optionale Projektion ergänzt die Messung zeitanteilig. | 14.1 | 16 | 21 |  |
 | [REQ-DIA-0026](../SPEC.md#req-dia-0026) | Abschnittsvertrag §14.2 · Separate Diagnosewerte zeigen die DC-Punktleistung und die DC-Tagesenergie, die AC-Umrechnung weist ihre η-Quelle aus. | 14.2 | 8 | 1 |  |
-| [REQ-MSR-0015](../SPEC.md#req-msr-0015) | Abschnittsvertrag §14.3 · Ereignisgesteuerte Sensoren normieren gültige W- und kW-Leistungsquellen, summieren DC und berücksichtigen das konfigurierte AC-Vorzeichen. | 14.3 | 22 | 48 |  |
+| [REQ-MSR-0015](../SPEC.md#req-msr-0015) | Abschnittsvertrag §14.3 · Ereignisgesteuerte Sensoren normieren gültige W- und kW-Leistungsquellen, summieren DC und berücksichtigen das konfigurierte AC-Vorzeichen. | 14.3 | 23 | 48 |  |
 | [REQ-API-0018](../SPEC.md#req-api-0018) | Abschnittsvertrag §14.4 · Kurven und Metadaten gehören zur veröffentlichten Generation, AC und DC sind getrennt und Revisionen werden pro Zieltag gezählt. | 14.4 | 9 | 19 |  |
 | [REQ-API-0019](../SPEC.md#req-api-0019) | Abschnittsvertrag §14.5 · Das Energy-Dashboard erhält ausschließlich aktuelle vollständige AC-Stunden in Wh oder bei fehlender Prognose keine Kurve. | 14.5 | 3 | 0 |  |
 | [REQ-DIA-0027](../SPEC.md#req-dia-0027) | Abschnittsvertrag §14.6 · Der redigierte Diagnosedownload dokumentiert Lernstand, Bandbereitschaft und den nur beobachtenden Panelindikator aus dem passenden Rechenstand. | 14.6 | 11 | 12 |  |
 | [REQ-DIA-0028](../SPEC.md#req-dia-0028) | Abschnittsvertrag §14.7 · Lernstatus, angewandte Faktoren und Bandquelle unterscheiden wirksame, kalte, gesperrte und unbekannte Zustände. | 14.7 | 9 | 14 |  |
 | [REQ-EVA-0031](../SPEC.md#req-eva-0031) | Abschnittsvertrag §15 · Das Scoreboard bewertet archivierte Ausgaben auf der dazugehörigen Messbasis und weist AC, DC und ergänzende Vergleiche getrennt aus. | 15 | 8 | 0 |  |
 | [REQ-EVA-0032](../SPEC.md#req-eva-0032) | Abschnittsvertrag §15.1 · Tages-MAE und Stunden-MAE bewerten Energiefehler. Der DC-nRMSE gewichtet belegte Stunden gleich und bezieht den quadratischen Mittelwert der Fehler auf die installierte Leistung der gemessenen Module für eine Stunde. | 15.1 | 7 | 2 |  |
-| [REQ-EVA-0033](../SPEC.md#req-eva-0033) | Abschnittsvertrag §15.2 · Zeitgerechte Ausgaben, passende Quellen und belegte Intervalle entscheiden einzeln über DC- und AC-Wertung, Randzeiten, Parallel- und Zählervergleiche. | 15.2 | 40 | 15 |  |
+| [REQ-EVA-0033](../SPEC.md#req-eva-0033) | Abschnittsvertrag §15.2 · Zeitgerechte Ausgaben, passende Quellen und belegte Intervalle entscheiden einzeln über DC- und AC-Wertung, Randzeiten, Parallel- und Zählervergleiche. | 15.2 | 42 | 15 |  |
 | [REQ-DIA-0029](../SPEC.md#req-dia-0029) | Abschnittsvertrag §15.5 · Die Fehleranzeigen trennen jüngste Wertung und letzte Prüfung, kennzeichnen Rückstand und dünne Wetterklassen und lassen fehlende Werte offen. | 15.5 | 14 | 5 |  |
 | [REQ-STO-0019](../SPEC.md#req-sto-0019) | Abschnittsvertrag §16 · Ein Store je Anlage hält begrenzte Archive und Lernstände, migriert additiv und bestätigt kritische Schreibvorgänge. | 16 | 7 | 0 |  |
 | [REQ-STO-0020](../SPEC.md#req-sto-0020) | Abschnittsvertrag §16.1 · Bei äußerer Store-Version 1 übernimmt das innere v3-Schema gültige v2-Lerner und ergänzt fehlende Bereiche mit neutralen Werten. | 16.1 | 10 | 17 |  |
 | [REQ-STO-0021](../SPEC.md#req-sto-0021) | Abschnittsvertrag §16.2 · Begrenzte Ringe halten die ursprüngliche RAW-, Slow-only-, korrigierte DC- und AC-Ausgabe samt Herkunft sowie Messungen und Rücksetzpunkte getrennt fest. | 16.2 | 25 | 49 |  |
 | [REQ-PER-0004](../SPEC.md#req-per-0004) | Abschnittsvertrag §16.3 · Der Store bündelt Routineänderungen, wartet laufende Schreibvorgänge ab und trennt Pflichtsicherungen sowie Wiederholungen von der regulären Kadenz. | 16.3 | 14 | 4 |  |
-| [REQ-STO-0022](../SPEC.md#req-sto-0022) | Abschnittsvertrag §16.4 · Fehlerhafte Einzelwerte und Zeitangaben werden beim Laden lokal verworfen oder begrenzt, gültige Nachbarbereiche bleiben lesbar. | 16.4 | 15 | 6 |  |
+| [REQ-STO-0022](../SPEC.md#req-sto-0022) | Abschnittsvertrag §16.4 · Fehlerhafte Einzelwerte und Zeitangaben werden beim Laden lokal verworfen oder begrenzt, gültige Nachbarbereiche bleiben lesbar. | 16.4 | 16 | 6 |  |
 | [REQ-STO-0023](../SPEC.md#req-sto-0023) | Abschnittsvertrag §16.5 · Beim Entfernen einer Anlage werden ihr Speicher und ihre eigenen Reparaturmeldungen gelöscht, globale Kartenressourcen bleiben registriert. | 16.5 | 3 | 0 |  |
 | [REQ-UI-0016](../SPEC.md#req-ui-0016) | Abschnittsvertrag §17 · Das Verschattungsprofil verbindet Sonnenbahn, wirksame Transmission und Horizontlinien für ein Modul und ein lokales Datum. | 17 | 6 | 0 |  |
 | [REQ-UI-0017](../SPEC.md#req-ui-0017) | Abschnittsvertrag §17.1 · Die Auswahl stellt die stabile Modul-ID wieder her, das Datum beginnt heute und der Sensor meldet Profil, Evidenz und Schattenanteil. | 17.1 | 12 | 1 |  |
@@ -834,4 +842,4 @@ Zuordnungen zeigen den fachlichen Bezug. Die Testzahl ist kein Nachweis bestande
 | [REQ-GEO-0019](../SPEC.md#req-geo-0019) | Abschnittsvertrag §20.1 · Azimut zählt intern ab Nord im Uhrzeigersinn und bleibt bei der Interpolation über den Norddurchgang konsistent. | 20.1 | 5 | 2 |  |
 | [REQ-GEO-0020](../SPEC.md#req-geo-0020) | Abschnittsvertrag §20.2 · Die Neigung zählt von der Horizontalen bei 0° bis zur senkrechten Fassade bei 90°. | 20.2 | 3 | 0 |  |
 | [REQ-QUA-0031](../SPEC.md#req-qua-0031) | Abschnittsvertrag §20.3 · Nach Erstaufbau oder Geometrieänderung prüft der Betreiber Peak-Reihenfolge, Abschattung, Nachtwerte und an zwei bis drei Sonnenständen höchstens 20 % Kanalabweichung. | 20.3 | 1 | 0 |  |
-| [REQ-QUA-0032](../SPEC.md#req-qua-0032) | Abschnittsvertrag §21 · Getrennte Testtage, vergleichbare Messintervalle, Referenzvektoren und Vertragswächter sichern die Bewertung ab. Die Werkzeugtests prüfen Installation, isolierten Browserstart, Freigabe am validierten Stand und Abweichungen von der Typfehler-Baseline. | 21 | 53 | 16 |  |
+| [REQ-QUA-0032](../SPEC.md#req-qua-0032) | Abschnittsvertrag §21 · Getrennte Testtage, vergleichbare Messintervalle, Referenzvektoren und Vertragswächter sichern die Bewertung ab. Die Werkzeugtests prüfen Installation, isolierten Browserstart, Freigabe am validierten Stand und Abweichungen von der Typfehler-Baseline. | 21 | 85 | 16 |  |

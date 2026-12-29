@@ -27,7 +27,7 @@ from .const import (
 )
 from .core import ForecastResult, SiteConfig, bias, clearsky, solpos
 from .core.bias import IntradaySample
-from .core.intraday import censored_sample, reference_power
+from .core.intraday import censored_sample, quarter_observations, reference_power
 
 _LOGGER = logging.getLogger(f"{__package__}.coordinator")
 
@@ -160,19 +160,7 @@ class SamplingBasis:
                 if idx < len(plane.slow_watts) and math.isfinite(plane.slow_watts[idx] * theta)
                 and plane.slow_watts[idx] * theta >= 0
             }
-            hour = slot.replace(minute=0)
-            moments = range(slot.minute, slot.minute + SLOT_MINUTES, 5)
-            measured: dict[str, float] = {}
-            peaks: list[dict[str, float]] = [{}, {}, {}]
-            for name in reference.keys() & channels.keys():
-                buckets, max_w = channels[name]
-                bins = [buckets.get(hour, {}).get(minute) for minute in moments]
-                usable = [row for row in bins if row is not None and row[1] <= max_w]
-                if len(usable) != len(peaks):
-                    continue
-                measured[name] = math.fsum(mean / len(peaks) for mean, _ in usable)
-                for peak, (_, high) in zip(peaks, usable, strict=True):
-                    peak[name] = high
+            measured, peaks = quarter_observations(slot, reference, channels)
             if not measured:
                 continue
             names = set(measured)
