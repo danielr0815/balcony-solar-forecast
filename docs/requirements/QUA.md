@@ -334,3 +334,57 @@ Die Integritätsprüfungen müssen den aktuellen Dateiinhalt und die aktuelle Gi
 **Abnahme** Eine gleich lange Änderung bei unveränderter Dateizeit wird auch im selben Prozess erkannt. Wiederholte Verweise, verschachtelte Importe und neu hinzugekommene oder entfernte Vertragsdateien bleiben prüfbar.
 
 **Bezug** §21 · UC-0018
+
+<a id="req-qua-0045"></a>
+### REQ-QUA-0045 · Devcontainer mit wiederverwendbaren Build-Layern
+
+Nur das kurze PR-Profil darf passende Build-Layer laden. Vollständige Läufe müssen ohne diesen Import starten. Die Erstellung der Umgebung und die fachlichen Prüfungen bleiben in beiden Profilen verbindlich.
+
+**Abnahme** Nur ein erfolgreich geprüfter Main-Container darf Layer speichern. Basisimage, Containerdefinition, CLI und Runner müssen zum Schlüssel passen. Ein fehlender Cache oder ein unklarer Diff führt zum frischen Aufbau beziehungsweise zum vollen Prüfumfang.
+
+**Bezug** §21 · UC-0018
+
+<a id="req-qua-0046"></a>
+### REQ-QUA-0046 · Paketinstallation im Container
+
+Der uv-Cache muss standardmäßig im eingebundenen Arbeitsverzeichnis liegen. Der Container muss die Verknüpfbarkeit prüfen und bei fehlender Unterstützung auf Kopieren ausweichen.
+
+**Abnahme** Beide Wege führen den gesperrten Abgleich der Entwicklungsumgebung aus, räumen die Probe auf und reichen Installationsfehler weiter. Cachezustand, Linkprobe und Installationszeit sind im Log erkennbar.
+
+**Bezug** §21 · UC-0018
+
+<a id="req-qua-0047"></a>
+### REQ-QUA-0047 · Laufzeitbasierte Mutationsprüfung
+
+Validate muss vier isolierte Mutationsprüfungen parallel zulassen und bekannte längere Fälle bevorzugen. Zeitdaten dürfen ausschließlich die Reihenfolge beeinflussen.
+
+**Abnahme** Ohne brauchbare Zeitdaten laufen alle gewählten Fälle. Basis, fachlicher Fehlernachweis und eindeutige Zuordnung der Ergebnisse bleiben unabhängig von Start- und Abschlussreihenfolge erhalten.
+
+**Bezug** §21 · UC-0018
+
+<a id="req-qua-0048"></a>
+### REQ-QUA-0048 · Reproduzierbare Chromium-Prüfung
+
+Validate muss die zur Playwright-Version passende Headless-Shell verwenden und die Bestätigungsfrist der Modulauswahl mit einer kontrollierten Uhr prüfen.
+
+**Abnahme** Nach 4.999 ms wartet die Karte auf Bestätigung. Nach 5.000 ms meldet sie die fehlende Bestätigung und zeigt die vorherige Auswahl. Alle Breiten, Farbschemata, Zoomstufen und Eingabemethoden bleiben geprüft.
+
+**Bezug** §21 · UC-0018
+
+<a id="req-qua-0049"></a>
+### REQ-QUA-0049 · Getrennte Typprüfungen und schlanke Testsammlung
+
+Validate darf für die reguläre Typprüfung kompatible mypy-Daten verwenden. Die unabhängige Typbaseline muss frisch entstehen. Portable Testmodule sollen Recorder-Importe bis zur Ausführung zurückstellen.
+
+**Abnahme** Betriebssystem, Architektur, Python-Vorgabe, Konfiguration und Lockfile grenzen den Cache ein. Die Baseline liest keine inkrementellen Ergebnisse. Das Verschieben der Recorder-Importe erhält die vollständige Testauswahl.
+
+**Bezug** §21 · UC-0018
+
+<a id="req-qua-0050"></a>
+### REQ-QUA-0050 · Vergleichbare Validate-Laufzeiten
+
+Nach Validate muss ein separater, beratender Bericht die Dauer des Workflows, die einzelnen Jobzeiten und deren Summe mit fünf passenden früheren Läufen vergleichen.
+
+**Abnahme** Nur erfolgreiche Erstversuche mit gleichem Auslöser, Containerprofil und Jobumfang zählen. Fehlende Messwerte und zu wenige Referenzen bleiben sichtbar. Der Bericht verarbeitet ausschließlich technische Metadaten, führt keinen PR-Code aus und beeinflusst die Freigabe nicht.
+
+**Bezug** §21 · UC-0018

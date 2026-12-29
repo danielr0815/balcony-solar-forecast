@@ -1,6 +1,6 @@
 symbol,requirements
 .github/pull_request_template.md,REQ-QUA-0004
-.github/workflows/validate.yml,REQ-QUA-0017 REQ-QUA-0019 REQ-QUA-0043
+.github/workflows/validate.yml,REQ-QUA-0017 REQ-QUA-0019 REQ-QUA-0043 REQ-QUA-0045 REQ-QUA-0046 REQ-QUA-0047 REQ-QUA-0048 REQ-QUA-0049 REQ-QUA-0050
 custom_components/balcony_solar_forecast/__init__.py::async_remove_entry,REQ-STO-0009
 custom_components/balcony_solar_forecast/__init__.py::async_setup,REQ-SYS-0001 REQ-REL-0006 REQ-API-0006
 custom_components/balcony_solar_forecast/__init__.py::async_setup_entry,REQ-SYS-0008
@@ -612,17 +612,17 @@ tests/test_test_isolation.py::_test_module_imports,REQ-QUA-0039 REQ-QUA-0044
 tests/harness/cards_regression_harness.mjs,REQ-QUA-0039
 scripts/test_timing.py::Timing,REQ-QUA-0041 REQ-QUA-0039 REQ-QUA-0043
 scripts/test_timing.py::run,REQ-QUA-0041 REQ-QUA-0043 REQ-QUA-0044
-scripts/mutation_smoke.py::select_cases,REQ-QUA-0040
+scripts/mutation_smoke.py::select_cases,REQ-QUA-0040 REQ-QUA-0047
 scripts/mutation_smoke.py::baseline_passed,REQ-QUA-0040 REQ-QUA-0018
 scripts/mutation_smoke.py::run_case,REQ-QUA-0040 REQ-QUA-0018
-scripts/mutation_smoke.py::run_cases,REQ-QUA-0040 REQ-QUA-0041
+scripts/mutation_smoke.py::run_cases,REQ-QUA-0040 REQ-QUA-0041 REQ-QUA-0047
 scripts/check_pr.py::main,REQ-QUA-0041
 scripts/test_benchmark.py::main,REQ-QUA-0041
 scripts/test_timing.py::ParallelTiming,REQ-QUA-0043 REQ-QUA-0041 REQ-QUA-0017
 scripts/test_timing.py::worker_count,REQ-QUA-0043
 scripts/check_pr.py::build_checks,REQ-QUA-0043
 scripts/test_benchmark.py::environment,REQ-QUA-0041
-tests/test_test_isolation.py::_imports,REQ-QUA-0044 REQ-QUA-0039
+tests/test_test_isolation.py::_imports,REQ-QUA-0044 REQ-QUA-0039 REQ-QUA-0049
 tests/test_spec_integrity.py::_scan_citations,REQ-QUA-0044
 tests/test_spec_integrity.py::_scan_doc_refs,REQ-QUA-0044
 tests/test_spec_integrity.py::_const_module,REQ-QUA-0044
@@ -631,3 +631,21 @@ scripts/check_traceability.py::_python_file_names,REQ-QUA-0044
 scripts/test_timing.py::Timing.pytest_configure,REQ-QUA-0044
 scripts/test_timing.py::_merged_coverage_contexts,REQ-QUA-0043 REQ-QUA-0017
 scripts/test_timing.py::main,REQ-QUA-0043 REQ-QUA-0038
+.devcontainer/devcontainer.json,REQ-QUA-0045 REQ-QUA-0046
+.devcontainer/ci-up.sh,REQ-QUA-0045
+.devcontainer/check.sh,REQ-QUA-0045
+.devcontainer/setup.sh,REQ-QUA-0046
+scripts/mutation_smoke.py::unique_case_names,REQ-QUA-0047
+scripts/mutation_smoke.py::load_timings,REQ-QUA-0047
+scripts/mutation_smoke.py::main,REQ-QUA-0047
+scripts/mutation_timings.json,REQ-QUA-0047
+scripts/validation/browser_cards.mjs,REQ-QUA-0048
+tests/helpers/recorder.py::power_metadata,REQ-QUA-0049
+scripts/check_mypy_baseline.py::main,REQ-QUA-0049
+.github/workflows/ci-history.yml,REQ-QUA-0050
+scripts/ci_history.py::collect_timing,REQ-QUA-0050
+scripts/ci_history.py::RunTiming.job_seconds_sum,REQ-QUA-0050
+scripts/ci_history.py::container_profile,REQ-QUA-0050
+scripts/ci_history.py::github_api,REQ-QUA-0050
+scripts/ci_history.py::build_report,REQ-QUA-0050
+scripts/ci_history.py::render_summary,REQ-QUA-0050

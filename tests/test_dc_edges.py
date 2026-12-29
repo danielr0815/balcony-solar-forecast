@@ -8,8 +8,6 @@ import pytest
 
 pytest.importorskip("homeassistant")
 
-from homeassistant.components import recorder
-from homeassistant.components.recorder import history
 from homeassistant.core import State
 from homeassistant.util import dt as dt_util
 
@@ -31,6 +29,9 @@ def _state(entity, at, value, attrs=None):
 
 @pytest.fixture
 def scenario(monkeypatch):
+    from homeassistant.components import recorder
+    from homeassistant.components.recorder import history
+
     entries = {}
     states = {}
     stats = {}

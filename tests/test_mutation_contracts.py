@@ -2,13 +2,13 @@
 
 from datetime import UTC, datetime, timedelta
 
-from homeassistant.components.recorder import statistics
-from homeassistant.components.recorder.models import StatisticMeanType
-
 from custom_components.balcony_solar_forecast._actuals import power_statistics
 
 
 def test_recorder_power_query_excludes_foreign_dimensions(monkeypatch):
+    from homeassistant.components.recorder import statistics
+    from homeassistant.components.recorder.models import StatisticMeanType
+
     power, current, energy = "sensor.panel_power", "sensor.panel_current", "sensor.panel_energy"
     metadata = {
         entity: (index, {"unit_class": unit_class, "unit_of_measurement": unit,
