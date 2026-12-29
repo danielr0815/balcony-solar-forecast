@@ -456,6 +456,44 @@ Umsetzung: `.github/workflows/release.yml` und `scripts/release_guard.py`.
 Keine manuellen Tags/Veröffentlichungen vor diesem Gate. Ein Metadaten-Bump
 nach der Veröffentlichung korrigiert den ausgelieferten Tag nicht.
 
+<a id="release-cleanup"></a>
+#### Letzter Schritt jedes Releases · lokale Umgebung aufräumen
+
+6. Veröffentlichung, Tag und Commit auf GitHub abgleichen. Vor der
+   Synchronisierung lokale Änderungen, Index und unversionierte Dateien
+   außerhalb der zu entfernenden Worktrees sichern und prüfen. Den lokalen
+   Hauptstand synchronisieren und vorgemerkte, unvorgemerkte sowie neue
+   Dateien mit der Sicherung vergleichen. Bei Abweichungen die betroffenen
+   Verzeichnisse erhalten. Die Bereinigung erfolgt lokal im Hauptcheckout.
+7. Belegung und Kandidaten zunächst lesend ermitteln. Die Liste mit den
+   Prüfnachweisen im lokalen Release-Protokoll ablegen.
+
+   ```bash
+   df -h .
+   git worktree list --porcelain
+   git worktree prune --dry-run --verbose
+   du -sh .codex-artifacts .ha-dev .venv
+   ```
+
+8. Für jeden abgeschlossenen Release- oder Test-Worktree den Commit mit
+   `git merge-base --is-ancestor HEAD main` im jeweiligen Worktree prüfen.
+   `git status --porcelain --untracked-files=all` und
+   `git ls-files --others --ignored --exclude-standard` auswerten.
+   Nur ungenutzte, saubere, vollständig integrierte Worktrees entfernen.
+   Gesperrte, fehlende oder extern eingehängte Pfade separat prüfen.
+   Vor jedem Entfernen alle erhaltenswerten ignorierten Inhalte einschließlich
+   privater Daten, Browserprofile, Exporte und Nachweise außerhalb des
+   Worktrees sichern und die Prüfsummen vergleichen. Bei fehlender Sicherung,
+   ungeklärtem Inhalt oder aktiver Nutzung den Worktree behalten. Aus dem Hauptcheckout
+   jeden bestätigten Kandidaten einzeln mit `git worktree remove` entfernen.
+   Kein Erzwingen, kein pauschales Löschen ignorierter Dateien.
+9. Entbehrliche, reproduzierbare Test- und Typcaches sowie temporäre
+   Umgebungen des abgeschlossenen Laufs gezielt entfernen. Aktive Umgebungen,
+   Browserprofile, Anlagenexporte, Geometriearbeiten, Wiederherstellungsdaten
+   und Prüfprotokolle erhalten. Keine globalen Cache- oder Docker-Bereinigungen.
+   Git-Status, private Dateihashes, Worktree-Liste und freien Platz erneut
+   prüfen. Freigegebene Belegung und zurückgestellte Kandidaten protokollieren.
+
 ### 6.2 CI-Jobs (`validate.yml`)
 
 Alle Actions sind per Commit-SHA gepinnt. Top-Level gilt

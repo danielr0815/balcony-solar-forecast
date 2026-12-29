@@ -161,3 +161,11 @@ advisory `spec-reminder`-CI-Job bei PRs.
   (Bugfix: semantischer Parent-RED; Refactoring: Äquivalenz; Testnachrüstung:
   Wirksamkeitsnachweis für vorhandenen Vertrag — CLAUDE.md Regel 6).
 - Voller Workflow: [CONTRIBUTING.md](CONTRIBUTING.md).
+
+## Release-Abschluss
+
+Nach jedem verifizierten Release den lokalen Stand synchronisieren und
+als letzten Schritt die [lokale Bereinigung](docs/project-knowledge/07-entwicklung-tests-release.md#release-cleanup)
+durchführen. Nur geprüfte, entbehrliche Testartefakte und abgeschlossene
+Worktrees entfernen. Private Arbeiten und Nachweise sichern und prüfen.
+Freigegebenen Platz und zurückgestellte Kandidaten im Release-Protokoll nennen.
